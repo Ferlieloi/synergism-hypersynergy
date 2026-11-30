@@ -89,6 +89,22 @@ test('exportSynergism: the click listener as fallback', async () => {
     assert.equal(window.__HS_EXPORT_OUTPUT_PATCHED, true)
 })
 
+test('exportSynergism: finds the daily export before a click listener exists', async () => {
+    const window = { __HS_SILENT_EXPORT: true };
+    const daily = 'n_=async()=>{n.offlinetick=nr();n.lastExportedSave=Date.now();' +
+        'if(!n.dailyExportClaimed){n.dailyExportClaimed=true;n.worlds+=60}if(bo())await $L()}';
+    const { game, logs, warnings } = run(`let ${exportData()},${exportStoredSave()},${daily};`, window);
+    assert.deepEqual(warnings, []);
+    assert.match(logs.join('\n'), /fn=n_, output=\$L, via=golden-quark-export/);
+    await game.n_();
+    assert.equal(game.n.dailyExportClaimed, undefined);
+    assert.equal(game.n.worlds, 0);
+    window.__HS_SILENT_EXPORT = false;
+    await game.n_();
+    assert.equal(game.n.dailyExportClaimed, true);
+    assert.equal(game.n.worlds, 60);
+});
+
 test('exportSynergism: an await after the output step does not get the guard', async () => {
     const window = {}
     const { game, logs } = run(

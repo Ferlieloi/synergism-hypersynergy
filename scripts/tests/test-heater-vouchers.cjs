@@ -45,7 +45,7 @@ async function main() {
     baseTalismanPower: new Decimal(1), exalt5Unlocked: true, exalt9Unlocked: true,
     panthemaLevel: 3, tauPower: 1, shopAmbrosiaLuck1: 10, freeShopLevelsInfinity: 10,
     ambrosiaUpgradeBonusLevels: {}, ambrosiaUpgradeBlueberryCostReductions: {},
-    shopUpgradeRawLevels: { obtainiumEX3: 100, offeringEX3: 100 },
+    shopUpgradeRawLevels: { obtainiumEX3: 100, offeringEX3: 100, shopAmbrosiaLuck5: 500 },
     shopBonusLevelsNoAmbrosia: { offering: 0, obtainium: 0, cubes: 0, speed: 0,
       quark: 0, ambrosiaLuck: 5, redAmbrosiaLuck: 0, ambrosiaGeneration: 0, infinity: 10 },
     heaterOptions: {},
@@ -141,6 +141,24 @@ async function main() {
     scorpioConversionMultiplier: 1, ariesBarPointMultiplier: 1,
     overcapEnabled: false, barDependenceEnabled: false,
   };
+  for (const exalt of [0, 4, 6]) {
+    fillStatsAndOptionsFromInput({
+      ...input, exalt, reactor, rSpeed: 4, redBarMaxWithoutTwoMind: 7_500,
+      ambSpeedNoAmbBerries: 1_000, blueBarRequirementBeforeRounding: 25_000_000, blueBarMaxWithoutTwoMind: 25_000_000,
+      purple: { purpleHoneyLuck: 100, purpleHoneyPerExtraction: 1, craftRedAmbrosiaCost: 100, craftPurpleHoneyCost: 1 },
+      shopUpgradeRawLevels: { ...input.shopUpgradeRawLevels, shopPurpleHoneyLuck: 100 },
+      shopBonusLevelsNoAmbrosia: { ...input.shopBonusLevelsNoAmbrosia, purpleHoneyLuck: 20 },
+    });
+    const withVouchers = loadout({ ambrosiaInfiniteShopUpgrades1: 10 });
+    const vouchers = withVouchers.getStat('vouchers');
+    const levels = { ...withVouchers.upgradeLevels, ambrosiaInfiniteShopUpgrades1: 0 };
+    const baseline = loadout(levels);
+    close(withVouchers.getStat('mLuck') - baseline.getStat('mLuck'), 0.0001 * vouchers, 'Luck 5 voucher bonus');
+    const honeyLuck = infinity => exalt === 4 ? 100
+      : 100 + 0.01 * (100 + 20 + infinity) + 0.01 * 3 * 20 * (1 + 0.01 * 3 * infinity);
+    close(withVouchers.getStat('incomeHoney') / baseline.getStat('incomeHoney'),
+      honeyLuck(10 + vouchers) / honeyLuck(10), 'shop and Panthema honey luck');
+  }
   const horseShoe = { baseRuneLevel: 15, talismanLevelsPerPower: 10, shopLevel: 12 };
   const horseInput = {
     ...input, horseShoe, bonusRow3: 3, bonusRow4: 2, bonusRow5: 2, redLuckBase: 200,

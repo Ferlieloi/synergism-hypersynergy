@@ -198,6 +198,27 @@ async function main() {
     // Decimal for integration testing; this is not a recovered player measurement.
     const finite = {...normal, ascendShards: {mantissa:1, exponent:1e18}};
     const finiteAPI = api.createCalculationSnapshot(finite);
+    const blinded = structuredClone(finite);
+    blinded.platonicUpgrades.fill(0);
+    blinded.platonicUpgrades[6] = 10;
+    blinded.platonicUpgrades[7] = 10;
+    blinded.platonicUpgrades[8] = 5;
+    const blindedAPI = api.createCalculationSnapshot(blinded);
+    const blindedScaling = 1 - 3 * 0.025;
+    assert.equal(blindedAPI.corruption.getCorruptionScaling(), blindedScaling,
+        'three maxed qualifying Platonics reduce corruption scaling by 7.5%');
+    assert.ok(Math.abs(blindedAPI.corruption.getCorruptionEffectNumber(49, 'construction')
+        - 15 * 1.05 ** (49 * blindedScaling - 45)) < 1e-12,
+    'level 49 uses the scaled corruption value and scaled endgame cutoff');
+    const shopScaled = structuredClone(blinded);
+    shopScaled.shopUpgrades.shopCorruptionScalingReduction = 1;
+    const shopScaledAPI = api.createCalculationSnapshot(shopScaled);
+    const combinedScaling = blindedScaling - 0.01;
+    assert.equal(shopScaledAPI.corruption.getCorruptionScaling(), combinedScaling,
+        'Blinded by the Light reduces scaling by another percentage point');
+    assert.ok(Math.abs(shopScaledAPI.corruption.getCorruptionEffectNumber(49, 'construction')
+        - (5 + 0.4 * (49 * combinedScaling - 20))) < 1e-12,
+    'Blinded by the Light keeps corruption level 49 below the endgame cutoff');
     const actualModel = buildCorruptionPredictionModel(finiteAPI, finite);
     const inExalt = key => {
         const exalt = structuredClone(finite);

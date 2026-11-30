@@ -1,6 +1,6 @@
 import { EventBuffType } from "../../../types/data-types/hs-event-data";
 import { horseShoeRuneEffects } from "./hs-horseshoe-effects";
-import { getRuneEXP, parseGameDataDecimal, parseGameDataNumber } from "./hs-gamedata-utils";
+import { digitCount, getRuneEXP, parseGameDataDecimal, parseGameDataNumber } from "./hs-gamedata-utils";
 import { getTalismanFragments } from "./hs-gamedata-api-talisman";
 import type { CalculationCache, CalculationMode, HSCalculationComponents } from "../../../types/data-types/hs-gamedata-api-types";
 import type { HSGameDataAPI } from "./hs-gamedata-api";
@@ -103,6 +103,7 @@ export class LuckHelper {
             data.singularityChallenges.noSingularityUpgrades.completions,
             data.highestSingularityCount,
             ...this.#api.quarkShop.getShopLevelDependencies('shopAmbrosiaLuckMultiplier4'),
+            ...this.#api.quarkShop.getShopLevelDependencies('shopAmbrosiaLuck5'),
             data.singularityChallenges.noAmbrosiaUpgrades.completions,
             cube77,
             this.#api.isEventActive() ? 1 : 0,
@@ -134,8 +135,8 @@ export class LuckHelper {
             ...this.getAmbrosiaLuckSingularityUpgradeCalculationDeps(),
             ...this.getAmbrosiaLuckOcteractUpgradeCalculationDeps(),
             ...this.#api.quarkShop.getShopLevelDependencies('shopOcteractAmbrosiaLuck'),
-            // That upgrade grows with each power of ten of lifetime Octeracts
-            Math.floor(Math.log10(Math.max(1, data.totalWowOcteracts ?? 0))),
+            Number(Boolean(data.quarkLedger)),
+            digitCount(data.totalWowOcteracts ?? 0),
             data.shopUpgrades.shopPanthema,
             data.ambrosiaUpgrades.ambrosiaFreeLuckUpgrades.ambrosiaInvested,
             data.ambrosiaUpgrades.ambrosiaFreeLuckUpgrades.purpleAmbrosiaInvested ?? 0,
@@ -397,6 +398,7 @@ export class LuckHelper {
             'EXALT - No Golden Quark Upgrades': this.#api.getSingularityChallengeEffect('noSingularityUpgrades', 'additiveLuckMult'),
             'Singularity Perk - Irish Ants II': this.calculateDilatedFiveLeafBonus(),
             'EXALT Ambrosia Luck Multiplier': this.#api.quarkShop.getShopUpgradeEffects('shopAmbrosiaLuckMultiplier4', 'additiveAmbrosiaLuckMult') as number,
+            'Ambrosia Luck 5 Shop Upgrade': this.#api.quarkShop.getShopUpgradeEffects('shopAmbrosiaLuck5', 'additiveAmbrosiaLuckMult', mode) as number,
             'EXALT - No Ambrosia Effects': this.#api.getSingularityChallengeEffect('noAmbrosiaUpgrades', 'additiveLuckMult'),
             'Cookie Upgrade 5 (Cx27)': 0.001 * cube77,
             // `calculateEventSourceBuff` already combines the active vanilla

@@ -8,6 +8,7 @@ The "Remember last used subtab" setting (`rememberSubtabs`, UI page, on by defau
 - **The first time the player opens a tab after a page load**, the note is applied whatever the tab shows, and with no note the first subtab is shown. That is what undoes a loader's visit to Settings > Stats. Not on a bookmark load, where what the tabs show is the player's.
 - **A locked subtab keeps its note**, tried again each time the player opens the tab.
 - **Subtabs come from `HSGlobal.HSGameState.viewProperties`**, not from the page: the Runes row also holds the auto-sacrifice button. That list is built from each tab's `*_VIEW_BUTTON_IDS` record (`hs-gamestate-types.ts`), the one place that names subtab buttons; a subtab missing from it is never remembered. Settings > Messages (only shown with unread messages) is listed: while hidden it counts as locked, like any other.
+- **Shop has two remembered subtabs**: Shop (`switchShopSubTab1`) and Quark Ledger (`switchShopSubTab2`).
 - **Stored under its own `HSStorage` key** (`subtab-memory`), written when a note changes and when the page goes away (`pagehide`, for the tab on screen). A stored entry is only kept when it names a listed subtab of its own tab, so a shared backup file can't make the mod click anything else.
 - **Turning the setting off forgets everything** at the next tab change, so turning it back on doesn't bring back old subtabs.
 - Limits: when a reset happens while the player is on Buildings, Buildings' own subtab is lost. A game button that opens another tab on its first subtab would be overridden.

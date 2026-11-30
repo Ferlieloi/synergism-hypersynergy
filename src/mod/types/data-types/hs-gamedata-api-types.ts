@@ -14,7 +14,8 @@ export enum ShopUpgradeGroups {
   RedAmbrosiaLuck,
   AmbrosiaGeneration,
   InfinityUpgrades,
-  Utility
+  Utility,
+  PurpleHoneyLuck
 }
 
 export interface CalculationCache {

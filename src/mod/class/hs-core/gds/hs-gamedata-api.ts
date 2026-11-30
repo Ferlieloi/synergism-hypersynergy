@@ -29,7 +29,7 @@ import { checkCalculationCache, updateCalculationCache, clearCalculationCache, d
 import { CorruptionHelper, type CorruptionCubeType } from "./hs-gamedata-api-corruption";
 import { BuildingHelper } from "./hs-gamedata-api-building";
 import { octeractUpgradeMaxLevels, goldenQuarkUpgradeMaxLevels, c15Functions, challenge15Rewards, hepteractEffectiveValues, synergismLevelMilestones, SINGULARITY_CHALLENGE_DATA, FAVORITE_UPGRADE_GQ_DEPENDENCIES, FAVORITE_UPGRADE_OCTERACT_DEPENDENCIES, FAVORITE_UPGRADE_RED_AMBROSIA_DEPENDENCIES, offeringPotionThresholds, obtainiumPotionThresholds } from "./hs-gamedata-tables";
-import { parseGameDataDecimal, findInsertionIndex, floorLog10OfOnePlus, getRuneEXP } from "./hs-gamedata-utils";
+import { parseGameDataDecimal, findInsertionIndex, digitCount, getRuneEXP } from "./hs-gamedata-utils";
 import { horseShoeSingularityPenalty } from "./hs-horseshoe-effects";
 import { buildHeaterExport } from "./hs-heater-export";
 import Decimal from "break_infinity.js";
@@ -564,18 +564,16 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
     // ======= General Utils =======
     // =============================
 
-    private totalWowLog10(): number {
-        if (!this.gameData) return 6;
+    private totalWowDigits(): number {
+        if (!this.gameData) return 0;
         const data = this.gameData;
-        return (
-            floorLog10OfOnePlus(data.wowCubes)
-            + floorLog10OfOnePlus(data.wowTesseracts)
-            + floorLog10OfOnePlus(data.wowHypercubes)
-            + floorLog10OfOnePlus(data.wowPlatonicCubes)
-            + floorLog10OfOnePlus(data.wowAbyssals)
-            + floorLog10OfOnePlus(data.wowOcteracts)
-            + 6
-        );
+        const amounts = [
+            data.wowCubes, data.wowTesseracts, data.wowHypercubes,
+            data.wowPlatonicCubes, data.wowAbyssals, data.wowOcteracts,
+        ];
+        return data.quarkLedger
+            ? amounts.reduce<number>((sum, amount) => sum + digitCount(amount), 0)
+            : amounts.reduce<number>((sum, amount) => sum + Math.floor(Math.log10(Number(amount ?? 0) + 1)) + 1, 0);
     }
 
     public getCalculationFunction(fnName: string): ((...args: unknown[]) => unknown) | undefined {
@@ -715,6 +713,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
         const cacheName = 'CubesExpTotal' as keyof CalculationCache;
 
         const calculationVars: number[] = [
+            Number(Boolean(data.quarkLedger)),
             Number(data.wowCubes),
             Number(data.wowTesseracts),
             Number(data.wowHypercubes),
@@ -723,7 +722,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
             data.wowOcteracts
         ]
 
-        return this.memoizeCalculation(cacheName, calculationVars, () => this.totalWowLog10());
+        return this.memoizeCalculation(cacheName, calculationVars, () => this.totalWowDigits());
     }
 
     calculateHepteractEffective = (heptType: HepteractType) => {
@@ -1379,12 +1378,14 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
         if (!this.gameData) return 0;
         const data = this.gameData;
         const cacheName = (`AllShopTablets${mode === 'true_base' ? '_TRUE_BASE' : mode === 'non_ambrosia' ? '_NO_AMB' : ''}`) as keyof CalculationCache;
+        const whiteVouchers = this.quarkShop.getShopUpgradeEffects('shopInfiniteShopUpgrades2', 'infiniteVouchers');
 
         const calculationVars: number[] = [
             data.highestSingularityCount,
             data.goldenQuarkUpgrades.singInfiniteShopUpgrades.goldenQuarksInvested,
             data.octUpgrades.octeractInfiniteShopUpgrades.octeractsInvested,
             data.shopUpgrades.shopInfiniteShopUpgrades,
+            whiteVouchers,
             data.redAmbrosiaUpgrades.infiniteShopUpgrades,
             data.singularityChallenges.sadisticPrequel.enabled ? 1 : 0,
             data.singularityChallenges.noQuarkUpgrades.enabled ? 1 : 0,
@@ -1421,6 +1422,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
                 'Yellow Vouchers [Golden Quarks]': this.goldenQuark.getGQUpgradeEffect('singInfiniteShopUpgrades', 'infinityVouchers'),
                 'Green Vouchers [Octeracts]': this.octeract.getOcteractUpgradeEffect('octeractInfiniteShopUpgrades', 'infinityVouchers'),
                 'Blue Vouchers [Quarks]': this.quarkShop.getShopUpgradeEffects('shopInfiniteShopUpgrades', 'infiniteVouchers') as number,
+                'White Vouchers [Quarks]': whiteVouchers,
                 ...(data.singularityChallenges.noAmbrosiaUpgrades.enabled
                     ? {}
                     : {

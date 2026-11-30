@@ -167,7 +167,6 @@ export class HSGameState extends HSModule {
     #resolveSubViewChanges(mainViewId: MAIN_VIEW): void {
         const viewProperties = HSGlobal.HSGameState.viewProperties.get(mainViewId);
 
-        // Upgrades, Research, Shop and Event have no subtabs in the game
         if (!viewProperties) return;
 
         for (const id of viewProperties.subViewIds) {

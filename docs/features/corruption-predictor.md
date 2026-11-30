@@ -28,6 +28,8 @@ Active visits use 25 ms steps during startup and 250 ms steps after the first se
 
 The patched game exposes its pending ascension payout. If auto-opening is enabled, the predictor adds the expected tributes from the pending payout and eligible saved balances to the calculation snapshot, including conversions from higher cube types. This omits spending on upgrades and tesseract buildings before auto-opening. Older loaders and the bookmarklet use the current tribute totals.
 
+Maxed qualifying Platonic upgrades and the Blinded by the Light shop upgrade reduce the corruption penalty scaling. The predictor applies the same scaling to the corruption effect and the thresholds for the level 20 and 45 formulas. The detailed model also uses the Campaign Tutorial Offering bonus and the Campaign Token reward to Ant ELO.
+
 ## Rewards and inputs
 
 The search prefers the lower level on ties and requires a C10 completion and a resource unlocked at that level. If the detailed pass finds no eligible payout, the first scan supplies the result. If the current run has capped C10, its actual completion counts can also compete at the corruption level credited for that ascension, independently of the simulated C10 cutoff. The result labels those counts as the current run's. The ranking uses cube bank × the chosen resource's corruption rate × its corruption-dependent Platonic bonus, including C9's OMEGA bonus, Tau and Cube Upgrade 4x8 for tesseracts. Common fixed multipliers cancel. Payout rounding and saturation are outside the estimate.

@@ -138,16 +138,16 @@ export function patchBundle(code, options = {}) {
     };
 
     // ==================================================================================
-    // ────── EXPORT PATCH ─ Expose exportSynergism and suppress only its save output
-    // when autosing requests a quark-only export.
-    // Found by what it does: the function awarding the export's golden quarks ("exportGQPerHour") and stamping
-    // the save (.lastExportedSave, .offlinetick). Fallback: the function the exportgame click listener calls.
+    // ────── EXPORT PATCH ─ Expose exportSynergism for the loader's silent call.
+    // Find the function claiming the daily reward and stamping the save. Older builds used exportGQPerHour.
+    // Fallback: the function the exportgame click listener calls.
     // Its output step: see findExportDataFunction.
     report.export = false;
     report.exportOutput = false;
     try {
-        const exportSemanticResult = findEnclosingFunction(code, /["']exportGQPerHour["']/g,
-            ['.lastExportedSave', '.offlinetick'], 'exportSynergism');
+        const exportMarkers = ['.lastExportedSave', '.offlinetick'];
+        const exportSemanticResult = findEnclosingFunction(code, /\.dailyExportClaimed\b/g, exportMarkers, 'exportSynergism')
+            || findEnclosingFunction(code, /["']exportGQPerHour["']/g, exportMarkers, 'exportSynergism');
         const exportResult = exportSemanticResult || findExportFunctionFromClickHandler(code);
         if (exportResult) {
             const exportFn = exportResult.fnName;
@@ -190,6 +190,28 @@ export function patchBundle(code, options = {}) {
         }
     } catch (e) {
         warn('Error while patching exportSynergism', e);
+    }
+
+    // The native settlement also runs before the daily and Singularity resets of the primary ledger.
+    // Let Auto-Sing capture the final Ant total before each clear and settle its final loadout directly.
+    report.quarkLedger = false;
+    try {
+        const settlement = findEnclosingFunction(code, /\.quarkLedger\.credited\s*\[[^\]]+\]\s*\+=/g,
+            ['.quarkLedger.awarded', '.quarksThisSingularity'], 'quark settlement');
+        const primaryReset = findEnclosingFunction(code, /\.quarkLedger\.challengeCompletions\s*=/g,
+            ['.cubeOpenedDaily', '.platonicCubeOpenedDaily'], 'primary quark reset');
+        if (settlement && primaryReset) {
+            const hook = '\ntry{window.__HS_onPrimaryQuarkReset?.()}catch(__hsE){}\n';
+            code = code.slice(0, primaryReset.bodyStart) + hook + code.slice(primaryReset.bodyStart);
+            const bodyStart = settlement.bodyStart + (primaryReset.bodyStart < settlement.bodyStart ? hook.length : 0);
+            code = exposeFunction(code, { ...settlement, bodyStart }, '__HS_settleQuarks').code;
+            report.quarkLedger = true;
+            log(`Patched quark ledger (settle=${settlement.fnName}, reset=${primaryReset.fnName})`);
+        } else {
+            warn('Could not patch quark ledger — settlement or primary reset not found');
+        }
+    } catch (e) {
+        warn('Error while patching quark ledger', e);
     }
 
     // ==================================================================================

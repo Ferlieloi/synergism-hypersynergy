@@ -2,6 +2,7 @@
 // precision, on states of one save (scripts/harness/gds-vs-game.cjs writes it). No game, no Chrome here.
 // GDS_REFERENCE=<file> replays another reference (another save, a newer game).
 const fs = require('node:fs')
+const assert = require('node:assert/strict')
 const path = require('node:path')
 const Module = require('node:module')
 const esbuild = require('esbuild')
@@ -126,6 +127,30 @@ async function main() {
         process.exit(1)
     }
     console.log(`gds formulas: ${checks} checks on ${reference.states.length} states match the game`)
+
+    const modern = playerOf({ changes: {} })
+    modern.quarkLedger = { awarded: {} }
+    modern.singularityChallenges.noQuarkUpgrades.enabled = false
+    Object.assign(modern.shopUpgrades, {
+        shopInfiniteShopUpgrades2: 31,
+        shopAmbrosiaLuck5: 100,
+        shopPurpleHoneyLuck: 100,
+        shopPurpleHoneyLuckFreeLevels: 20,
+    })
+    Object.assign(modern, {
+        wowCubes: 0, wowTesseracts: 99, wowHypercubes: 100,
+        wowPlatonicCubes: 1, wowAbyssals: 10, wowOcteracts: 0,
+    })
+    const api = newApi()
+    feed(api, modern)
+    const allVouchers = api.calculateAllShopTablets(false)
+    assert.equal(allVouchers['White Vouchers [Quarks]'], Math.floor(api.calculateSynergismLevel() / 20))
+    const infinityLevels = api.calculateAllShopTablets(true)
+        + api.getSingularityChallengeEffect('noQuarkUpgrades', 'freeInfinityLevels')
+        + api.rune.getRuneEffects('topHat').freeInfinityLevels
+    assert.ok(same(api.quarkShop.getShopUpgradeEffects('shopAmbrosiaLuck5', 'additiveAmbrosiaLuckMult'), 0.0001 * (100 + infinityLevels)))
+    assert.ok(same(api.purple.calculatePurpleHoneyLuckBreakdown().shopLuck, 0.01 * (120 + infinityLevels)))
+    assert.equal(api.calculateTotalCubesExp(), 8)
     // Something in the bundle keeps node alive
     process.exit(0)
 }

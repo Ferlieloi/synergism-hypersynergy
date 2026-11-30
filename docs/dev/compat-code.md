@@ -23,6 +23,8 @@ isn't tied to a version (Quick Import filling missing loadout keys with 0).
 
 ## Steam on an older game
 
+- **Game snapshots before 4.4.2.** A snapshot without `quarkLedger` uses the older Golden Quark prices and Ambrosia Luck formulas. The game migrates invested Golden Quarks when it creates the ledger. Auto-Sing reads the old Ant counter if the ledger is absent. Remove these paths once support for older game builds and captured fixtures ends.
+
 - **Save shape before the rune rework** (`59fe2359`, 2026-11-13). Remove once the Steam bundle has `runeLevels`:
   - the optional old fields in `GameDataFields` (`runes`, `runeBlessings`, `runeSpirits`, `firstPaidCoin`…,
     `hs-player-savedata.ts`) and the record branch of `getRuneEXP` / `getBlessingEXP` / `getSpiritEXP`

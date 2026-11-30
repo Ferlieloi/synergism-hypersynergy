@@ -103,6 +103,7 @@ export interface HeaterOptimizerInput {
         redAmbrosiaLuck: number;
         ambrosiaGeneration: number;
         infinity: number;
+        purpleHoneyLuck?: number;
     };
     panthemaLevel: number;
     /** Platonic Tau's power on every cube multiplier (1 when not bought). */

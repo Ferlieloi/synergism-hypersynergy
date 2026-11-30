@@ -5,6 +5,7 @@ import { createHeaterCoinsC15Evaluator, formatHeaterCoinsC15Effect, heaterCoinsC
 import type { HeaterCoinsC15State } from '../../../types/data-types/hs-heater-coins-types';
 import { calculateAmbrosiaBarIncome } from '../../hs-core/gds/hs-ambrosia-bar-income';
 import { horseShoeRuneEffects, horseShoeSingularityPenalty } from '../../hs-core/gds/hs-horseshoe-effects';
+import { digitCount } from '../../hs-core/gds/hs-gamedata-utils';
 import type { AmbrosiaBarIncome, AmbrosiaBarIncomeReactor } from '../../../types/data-types/hs-ambrosia-income-types';
 
 import { serializeHeaterOptimizerResult } from './hs-heater-optimizer-result';
@@ -177,7 +178,7 @@ export function createHeaterOptimizerEngine(): {
         baseRLuck:       number;
         rLuck:           number;
         luckConversion:  number;
-        quarks:          number;
+        quarkDigitsSquared: number;
         qHept:           number;
         cubeExp:         number;
         rawSing:         number;
@@ -231,7 +232,7 @@ export function createHeaterOptimizerEngine(): {
         ambrosiaUpgradeBonusLevels: Record<string, number>;
         ambrosiaUpgradeBlueberryCostReductions: Record<string, number>;
         shopUpgradeRawLevels: Record<string, number>;
-        shopBonusLevels: HeaterOptimizerInput['shopBonusLevelsNoAmbrosia'];
+        shopBonusLevels: Required<HeaterOptimizerInput['shopBonusLevelsNoAmbrosia']>;
         panthemaLevel: number;
         tauPower: number;
         shopUpgradesDisabled: boolean;
@@ -267,7 +268,7 @@ export function createHeaterOptimizerEngine(): {
         baseRLuck: 0,
         rLuck: 0,
         luckConversion: 20,
-        quarks: 0,
+        quarkDigitsSquared: 0,
         qHept: 0,
         cubeExp: 0,
         rawSing: 0,
@@ -323,6 +324,7 @@ export function createHeaterOptimizerEngine(): {
         shopUpgradeRawLevels: {},
         shopBonusLevels: {
           offering: 0,
+          purpleHoneyLuck: 0,
           obtainium: 0,
           cubes: 0,
           speed: 0,
@@ -394,6 +396,7 @@ export function createHeaterOptimizerEngine(): {
         shopRedLuck3: ['redAmbrosiaLuck'], shopRedLuck4: ['redAmbrosiaLuck'],
         shopAmbrosiaGeneration1: ['ambrosiaGeneration'], shopAmbrosiaGeneration2: ['ambrosiaGeneration'],
         shopAmbrosiaGeneration3: ['ambrosiaGeneration'], shopAmbrosiaGeneration4: ['ambrosiaGeneration'],
+        shopPurpleHoneyLuck: ['infinity', 'purpleHoneyLuck'],
     }
 
     // Upgrade.shopObtainiumMultiplier / shopOfferingMultiplier /
@@ -612,6 +615,20 @@ export function createHeaterOptimizerEngine(): {
           for (const group of groups)
             bonus += stats.shopBonusLevels[group] + (groupDeltas[group] ?? 0)
           return rawLevel + freeUpgradeMultiplier * bonus
+        }
+
+        static shopLuckVoucherBonus(vouchers: number): number {
+          return !stats.shopUpgradesDisabled && (stats.shopUpgradeRawLevels.shopAmbrosiaLuck5 ?? 0) > 0
+            ? 0.0001 * vouchers
+            : 0
+        }
+
+        static purpleShopLuck(loadout: Loadout): number {
+          if (stats.shopUpgradesDisabled)
+            return 0
+          return 0.01 * this.shopLevel('shopPurpleHoneyLuck', { infinity: loadout.getStat('vouchers') })
+            + 0.01 * stats.panthemaLevel * stats.shopBonusLevels.purpleHoneyLuck
+              * this.panthemaInfinityBoost(loadout)
         }
 
         static totalInfinityLevels(loadout: Loadout): number {
@@ -904,8 +921,8 @@ export function createHeaterOptimizerEngine(): {
           maxLevel: 25,
           cost: level => 250 * level ** 3,
           effects: {
-            cube: (input, level) => input * (1 + 0.001 * Math.floor((Math.log10(stats.quarks + 1) + 1) ** 2) * level),
-            oct: (input, level) => input * (1 + 0.001 * Math.floor((Math.log10(stats.quarks + 1) + 1) ** 2) * level),
+            cube: (input, level) => input * (1 + 0.001 * stats.quarkDigitsSquared * level),
+            oct: (input, level) => input * (1 + 0.001 * stats.quarkDigitsSquared * level),
           },
           row: 3,
           blueberryCost: 1,
@@ -971,7 +988,7 @@ export function createHeaterOptimizerEngine(): {
           maxLevel: 25,
           cost: level => 100 * level ** 3,
           effects: {
-            luck: (input, level) => input + 0.02 * Math.floor((Math.log10(stats.quarks + 1) + 1) ** 2) * level
+            luck: (input, level) => input + 0.02 * stats.quarkDigitsSquared * level
           },
           row: 1,
           blueberryCost: 1,
@@ -1565,6 +1582,7 @@ export function createHeaterOptimizerEngine(): {
                 blueLuck: this.luck,
                 redLuck: this.getStat('rLuck'),
                 purpleHoneyLuck: (stats.purple?.purpleHoneyLuck ?? 0)
+                    + Upgrade.purpleShopLuck(this)
                     + horseShoeRuneEffects(Upgrade.horseShoeLevelDelta(this)).purpleHoneyLuck,
                 purpleHoneyPerExtraction: stats.purple?.purpleHoneyPerExtraction ?? 0,
                 flatAmbrosiaPerBlueFill: stats.bonusAmbrosiaPerFill,
@@ -1576,7 +1594,9 @@ export function createHeaterOptimizerEngine(): {
         // Returns the total value of a given stat for the loadout
         getStat(stat: string, override = false): number {
           if (this.statCache[stat] == null || override) {
-            this.statCache[stat] = stat === "mLuck" ? stats.baseMLuck : 1
+            this.statCache[stat] = stat === "mLuck"
+              ? stats.baseMLuck + Upgrade.shopLuckVoucherBonus(this.getStat('vouchers'))
+              : 1
             switch (stat) {
               case 'coinsC15':
                 this.statCache[stat] = heaterCoinsC15LogRatio(this.coinsC15State, coinsC15Baseline!);
@@ -4029,7 +4049,8 @@ export function createHeaterOptimizerEngine(): {
           const leftHorseShoeDelta = Upgrade.horseShoeLevelDelta(left)
           const unionHorseShoeDelta = Math.max(leftHorseShoeDelta, metadata.horseShoeDelta)
           const horseShoeLuck = horseShoeRuneEffects(unionHorseShoeDelta - metadata.horseShoeDelta).ambrosiaLuck
-          const luck = (metadata.additiveLuck + purpleLeoDelta + panthemaDelta + horseShoeLuck) * (1 + metadata.mLuck)
+          const mLuck = metadata.mLuck + Upgrade.shopLuckVoucherBonus(vouchers - metadata.vouchers)
+          const luck = (metadata.additiveLuck + purpleLeoDelta + panthemaDelta + horseShoeLuck) * (1 + mLuck)
           const luckCubeLevel = effectiveLevel("ambrosiaLuckCube1", metadata.rawLuckCube)
           const leftLuckCubeLevel = effectiveLevel("ambrosiaLuckCube1", 0)
           const luckCubeFactor = effectsEnabled
@@ -4175,12 +4196,14 @@ export function createHeaterOptimizerEngine(): {
           const unionUnassigned = stats.blueberries - blueberryCost
           const purpleLeoDelta = (unionUnassigned >= 5 ? unionUnassigned * stats.purpleLeoLevel : 0)
             - (rightUnassigned >= 5 ? rightUnassigned * stats.purpleLeoLevel : 0)
+          const voucherDelta = left.getStat("vouchers") - right.vouchers
           const panthemaDelta = effectsEnabled && stats.exalt !== 4
             ? 0.2 * stats.panthemaLevel
               * (stats.shopBonusLevels.ambrosiaLuck + right.freeLuckLevel)
-              * 0.01 * stats.panthemaLevel * (left.getStat("vouchers") - right.vouchers)
+              * 0.01 * stats.panthemaLevel * voucherDelta
             : 0
-          const luck = (right.additiveLuck + purpleLeoDelta + panthemaDelta + metadata.horseShoeLuck) * (1 + right.mLuck)
+          const mLuck = right.mLuck + Upgrade.shopLuckVoucherBonus(voucherDelta)
+          const luck = (right.additiveLuck + purpleLeoDelta + panthemaDelta + metadata.horseShoeLuck) * (1 + mLuck)
           return {
             left,
             right: right.loadout,
@@ -4312,13 +4335,15 @@ export function createHeaterOptimizerEngine(): {
         const maxLuck = (vouchers: number): number => {
           let max = 0
           for (const right of luckRows) {
+            const voucherDelta = Math.max(0, vouchers - right.vouchers)
             const panthemaDelta = effectsEnabled && stats.exalt !== 4
               ? 0.2 * stats.panthemaLevel
                 * (stats.shopBonusLevels.ambrosiaLuck + right.freeLuckLevel)
-                * 0.01 * stats.panthemaLevel * Math.max(0, vouchers - right.vouchers)
+                * 0.01 * stats.panthemaLevel * voucherDelta
               : 0
+            const mLuck = right.mLuck + Upgrade.shopLuckVoucherBonus(voucherDelta)
             max = Math.max(max, (right.additiveLuck + stats.blueberries * stats.purpleLeoLevel + panthemaDelta + maxHorseShoeLuck)
-              * (1 + right.mLuck))
+              * (1 + mLuck))
           }
           return max
         }
@@ -5186,9 +5211,7 @@ export function createHeaterOptimizerEngine(): {
         stats.amb            = amb;
         stats.rAmb           = ramb;
         stats.bonusAmbrosiaPerFill = bonusAmbrosiaPerFill;
-        // SynergismOfficial/src/BlueberryUpgrades.ts ambrosiaLuck4 uses the
-        // separate, rounded-up digit counts of lifetime blue and red Ambrosia.
-        stats.lifetimeAmbExp = Math.ceil(Math.log10(amb + 1)) + Math.ceil(Math.log10(ramb + 1));
+        stats.lifetimeAmbExp = digitCount(amb) + digitCount(ramb);
 
         // The three fields come without bells (the global event is in them): the
         // Active Bells field's are added here, so a heat can be for any bell count
@@ -5202,7 +5225,7 @@ export function createHeaterOptimizerEngine(): {
         let rLuck            = withBells.redLuck;
         stats.luckConversion = luckConversion;
 
-        stats.quarks  = quarksOwned;
+        stats.quarkDigitsSquared = digitCount(quarksOwned) ** 2;
         stats.qHept   = qHept;
         stats.cubeExp = cubesExpTotal + 6;
 
@@ -5279,6 +5302,7 @@ export function createHeaterOptimizerEngine(): {
         };
         stats.shopBonusLevels = {
             ...shopBonusLevelsNoAmbrosia,
+            purpleHoneyLuck: shopBonusLevelsNoAmbrosia.purpleHoneyLuck ?? 0,
             quark: freeShopLevelsQuark,
             infinity: freeShopLevelsInfinity,
         };

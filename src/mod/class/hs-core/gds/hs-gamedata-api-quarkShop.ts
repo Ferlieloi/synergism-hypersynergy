@@ -1,5 +1,5 @@
 import { ShopUpgradeGroups } from "../../../types/data-types/hs-gamedata-api-types"
-import { getRuneEXP, parseGameDataNumber } from "./hs-gamedata-utils";
+import { digitCount, getRuneEXP, parseGameDataNumber } from "./hs-gamedata-utils";
 import { SHOP_UPGRADE_GROUPS_BY_KEY, SINGULARITY_CHALLENGE_DATA } from "./hs-gamedata-tables"
 import type { AmbrosiaUpgradeNames, AmbrosiaUpgradeRewards, CalculationCache, CalculationMode, SingularityChallengeDataKeys } from "../../../types/data-types/hs-gamedata-api-types"
 import type { HSGameDataAPI } from "./hs-gamedata-api";
@@ -455,12 +455,14 @@ const SHOP_UPGRADE_GROUP_CONFIG: Record<ShopUpgradeGroups, ShopUpgradeGroupConfi
                 data?.ambrosiaUpgrades.ambrosiaFreeQuarkUpgrades.ambrosiaInvested ?? 0,
                 data?.ambrosiaUpgrades.ambrosiaFreeQuarkUpgrades.purpleAmbrosiaInvested ?? 0,
                 data?.redAmbrosiaUpgrades.freeLevelsRow5 ?? 0,
+                data?.shopUpgrades.shopFreeQuarkUpgrades ?? 0,
                 data?.singularityChallenges.noAmbrosiaUpgrades.enabled ? 1 : 0,
                 data?.singularityChallenges.sadisticPrequel.enabled ? 1 : 0,
             ];
         },
         getBonusLevels: (env, mode = 'normal') => env.api.getSingularityChallengeEffect('noQuarkUpgrades', 'freeQuarkLevel')
-            + env.getAmbrosiaUpgradeEffects('ambrosiaFreeQuarkUpgrades', getAmbrosiaEffectMode(mode)).freeQuarkUpgrades,
+            + env.getAmbrosiaUpgradeEffects('ambrosiaFreeQuarkUpgrades', getAmbrosiaEffectMode(mode)).freeQuarkUpgrades
+            + env.api.quarkShop.getShopUpgradeEffects('shopFreeQuarkUpgrades', 'freeLevels', mode),
     },
     [ShopUpgradeGroups.AmbrosiaLuck]: {
         getCalculationVars: (env) => {
@@ -511,6 +513,10 @@ const SHOP_UPGRADE_GROUP_CONFIG: Record<ShopUpgradeGroups, ShopUpgradeGroupConfi
                 + env.api.getSingularityChallengeEffect('noQuarkUpgrades', 'freeInfinityLevels')
                 + topHat.freeInfinityLevels;
         },
+    },
+    [ShopUpgradeGroups.PurpleHoneyLuck]: {
+        getCalculationVars: (env) => [env.api.getGameData()?.shopUpgrades.shopPurpleHoneyLuckFreeLevels ?? 0],
+        getBonusLevels: (env, mode) => env.api.quarkShop.getShopUpgradeEffects('shopPurpleHoneyLuckFreeLevels', 'freeLevels', mode),
     },
     [ShopUpgradeGroups.Utility]: {
         getCalculationVars: () => [],
@@ -579,6 +585,8 @@ const getRawFreeShopInfinityDependencies = (env: ShopUpgradeEnv): number[] => {
         data.goldenQuarkUpgrades.singInfiniteShopUpgrades.goldenQuarksInvested,
         data.octUpgrades.octeractInfiniteShopUpgrades.octeractsInvested,
         data.shopUpgrades.shopInfiniteShopUpgrades,
+        data.shopUpgrades.shopInfiniteShopUpgrades2 ?? 0,
+        data.shopUpgrades.shopInfiniteShopUpgrades2 ? env.api.calculateSynergismLevel() : 0,
         data.redAmbrosiaUpgrades.infiniteShopUpgrades,
         data.singularityChallenges.noAmbrosiaUpgrades.enabled ? 1 : 0,
         data.singularityChallenges.sadisticPrequel.enabled ? 1 : 0,
@@ -641,10 +649,12 @@ const getShopFreeLevelsQuark = (env: ShopUpgradeEnv, mode: CalculationMode = 'no
         data.singularityChallenges.noQuarkUpgrades.completions,
         env.getAmbrosiaUpgradeEffects('ambrosiaFreeQuarkUpgrades').freeQuarkUpgrades,
         data.redAmbrosiaUpgrades.freeLevelsRow5,
+        data.shopUpgrades.shopFreeQuarkUpgrades ?? 0,
     ];
     return env.api.memoizeCalculation(cacheName, calculationVars, () => {
         const result = env.api.getSingularityChallengeEffect('noQuarkUpgrades', 'freeQuarkLevel')
-            + env.getAmbrosiaUpgradeEffects('ambrosiaFreeQuarkUpgrades').freeQuarkUpgrades;
+            + env.getAmbrosiaUpgradeEffects('ambrosiaFreeQuarkUpgrades').freeQuarkUpgrades
+            + env.api.quarkShop.getShopUpgradeEffects('shopFreeQuarkUpgrades', 'freeLevels');
 
         return result;
     });
@@ -860,19 +870,23 @@ const SHOP_UPGRADE_EFFECTS: Record<string, Record<string, (level: number, env: S
         unlocked: (level, env) => level > 0 || env.api.getPCoinUpgradeLevel('INSTANT_UNLOCK_1') > 0,
     },
     shopImprovedDaily: {
-        dailyCodeQuarkMult: (level) => 1 + 0.05 * level,
+        dailyCodeQuarkMult: (level) => 1 + 0.15 * level,
     },
     shopImprovedDaily2: {
         freeSingularityUpgrades: (level) => level,
-        dailyCodeGoldenQuarkMult: (level) => 1 + 0.2 * level,
+        dailyCodeQuarkMult: (level) => 1 + 0.15 * level,
     },
     shopImprovedDaily3: {
         freeSingularityUpgrades: (level) => level,
-        dailyCodeGoldenQuarkMult: (level) => 1 + 0.15 * level,
+        dailyCodeQuarkMult: (level) => 1 + 0.15 * level,
     },
     shopImprovedDaily4: {
         freeSingularityUpgrades: (level) => level,
-        dailyCodeGoldenQuarkMult: (level) => 1 + level,
+        dailyCodeQuarkMult: (level) => 1 + 0.15 * level,
+    },
+    shopImprovedDaily5: {
+        freeUpgradeMult: (level) => 1 + 0.0002 * level,
+        dailyCodeQuarkMult: (level) => 1 + 0.0005 * level,
     },
     shopAmbrosiaGeneration1: {
         ambrosiaGenerationMult: (level) => 1 + 0.01 * level,
@@ -908,12 +922,20 @@ const SHOP_UPGRADE_EFFECTS: Record<string, Record<string, (level: number, env: S
     shopAmbrosiaLuckMultiplier4: {
         additiveAmbrosiaLuckMult: (level) => 0.01 * level,
     },
+    shopAmbrosiaLuck5: {
+        additiveAmbrosiaLuckMult: (level) => 0.0001 * level,
+    },
+    shopPurpleHoneyLuck: {
+        purpleHoneyLuck: (level) => 0.01 * level,
+    },
+    shopPurpleHoneyLuckFreeLevels: {
+        freeLevels: (level) => level,
+    },
     shopOcteractAmbrosiaLuck: {
         ambrosiaLuck: (level, env) => {
-            // Lifetime Octeracts since game 4.4.1, the current amount before
-            const totalWowOcteracts = env.api.getGameData()?.totalWowOcteracts ?? 0;
-            const log10Octeracts = totalWowOcteracts > 0 ? Math.log10(totalWowOcteracts) : 0;
-            return level * (1 + Math.floor(Math.max(0, log10Octeracts)));
+            const data = env.api.getGameData();
+            const digits = digitCount(data?.totalWowOcteracts ?? 0);
+            return level * (data && !data.quarkLedger ? Math.max(1, digits) : digits);
         },
     },
     shopAmbrosiaUltra: {
@@ -980,7 +1002,7 @@ const SHOP_UPGRADE_EFFECTS: Record<string, Record<string, (level: number, env: S
         },
     },
     shopSingularitySpeedup: {
-        singularityUpgradeSpeedMult: (level) => level > 0 ? 50 : 1,
+        miscellaneousQuarkMult: (level) => level > 0 ? 222 : 1,
     },
     shopSingularityPotency: {
         freeUpgradeMult: (level) => level > 0 ? 3.66 : 1,
@@ -993,6 +1015,15 @@ const SHOP_UPGRADE_EFFECTS: Record<string, Record<string, (level: number, env: S
     },
     shopInfiniteShopUpgrades: {
         infiniteVouchers: (level, env) => Math.floor(0.01 * level * env.api.calculateSumOfExaltCompletions()),
+    },
+    shopInfiniteShopUpgrades2: {
+        infiniteVouchers: (level, env) => level > 0 ? Math.floor(env.api.calculateSynergismLevel() / (51 - level)) : 0,
+    },
+    shopFreeQuarkUpgrades: {
+        freeLevels: (level) => level / 10,
+    },
+    shopCorruptionScalingReduction: {
+        corruptionScalingReduction: (level) => 0.01 * level,
     },
     shopHorseShoe: {
         bonusHorseLevels: (level) => 3 * level,
@@ -1038,6 +1069,10 @@ const SHOP_UPGRADE_EFFECTS: Record<string, Record<string, (level: number, env: S
         redLuck: (level, env) => {
             const infinityBoost = 1 + 0.01 * level * env.getShopUpgradeTypeBonusLevels(ShopUpgradeGroups.InfinityUpgrades);
             return 0.05 * level * env.getShopUpgradeTypeBonusLevels(ShopUpgradeGroups.RedAmbrosiaLuck) * infinityBoost;
+        },
+        purpleHoneyLuck: (level, env) => {
+            const infinityBoost = 1 + 0.01 * level * env.getShopUpgradeTypeBonusLevels(ShopUpgradeGroups.InfinityUpgrades);
+            return 0.01 * level * env.getShopUpgradeTypeBonusLevels(ShopUpgradeGroups.PurpleHoneyLuck) * infinityBoost;
         },
     },
 };

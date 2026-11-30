@@ -225,6 +225,8 @@ export class PurpleHelper {
             purpleGemTalisman: Number(this.#api.talisman.getTalismanEffects('purpleGem').purpleHoneyLuck ?? 0),
             irishAnt3: irishAntLuck,
             purpleReactorUpgrades: reactorLuckUpgrades,
+            shopLuck: this.#api.quarkShop.getShopUpgradeEffects('shopPurpleHoneyLuck', 'purpleHoneyLuck'),
+            panthema: this.#api.quarkShop.getShopUpgradeEffects('shopPanthema', 'purpleHoneyLuck'),
             taxmanLastStand: this.#api.getSingularityChallengeEffect('taxmanLastStand', 'purpleHoneyLuck'),
             barDependence: this.#api.getSingularityChallengeEffect('barDependence', 'purpleHoneyLuck'),
             horseShoeRune: Number(this.#api.rune.getRuneEffects('horseShoe').purpleHoneyLuck ?? 0),

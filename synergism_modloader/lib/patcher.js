@@ -404,12 +404,8 @@ function patchBundle(code, options = {}) {
   report.export = false;
   report.exportOutput = false;
   try {
-    const exportSemanticResult = findEnclosingFunction(
-      code,
-      /["']exportGQPerHour["']/g,
-      [".lastExportedSave", ".offlinetick"],
-      "exportSynergism"
-    );
+    const exportMarkers = [".lastExportedSave", ".offlinetick"];
+    const exportSemanticResult = findEnclosingFunction(code, /\.dailyExportClaimed\b/g, exportMarkers, "exportSynergism") || findEnclosingFunction(code, /["']exportGQPerHour["']/g, exportMarkers, "exportSynergism");
     const exportResult = exportSemanticResult || findExportFunctionFromClickHandler(code);
     if (exportResult) {
       const exportFn = exportResult.fnName;
@@ -443,6 +439,33 @@ if(!window.__HS_EXPORT_EXPOSED){window.__HS_exportSynergism=${exportFn};` + (exp
     }
   } catch (e) {
     warn("Error while patching exportSynergism", e);
+  }
+  report.quarkLedger = false;
+  try {
+    const settlement = findEnclosingFunction(
+      code,
+      /\.quarkLedger\.credited\s*\[[^\]]+\]\s*\+=/g,
+      [".quarkLedger.awarded", ".quarksThisSingularity"],
+      "quark settlement"
+    );
+    const primaryReset = findEnclosingFunction(
+      code,
+      /\.quarkLedger\.challengeCompletions\s*=/g,
+      [".cubeOpenedDaily", ".platonicCubeOpenedDaily"],
+      "primary quark reset"
+    );
+    if (settlement && primaryReset) {
+      const hook = "\ntry{window.__HS_onPrimaryQuarkReset?.()}catch(__hsE){}\n";
+      code = code.slice(0, primaryReset.bodyStart) + hook + code.slice(primaryReset.bodyStart);
+      const bodyStart = settlement.bodyStart + (primaryReset.bodyStart < settlement.bodyStart ? hook.length : 0);
+      code = exposeFunction(code, { ...settlement, bodyStart }, "__HS_settleQuarks").code;
+      report.quarkLedger = true;
+      log(`Patched quark ledger (settle=${settlement.fnName}, reset=${primaryReset.fnName})`);
+    } else {
+      warn("Could not patch quark ledger — settlement or primary reset not found");
+    }
+  } catch (e) {
+    warn("Error while patching quark ledger", e);
   }
   report.stage = false;
   try {

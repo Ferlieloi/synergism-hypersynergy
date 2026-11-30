@@ -121,16 +121,17 @@ export class CorruptionHelper {
         this.#api = api;
     }
 
-    getPlatonicCorruptionScaling(): number {
+    getCorruptionScaling(): number {
         const data = this.#api.getGameData();
         if (!data) return 1;
         const maxed = Object.entries(CORRUPTION_SCALING_PLATONIC_MAX_LEVELS)
             .filter(([index, maxLevel]) => (data.platonicUpgrades[Number(index)] ?? 0) >= maxLevel).length;
-        return 1 - CORRUPTION_SCALING_PER_MAXED_UPGRADE * maxed;
+        return 1 - CORRUPTION_SCALING_PER_MAXED_UPGRADE * maxed
+            - this.#api.quarkShop.getShopUpgradeEffects('shopCorruptionScalingReduction', 'corruptionScalingReduction');
     }
 
     #corruptionBandBoundary(edge: number): number {
-        return Math.floor(edge / this.getPlatonicCorruptionScaling() + 1e-9);
+        return Math.floor(edge / this.getCorruptionScaling() + 1e-9);
     }
 
     #corruptionFormulaBranch(level: number): 0 | 1 | 2 {
@@ -140,7 +141,7 @@ export class CorruptionHelper {
 
     /** An effect of a corruption level (corruptionEffect). drought, illiteracy and obtainium are Decimals. */
     getCorruptionEffect(level: number, corruption: CorruptionEffectKey): number | Decimal {
-        return CORRUPTION_LEVEL_EFFECTS[corruption][this.#corruptionFormulaBranch(level)](level * this.getPlatonicCorruptionScaling());
+        return CORRUPTION_LEVEL_EFFECTS[corruption][this.#corruptionFormulaBranch(level)](level * this.getCorruptionScaling());
     }
 
     getCorruptionEffectNumber(level: number, corruption: Exclude<CorruptionEffectKey, 'drought' | 'illiteracy' | 'obtainium'>): number {

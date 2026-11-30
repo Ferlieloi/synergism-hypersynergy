@@ -11,7 +11,7 @@ import type { GameData } from "../../../types/data-types/hs-player-savedata";
 import type { CampaignData } from "../../../types/data-types/hs-campaign-data";
 import type { MeData } from "../../../types/data-types/hs-me-data";
 import type { HSGameDataAPI } from "./hs-gamedata-api";
-import { floorLog10OfOnePlus, getRuneEXP, parseGameDataDecimal } from "./hs-gamedata-utils";
+import { digitCount, getRuneEXP, parseGameDataDecimal } from "./hs-gamedata-utils";
 import { buildHeaterCoinsC15Input } from './hs-heater-coins-export';
 import { horseShoeRuneEffects } from './hs-horseshoe-effects';
 
@@ -111,6 +111,7 @@ export function buildHeaterExport(api: HSGameDataAPI, { gameData, meData, eventD
         redAmbrosiaLuck: api.quarkShop.getShopUpgradeTypeBonusLevels(ShopUpgradeGroups.RedAmbrosiaLuck, 'true_base'),
         ambrosiaGeneration: api.quarkShop.getShopUpgradeTypeBonusLevels(ShopUpgradeGroups.AmbrosiaGeneration, 'true_base'),
         infinity: api.quarkShop.getShopUpgradeTypeBonusLevels(ShopUpgradeGroups.InfinityUpgrades, 'true_base'),
+        purpleHoneyLuck: api.quarkShop.getShopUpgradeTypeBonusLevels(ShopUpgradeGroups.PurpleHoneyLuck, 'true_base'),
     };
     const heaterShopUpgradeKeys = [
         'offeringEX', 'offeringEX2', 'offeringEX3',
@@ -121,15 +122,16 @@ export function buildHeaterExport(api: HSGameDataAPI, { gameData, meData, eventD
         'chronometerInfinity',
         'improveQuarkHept', 'improveQuarkHept2', 'improveQuarkHept3',
         'improveQuarkHept4', 'improveQuarkHept5',
-        'shopAmbrosiaLuck1', 'shopAmbrosiaLuck2', 'shopAmbrosiaLuck3', 'shopAmbrosiaLuck4',
+        'shopAmbrosiaLuck1', 'shopAmbrosiaLuck2', 'shopAmbrosiaLuck3', 'shopAmbrosiaLuck4', 'shopAmbrosiaLuck5',
         'shopRedLuck1', 'shopRedLuck2', 'shopRedLuck3', 'shopRedLuck4',
         'shopAmbrosiaGeneration1', 'shopAmbrosiaGeneration2',
         'shopAmbrosiaGeneration3', 'shopAmbrosiaGeneration4',
-        'shopPanthema',
+        'shopPanthema', 'shopPurpleHoneyLuck',
     ] as const;
     const shopUpgradeRawLevels = Object.fromEntries(
         heaterShopUpgradeKeys.map((name) => [name, Number(gameData.shopUpgrades[name] ?? 0)])
     );
+    const purpleLuck = api.purple.calculatePurpleHoneyLuckBreakdown();
     const baseOff = api.allBaseOfferingStats.reduce((sum, line) => sum + (
         line.i18n === 'AmbrosiaBaseOffering1'
             ? api.ambrosia.getAmbrosiaUpgradeEffects('ambrosiaBaseOffering1', 'true_base').offering
@@ -173,13 +175,13 @@ export function buildHeaterExport(api: HSGameDataAPI, { gameData, meData, eventD
             ambrosiaLuckPer1RedLuckNoAmb: luckConversion,
             quarksOwned:            Number(gameData.worlds) || 0,
             qHept:                  gameData.hepteracts.quark.BAL,
-            cubesExp3D:             floorLog10OfOnePlus(gameData.wowCubes),
-            cubesExp4D:             floorLog10OfOnePlus(gameData.wowTesseracts),
-            cubesExp5D:             floorLog10OfOnePlus(gameData.wowHypercubes),
-            cubesExp6D:             floorLog10OfOnePlus(gameData.wowPlatonicCubes),
-            cubesExp7D:             floorLog10OfOnePlus(gameData.wowAbyssals),
-            cubesExp8D:             floorLog10OfOnePlus(gameData.wowOcteracts),
-            cubesExpTotal:          api.calculateTotalCubesExp() - 6, // Vanilla adds +6
+            cubesExp3D:             digitCount(gameData.wowCubes) - 1,
+            cubesExp4D:             digitCount(gameData.wowTesseracts) - 1,
+            cubesExp5D:             digitCount(gameData.wowHypercubes) - 1,
+            cubesExp6D:             digitCount(gameData.wowPlatonicCubes) - 1,
+            cubesExp7D:             digitCount(gameData.wowAbyssals) - 1,
+            cubesExp8D:             digitCount(gameData.wowOcteracts) - 1,
+            cubesExpTotal:          api.calculateTotalCubesExp() - 6, // Heater inputs store exponent values, one less than the digit count per resource.
             currentSingularity:     gameData.singularityCount,
             singularityReducers:    (api.calculateSingularityReductions(true, true) as number),
             exalt:                  api.getActiveExalt(),
@@ -282,10 +284,9 @@ export function buildHeaterExport(api: HSGameDataAPI, { gameData, meData, eventD
                     && api.purple.getPurpleAmbrosiaUpgradeEffects('libra', 'overcapToggleUnlocked')),
                 barDependenceEnabled: Boolean(gameData.singularityChallenges.barDependence.enabled),
             },
-            // Remove the active tree's Horse Shoe luck before the optimizer
-            // applies each candidate's Talisman Power and Two Mind.
+            // Heater recalculates Horse Shoe, shop and Panthema luck for each candidate.
             heaterPurple: {
-                purpleHoneyLuck: api.purple.calculatePurpleHoneyLuck()
+                purpleHoneyLuck: (purpleLuck?.total ?? 0) - (purpleLuck?.shopLuck ?? 0) - (purpleLuck?.panthema ?? 0)
                     + horseShoeRuneEffects(horseShoeBaseRuneLevel - api.rune.getHorseShoeRuneLevel()).purpleHoneyLuck,
                 purpleHoneyPerExtraction: api.purple.calculatePurpleHoneyPerExtraction(),
                 ...api.calculatePurpleAmbrosiaCraftCosts(),
