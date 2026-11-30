@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { patchBundle } = require('../lib/patcher.js')
 
-const BROWSER_PATCHES = ['export', 'exportOutput', 'stage', 'player', 'talismans', 'getMaxChallenges', 'ascensionPayout', 'tack', 'dialogHook',
+const BROWSER_PATCHES = ['export', 'exportOutput', 'stage', 'rebornELOETA', 'player', 'talismans', 'getMaxChallenges', 'ascensionPayout', 'tack', 'dialogHook',
     'validateBlueberryTree', 'saveImportHook', 'manualAscension', 'consumables', 'pcoinLevels', 'quarkBonus', 'globalEvent', 'headerModules', 'saveSeedCap', 'headerChallengeSize', 'headerButtons', 'headerLongPress']
 
 const patch = (code, options = {}) => {

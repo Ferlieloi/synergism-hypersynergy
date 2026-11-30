@@ -18,6 +18,7 @@ import { HSQOLButtons } from "../../hs-modules/hs-qol-buttons/hs-qol-buttons";
 import { HSSubtabMemory } from "../../hs-modules/hs-subtab-memory";
 import { HSAutoExport } from "../../hs-modules/hs-auto-export/hs-auto-export";
 import { HSHeaderLoadoutIcons } from "../../hs-modules/hs-loadout-icons/hs-header-loadout-icons";
+import { HSRebornELOETA } from "../../hs-modules/hs-reborn-elo-eta";
 import type { HSModuleDefinition } from "./hs-module";
 
 /** Constructors and startup options for every enabled module. Initialization follows this list's order. */
@@ -138,6 +139,12 @@ export const HS_MODULE_DEFINITIONS = [
         moduleClass: HSAutoExport,
         context: 'HSAutoExport',
         moduleColor: '#7fb3d5',
+    },
+    {
+        className: 'HSRebornELOETA',
+        moduleClass: HSRebornELOETA,
+        context: 'HSRebornELOETA',
+        moduleColor: '#ff766a',
     }
 ] as const satisfies readonly HSModuleDefinition[];
 

@@ -233,6 +233,58 @@ export function patchBundle(code, options = {}) {
     }
 
     // ==================================================================================
+    // ── REBORN ELO ETA PATCH — pass the native ETA from the Altar renderer to the mod's separate row.
+    // The native calculator and formatter still run once. If the renderer skips the ETA (e.g. Lotus),
+    // the captured value is undefined and the mod can clear its row.
+    report.rebornELOETA = false;
+    try {
+        const etaDisplay = findEnclosingFunction(code, /["']ants\.rebornELOTimeToMax["']/g,
+            ['rebornELOPerSecond', 'rebornELOTimeRemaining'], 'reborn ELO ETA display');
+        if (!etaDisplay) {
+            warn('Could not patch Reborn ELO ETA — its display function was not found');
+        } else {
+            const displayBody = code.slice(etaDisplay.bodyStart, etaDisplay.bodyEnd);
+            const etaCall = /(["']ants\.rebornELOTimeToMax["']\s*,\s*\{\s*["']?x["']?\s*:\s*[a-zA-Z_$][\w$]*\(\s*)([a-zA-Z_$][\w$]*\(\s*\))\s*,\s*0\s*,\s*(?:true|!0)\s*\)/.exec(displayBody);
+            if (!etaCall) {
+                warn('Could not patch Reborn ELO ETA — calculator call not found after the translation key');
+            } else {
+                const calculatorName = etaCall[2].slice(0, etaCall[2].indexOf('('));
+                const calculator = findFunctionBodyByName(code, calculatorName);
+                const calculatorBody = calculator ? code.slice(calculator.bodyStart, calculator.bodyEnd) : '';
+                const required = /([a-zA-Z_$][\w$]*)\(\s*[a-zA-Z_$][\w$]*\.ants\.rebornELO\s*\)/.exec(calculatorBody)?.[1];
+                const target = /([a-zA-Z_$][\w$]*)\(\s*[a-zA-Z_$][\w$]*\.ants\.immortalELO\s*\)/.exec(calculatorBody)?.[1];
+                const antDisplay = findEnclosingFunction(code, /["']ants\.crumbsPerSecond["']/g,
+                    ['crumbsPerSecond', 'crumbCoinMultiplier'], 'ant production display');
+                const antBody = antDisplay ? code.slice(antDisplay.bodyStart, antDisplay.bodyEnd) : '';
+                const crumbOutput = /["']ants\.crumbsPerSecond["']\s*,\s*\{\s*x\s*:\s*[a-zA-Z_$][\w$]*\(\s*([a-zA-Z_$][\w$]*)\s*,/.exec(antBody)?.[1];
+                const producers = /(?<![\w$])([a-zA-Z_$][\w$]*)\s*=\s*([a-zA-Z_$][\w$]*)\(\s*(?:0|[a-zA-Z_$][\w$]*\.Workers)\s*,\s*([a-zA-Z_$][\w$]*)\s*\)/g;
+                const workerProduction = [...antBody.matchAll(producers)].find(declaration => declaration[1] === crumbOutput);
+                const speeds = /(?<![\w$])([a-zA-Z_$][\w$]*)\s*=\s*([a-zA-Z_$][\w$]*)\(\s*\)/g;
+                const antSpeed = [...antBody.matchAll(speeds)].find(declaration => declaration[1] === workerProduction?.[3])?.[2];
+                const eloMultiplier = /["']ants\.producers\.0\.eloInformation["']\s*,\s*\{\s*x\s*:\s*[a-zA-Z_$][\w$]*\(\s*([a-zA-Z_$][\w$]*)\(\s*\)\s*,/.exec(code)?.[1];
+                const effectiveELO = /["']ants\.yourAntELO["']\s*,\s*\{\s*x\s*:\s*[a-zA-Z_$][\w$]*\(\s*([a-zA-Z_$][\w$]*)\s*,/.exec(displayBody)?.[1];
+                let antInputs = '';
+                if (required && required === target && workerProduction && antSpeed && eloMultiplier && effectiveELO) {
+                    // Lazy snapshot: the mod calls this only when it refreshes the visible ETA.
+                    antInputs = `,(__hsTiers)=>{const __hsSpeed=${antSpeed}();return {` +
+                        `requiredProduction:${required},eloPerWorker:${eloMultiplier}(),effectiveELO:${effectiveELO},` +
+                        `logProduction:__hsTiers.map(__hsTier=>${workerProduction[2]}(__hsTier,__hsSpeed).ln())}}`;
+                    log('Found native ant production and ELO calculations for the Reborn ELO forecast');
+                }
+                const calcAt = etaDisplay.bodyStart + etaCall.index + etaCall[1].length;
+                // Hoist the capture without inserting a statement before a possible directive prologue.
+                const notify = `\n;var __hsNativeRebornETA;try{window.__HS_updateRebornELOETA?.(__hsNativeRebornETA${antInputs})}catch{}\n`;
+                code = code.slice(0, calcAt) + `(__hsNativeRebornETA=${etaCall[2]})` +
+                    code.slice(calcAt + etaCall[2].length, etaDisplay.bodyEnd) + notify + code.slice(etaDisplay.bodyEnd);
+                report.rebornELOETA = true;
+                log(`Patched Reborn ELO ETA renderer hook (display=${etaDisplay.fnName})`);
+            }
+        }
+    } catch (e) {
+        warn('Error while patching Reborn ELO ETA', e);
+    }
+
+    // ==================================================================================
     // ────── PLAYER PATCH ─ Capture the game's player initializer regardless of its minified name.
     // Found by what it is: the object literal assigned to a variable with firstPlayed as one of its own keys,
     // wherever it sits, and the save's challengecompletions and worlds. Wrapped in a call that keeps a reference:
