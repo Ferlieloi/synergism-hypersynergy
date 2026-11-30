@@ -22,10 +22,13 @@ The game raises every cube multiplier (Wow! Cubes to Octeracts) to Tau's power (
 - The Red Ambrosia table's Octeract effects don't apply it (same order, values ~1% low).
 
 ## Singularity penalty (SR relief)
-- `Upgrade.singDebuff` mirrors the game's `calculateSingularityDebuff` and is only used as a ratio, singDebuff(s) / singDebuff(s − SR level).
-- `mOff` is the Offering/Obtainium penalty times Global Speed's penalty, once (counting Global Speed twice, as the rus sync did, overstates SR's Obtainium/Offerings relief by ×1.13 to ×5). `cube` is the Cubes penalty times Ascension Speed's.
-- Left out on purpose, since they cancel in the ratio (checked, under 1e-5): the HorseShoe shop multiplier, and No Octeract Effects' (completions + 1)³ on effective singularities (not in the export).
+- `Upgrade.singularityMultiplier` compares the baseline penalty with the candidate's SR and Horse Shoe levels. No Octeract Effects scales effective singularities by (completions + 1)³.
+- Offering and Obtainium include their own penalty and Global Speed's penalty once each. Cubes include their own penalty and use the shared Ascension Speed calculation when One Mind applies. Octeracts use the same Ascension Speed calculation, so pre-AoAG Octeract trees can buy SR.
 - Obtainium's diminishing returns (`illiteracy`, `calculateObtainium`) are left out too: they are ×1 outside Challenge 15. Inside it they raise the product of Obtainium multipliers to ^0.2–0.4 (Global Speed and Red Ambrosia excluded), which shrinks SR's penalty relief and Ambrosia Obtainium alike. The heater models no ascension challenge.
+
+## Talisman Power and Horse Shoe
+- The export includes the Horse Shoe rune level with no purchased Ambrosia modules, the talisman-derived levels per unit of power, and the effective shop level. The optimizer adds the candidate's purchased and activated Purple levels on top of persistent Red levels.
+- Horse Shoe affects Blue and Red Ambrosia Luck, Purple Honey Luck, and eligible pre-AoAG penalties through the shop upgrade. Luck hybrids also use the resulting Blue Luck. The optimizer considers Talisman Power in the affected searches and includes it in the full All Ambrosia reference when the rune benefits.
 
 ## Exalt 10 (Bar Charging)
 The bars give time instead of Ambrosia (blue fill: reward × 0.01 s of prestige/transcension/reincarnation/potion time; red fill: reward × 0.05 s of ascension time; `Helper.ts`), the bar lengths are fixed (Brick of Lead doesn't lengthen them), and each Purple extraction, instead of Honey, fills each of the blue and red bars at most once, each with chance `1 - 2^(-Purple Honey reward Luck / 100)` (`calculateBarEXALTPurpleFillChance`).

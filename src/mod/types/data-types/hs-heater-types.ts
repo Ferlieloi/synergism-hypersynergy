@@ -45,6 +45,13 @@ export interface HeaterOptimizerInput {
     runeIaBonusLevelsTotal: Decimal;
     runeIaBonusLevelsTalisman: Decimal;
     baseTalismanPower: Decimal;
+    /** Older exports can still heat without candidate-dependent Horse Shoe effects. */
+    horseShoe?: {
+        baseRuneLevel: number;
+        talismanLevelsPerPower: number;
+        shopLevel: number;
+    };
+    noOcteractsCompletions?: number;
     patreonBonus: number;
     activeBells: number;
     globalEventBlueBarBonus: number;

@@ -30,6 +30,7 @@ import { CorruptionHelper, type CorruptionCubeType } from "./hs-gamedata-api-cor
 import { BuildingHelper } from "./hs-gamedata-api-building";
 import { octeractUpgradeMaxLevels, goldenQuarkUpgradeMaxLevels, c15Functions, challenge15Rewards, hepteractEffectiveValues, synergismLevelMilestones, SINGULARITY_CHALLENGE_DATA, FAVORITE_UPGRADE_GQ_DEPENDENCIES, FAVORITE_UPGRADE_OCTERACT_DEPENDENCIES, FAVORITE_UPGRADE_RED_AMBROSIA_DEPENDENCIES, offeringPotionThresholds, obtainiumPotionThresholds } from "./hs-gamedata-tables";
 import { parseGameDataDecimal, findInsertionIndex, floorLog10OfOnePlus, getRuneEXP } from "./hs-gamedata-utils";
+import { horseShoeSingularityPenalty } from "./hs-horseshoe-effects";
 import { buildHeaterExport } from "./hs-heater-export";
 import Decimal from "break_infinity.js";
 
@@ -825,26 +826,30 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
     #horseShoePenaltyWithTalismanUpgrade(talismanUpgradeLevel: number): number {
         const shopLevel = this.quarkShop.getShopLevel('shopHorseShoe');
         let runeLevel = this.rune.getRuneEffectiveLevel('horseShoe');
-        // 0: the rune is locked, and stays at 0 whatever the talismans give
-        if (runeLevel > 0) {
+        if (this.rune.runes.horseShoe.isUnlocked(this.gameData)) {
             const talismanMultiplier = this.talisman.allTalismanRuneBonusStatsSum();
             const fromTalismans = this.talisman.getRuneBonusFromAllTalismans('horseShoe');
             const current = this.ambrosia.getAmbrosiaUpgradeEffects('ambrosiaTalismanBonusRuneLevel').talismanBonusRuneLevel;
             const wanted = this.ambrosia.getAmbrosiaUpgradeEffectsAtLevel('ambrosiaTalismanBonusRuneLevel', talismanUpgradeLevel).talismanBonusRuneLevel;
             if (talismanMultiplier > 0) runeLevel += fromTalismans / talismanMultiplier * (wanted - current);
         }
-        return 1 - Math.min(300, runeLevel * shopLevel) / 1000;
+        return horseShoeSingularityPenalty(runeLevel, shopLevel);
     }
 
     /**
      * @param talismanUpgradeLevel the debuff as if the ambrosia upgrade "Talisman Power" had this many bought
      * levels (#horseShoePenaltyWithTalismanUpgrade). Left out: the save's own level.
      */
-    calculateSingularityDebuff(debuff: SingularityDebuffs, singularityCount: number = -1, talismanUpgradeLevel?: number) {
+    calculateSingularityDebuff(
+        debuff: SingularityDebuffs,
+        singularityCount: number = -1,
+        talismanUpgradeLevel?: number,
+        mode: CalculationMode = 'normal',
+    ) {
         if (!this.gameData) return 1;
         const data = this.gameData;
         const resolvedSingularityCount = singularityCount === -1 ? data.singularityCount : singularityCount;
-        const reduction = this.calculateSingularityReductions(true, false) as number;
+        const reduction = this.calculateSingularityReductions(true, mode !== 'normal') as number;
         const debuffIndex = [
             'Offering',
             'Obtainium',
@@ -858,9 +863,11 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
             'Platonic Costs',
             'Hepteract Costs',
         ].indexOf(debuff);
-        const shopPenalty = talismanUpgradeLevel === undefined
-            ? this.quarkShop.getShopUpgradeEffects('shopHorseShoe', 'singularityPenaltyMult') as number
-            : this.#horseShoePenaltyWithTalismanUpgrade(talismanUpgradeLevel);
+        const horseShoeShopLevel = this.quarkShop.getShopLevel('shopHorseShoe', mode);
+        const shopPenalty = horseShoeShopLevel <= 0 ? 1
+            : talismanUpgradeLevel === undefined
+                ? horseShoeSingularityPenalty(this.rune.getHorseShoeRuneLevel(mode), horseShoeShopLevel)
+                : this.#horseShoePenaltyWithTalismanUpgrade(talismanUpgradeLevel);
         const antiquitiesLevel = this.rune.getRuneLevelFromEXP('antiquities', getRuneEXP(data, 'antiquities'));
         const cacheName = 'SingularityDebuff' as keyof CalculationCache;
         const calculationVars = [
@@ -932,7 +939,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
                 val = baseDebuffMultiplier * Math.cbrt(effectiveSingularities + 1)
             }
 
-            return val;
+            return debuff === 'Salvage' || debuff === 'Ant ELO' ? val : Math.max(1, val);
         });
     }
 
@@ -1213,6 +1220,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
         const cacheName = (`RawAscensionSpeedMult${mode === 'true_base' ? '_TRUE_BASE' : mode === 'non_ambrosia' ? '_NO_AMB' : ''}`) as keyof CalculationCache;
 
         const cube59 = data.cubeUpgrades[59] ?? 0;
+        const singularityDebuff = this.calculateSingularityDebuff('Ascension Speed', -1, undefined, mode);
 
         const calculationVars: number[] = [
             data.shopUpgrades.chronometer,
@@ -1233,6 +1241,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
             data.ambrosiaUpgrades.ambrosiaBrickOfLead.purpleAmbrosiaInvested ?? 0,
             data.purpleReactorUpgrades?.lifetimeHoneyAscensionSpeed ?? 0,
             data.purpleReactor?.lifetimePurpleHoney ?? 0,
+            singularityDebuff,
             mode === 'true_base' ? 1 : mode === 'non_ambrosia' ? 2 : 0,
         ];
 
@@ -1261,7 +1270,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
                 'Chronometer S Quark Upgrade': this.quarkShop.getShopUpgradeEffects('shopChronometerS', 'ascensionSpeedMult') as number,
                 'Limited Ascensions - Too Many Ascensions': 1 / this.calculateLimitedAscensionsDebuff(),
                 'Ambrosia - The Brick of Lead': this.ambrosia.getAmbrosiaUpgradeEffects('ambrosiaBrickOfLead', mode).ascensionSpeedMult,
-                'Singularity Debuff': 1 / this.calculateSingularityDebuff('Ascension Speed'),
+                'Singularity Debuff': 1 / singularityDebuff,
                 'Event Bonus': 1 + this.calculateEventSourceBuff(EventBuffType.AscensionSpeed),
                 'Lifetime Purple Honey Power': this.purple.getPurpleReactorUpgradeEffects('lifetimeHoneyAscensionSpeed', 'ascensionSpeedMultiplier'),
             }

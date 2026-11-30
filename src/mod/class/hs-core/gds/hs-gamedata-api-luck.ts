@@ -1,4 +1,5 @@
 import { EventBuffType } from "../../../types/data-types/hs-event-data";
+import { horseShoeRuneEffects } from "./hs-horseshoe-effects";
 import { getRuneEXP, parseGameDataDecimal, parseGameDataNumber } from "./hs-gamedata-utils";
 import { getTalismanFragments } from "./hs-gamedata-api-talisman";
 import type { CalculationCache, CalculationMode, HSCalculationComponents } from "../../../types/data-types/hs-gamedata-api-types";
@@ -89,6 +90,7 @@ export class LuckHelper {
 
         const mode = this.resolveMode(trueBaseOrMode);
         const cacheName = (`RedAmbrosiaLuck${this.modeCacheSuffix(mode)}`) as keyof CalculationCache;
+        const horseShoeLevel = this.#api.rune.getHorseShoeRuneLevel(mode);
         const pseudoLvl = this.#api.getPCoinUpgradeLevel('RED_LUCK_BUFF');
         const pseudoLuck = pseudoLvl ? pseudoLvl * 20 : 0;
         const cube77 = data.cubeUpgrades[77] ?? 0;
@@ -96,6 +98,7 @@ export class LuckHelper {
 
         const calculationVars: number[] = [
             pseudoLuck,
+            horseShoeLevel,
             1,
             data.singularityChallenges.noSingularityUpgrades.completions,
             data.highestSingularityCount,
@@ -194,7 +197,7 @@ export class LuckHelper {
                 'High Class Dice of Asmodeus': effectiveShopRedLuck3 * 0.1,
                 'Elite Class Dice of Asmodeus': effectiveShopRedLuck4 * 0.2,
                 'Benefits of being a Viscount': viscount,
-                'Horse Shoe Rune Bonus': this.#api.rune.getRuneEffects('horseShoe').redLuck,
+                'Horse Shoe Rune Bonus': horseShoeRuneEffects(horseShoeLevel).redLuck,
                 'Horse Shoe Talisman Bonus': this.#api.talisman.getTalismanEffects('horseShoe').redLuck,
                 'The Jack of all Trades': panthemaRedLuck,
             };
@@ -427,7 +430,7 @@ export class LuckHelper {
             'Filled Red Bars with Cx29': this.calculateCookieUpgrade29Luck(),
             'Ambrosia Ultra Shop Upgrade': this.#api.quarkShop.getShopUpgradeEffects('shopAmbrosiaUltra', 'ambrosiaLuck') as number,
             'Synergism Level Reward': Math.max(0, ((this.#api.calculateSynergismLevel() ?? 0) - 229) * 4),
-            'Horse Shoe Rune Bonus': this.#api.rune.getRuneEffects('horseShoe').ambrosiaLuck,
+            'Horse Shoe Rune Bonus': horseShoeRuneEffects(this.#api.rune.getHorseShoeRuneLevel(mode)).ambrosiaLuck,
             'Ambrosia - Luck Module I': this.#api.ambrosia.getAmbrosiaUpgradeEffects('ambrosiaLuck1', mode).ambrosiaLuck,
             'Ambrosia - Luck Module II': this.#api.ambrosia.getAmbrosiaUpgradeEffects('ambrosiaLuck2', mode).ambrosiaLuck,
             'Ambrosia - Luck Module III': this.#api.ambrosia.getAmbrosiaUpgradeEffects('ambrosiaLuck3', mode).ambrosiaLuck,

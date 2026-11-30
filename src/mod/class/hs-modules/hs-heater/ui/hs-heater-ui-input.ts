@@ -38,6 +38,8 @@ export class HSHeaterUIInput {
         | 'shopUpgradeRawLevels'
         | 'shopBonusLevelsNoAmbrosia'
         | 'tauPower'
+        | 'horseShoe'
+        | 'noOcteractsCompletions'
         | 'reactor'
         | 'purple'
         | 'coinsC15'> = {
@@ -92,6 +94,8 @@ export class HSHeaterUIInput {
                 infinity: 0,
             },
             tauPower: hsData?.tauPower ?? 1,
+            horseShoe: hsData?.heaterHorseShoe,
+            noOcteractsCompletions: hsData?.noOcteractsCompletions,
             reactor: hsData?.heaterReactor,
             purple: hsData?.heaterPurple,
             coinsC15: hsData?.heaterCoinsC15,

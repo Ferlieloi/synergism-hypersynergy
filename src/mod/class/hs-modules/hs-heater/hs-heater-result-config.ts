@@ -88,7 +88,7 @@ const HEATER_RESULT_TYPE_CONFIG = createHeaterResultTypeConfig({
     },
     oct: {
         label: "Octeracts",
-        description: "Intended for Post-AOAG.",
+        description: "Optimizes Octeract gain, including the ascension-speed benefit of Singularity Reduction before AoAG.",
         section: "common",
         icon: "Pictures/Default/BlueberryCubes3.png",
     },

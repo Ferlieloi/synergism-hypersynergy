@@ -13,6 +13,8 @@ type HeaterInputBase = Omit<HeaterOptimizerInput,
     | 'shopUpgradeRawLevels'                    // the modal's shop fields override their keys; the others only matter through vouchers and free levels
     | 'shopBonusLevelsNoAmbrosia'               // the modal's Free Quark/Infinity override theirs; the other groups are built from many sources
     | 'tauPower'                                // 1 or 1.01: only the Cube/Oct Effect text and the Amb+Oct score
+    | 'horseShoe'                               // no-purchase rune and shop data for Talisman Power
+    | 'noOcteractsCompletions'                   // effective singularity scaling in No Octeract Effects
     | 'reactor'                                 // the Opt rows already search the routing
     | 'purple'
     | 'coinsC15'>;                              // fixed values calculated in C15

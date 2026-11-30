@@ -13,6 +13,7 @@ import type { MeData } from "../../../types/data-types/hs-me-data";
 import type { HSGameDataAPI } from "./hs-gamedata-api";
 import { floorLog10OfOnePlus, getRuneEXP, parseGameDataDecimal } from "./hs-gamedata-utils";
 import { buildHeaterCoinsC15Input } from './hs-heater-coins-export';
+import { horseShoeRuneEffects } from './hs-horseshoe-effects';
 
 /** The API's protected data the export reads, taken after the refresh. */
 export interface HSHeaterExportData {
@@ -47,6 +48,8 @@ export function buildHeaterExport(api: HSGameDataAPI, { gameData, meData, eventD
     const noAmbTalismanRuneBonuses = api.talisman.getRuneBonusFromAllTalismansBatch('true_base');
     const noAmbTalismanRuneBonusSI = noAmbTalismanRuneBonuses.superiorIntellect;
     const noAmbTalismanRuneBonusIA = noAmbTalismanRuneBonuses.infiniteAscent;
+    const horseShoeBaseRuneLevel = api.rune.getHorseShoeRuneLevel('true_base');
+    const horseShoeUnlocked = api.rune.runes.horseShoe.isUnlocked(gameData);
     const runeIaBonusLevelsTotal = api.getRuneBonusLevels('infiniteAscent')
         - talismanRuneBonuses.infiniteAscent
         + noAmbTalismanRuneBonusIA;
@@ -208,6 +211,13 @@ export function buildHeaterExport(api: HSGameDataAPI, { gameData, meData, eventD
             runeIaBonusLevelsTotalNoAmb: new Decimal(runeIaBonusLevelsTotal),
             runeIaBonusLevelsTalismanNoAmb: new Decimal(noAmbTalismanRuneBonusIA),
             totalTalismanPowerMultiplierNoAmb: new Decimal(noAmbTalismanPower),
+            heaterHorseShoe: {
+                baseRuneLevel: horseShoeBaseRuneLevel,
+                talismanLevelsPerPower: horseShoeUnlocked && noAmbTalismanPower > 0
+                    ? noAmbTalismanRuneBonuses.horseShoe / noAmbTalismanPower : 0,
+                shopLevel: api.quarkShop.getShopLevel('shopHorseShoe', 'true_base'),
+            },
+            noOcteractsCompletions: gameData.singularityChallenges.noOcteracts.completions,
             patreonBonus:               api.getPatreonBonus(),
             activeBells:                activeBells,
             globalEventBlueBarBonus:    globalEventBlueBarBonus,
@@ -272,10 +282,11 @@ export function buildHeaterExport(api: HSGameDataAPI, { gameData, meData, eventD
                     && api.purple.getPurpleAmbrosiaUpgradeEffects('libra', 'overcapToggleUnlocked')),
                 barDependenceEnabled: Boolean(gameData.singularityChallenges.barDependence.enabled),
             },
-            // Purple Honey luck and per-extraction values do not depend on
-            // purchased Ambrosia levels; the bar-income model applies Two Mind.
+            // Remove the active tree's Horse Shoe luck before the optimizer
+            // applies each candidate's Talisman Power and Two Mind.
             heaterPurple: {
-                purpleHoneyLuck: api.purple.calculatePurpleHoneyLuck(),
+                purpleHoneyLuck: api.purple.calculatePurpleHoneyLuck()
+                    + horseShoeRuneEffects(horseShoeBaseRuneLevel - api.rune.getHorseShoeRuneLevel()).purpleHoneyLuck,
                 purpleHoneyPerExtraction: api.purple.calculatePurpleHoneyPerExtraction(),
                 ...api.calculatePurpleAmbrosiaCraftCosts(),
             },

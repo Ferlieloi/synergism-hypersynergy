@@ -81,6 +81,10 @@ isn't tied to a version (Quick Import filling missing loadout keys with 0).
 
 ## Other
 
+- **Heater exports before Horse Shoe scoring**: optional Horse Shoe metadata in `HeaterOptimizerInput` lets older
+  inputs heat with a fixed Horse Shoe contribution. The live Heater exports fresh data, so the fallback can go
+  once the tools reading saved exports require the new field.
+
 - **Upgrade fields the save doesn't have, removable now**: `getSavedUpgradeFreeLevel` reading `freeLevels` (a typo of
   the mod's own type, fixed in `9e073aa3`), and `UpgradeData.level` read when an investment isn't a finite number
   (`hs-gamedata-api-goldenQuark.ts`, `hs-gamedata-api-octeract.ts`). The game's load (`PlayerSchema.ts`) turns a legacy

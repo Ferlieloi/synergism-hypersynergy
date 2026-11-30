@@ -20,7 +20,8 @@ async function main() {
         contents: 'export const HSLogger = {log(){},debug(){},warn(){},error(){}};', loader: 'ts',
       }));
       build.onLoad({ filter: /hs-heater-optimizer-engine\.ts$/ }, () => ({
-        contents: fs.readFileSync(optimizer, 'utf8').replace('return { createResult };', 'return { createResult, Loadout, fillStatsAndOptionsFromInput, generateVoucherTable, createLuckScaledResourceEvaluator, findResourceVoucherOpt, trimTable, addLastPriorityVouchers };'),
+        contents: fs.readFileSync(optimizer, 'utf8').replace('return { createResult };',
+          'return { createResult, Loadout, fillStatsAndOptionsFromInput, generateVoucherTable, createLuckScaledResourceEvaluator, findResourceVoucherOpt, trimTable, addLastPriorityVouchers, createCubeLuckEvaluator, createQuarkLuckEvaluator, fullAllAmbLoadout, mergeIndependentTables };'),
         loader: 'ts',
       }));
     } }],
@@ -29,8 +30,10 @@ async function main() {
   runtime.filename = path.join(root, 'heater-test-runtime.cjs');
   runtime.paths = module.paths;
   runtime._compile(bundled.outputFiles[0].text, runtime.filename);
-  const { Decimal, inputDefinitions, createHeaterOptimizerEngine } = runtime.exports;
-  const { Loadout, fillStatsAndOptionsFromInput, generateVoucherTable, createLuckScaledResourceEvaluator, findResourceVoucherOpt, trimTable, addLastPriorityVouchers } = createHeaterOptimizerEngine();
+  const { Decimal, inputDefinitions, createHeaterOptimizerEngine, HSHeaterOptimizer } = runtime.exports;
+  const { Loadout, fillStatsAndOptionsFromInput, generateVoucherTable, createLuckScaledResourceEvaluator,
+    findResourceVoucherOpt, trimTable, addLastPriorityVouchers, createCubeLuckEvaluator,
+    createQuarkLuckEvaluator, fullAllAmbLoadout, mergeIndependentTables } = createHeaterOptimizerEngine();
   const input = {
     ...Object.fromEntries(inputDefinitions.map(field => [field.key, field.type === 'boolean' ? false : 0])),
     amb: 20_000_000, ramb: 100, blueberries: 30, luckBaseNoAmb: 500,
@@ -129,5 +132,112 @@ async function main() {
   }
   assert.ok(selected.has(0) && selected.has(60) && [...selected].some(level => level > 0 && level < 60));
   console.log(`Passed ${checked} heater voucher checks; selected voucher counts: ${[...selected].join(', ')}`);
+
+  const reactor = {
+    blueRoutingPercent: 50, redRoutingPercent: 50, blueCapacity: 500_000,
+    encabulatorSpeed: 12, purpleRequirementWithoutTwoMind: 125_000,
+    blueStoredPoints: 0, redStoredPoints: 0,
+    cancerPurplePointsPerBlueOrRedFill: 0, purpleFillBluePoints: 0, purpleFillRedPoints: 0,
+    scorpioConversionMultiplier: 1, ariesBarPointMultiplier: 1,
+    overcapEnabled: false, barDependenceEnabled: false,
+  };
+  const horseShoe = { baseRuneLevel: 15, talismanLevelsPerPower: 10, shopLevel: 12 };
+  const horseInput = {
+    ...input, horseShoe, bonusRow3: 3, bonusRow4: 2, bonusRow5: 2, redLuckBase: 200,
+    oneMindUnlocked: true, ascSpeed: 1.01, ascSpread: 0.03,
+    ambrosiaUpgradeBonusLevels: { ambrosiaTalismanBonusRuneLevel: 10 },
+    ambSpeedNoAmbBerries: 1_000, rSpeed: 4, rBar: 7_500,
+    blueBarRequirementBeforeRounding: 25_000_000, blueBarMaxWithoutTwoMindAndBrick: 25_000_000,
+    redBarMaxWithoutTwoMind: 7_500, reactor,
+    purple: { purpleHoneyLuck: 110, purpleHoneyPerExtraction: 1, craftRedAmbrosiaCost: 100, craftPurpleHoneyCost: 1 },
+  };
+  const talisman = { ambrosiaTalismanBonusRuneLevel: 20 };
+  const runeDelta = (20 + 10) / 200 * horseShoe.talismanLevelsPerPower;
+  for (const exalt of [0, 4, 6, 8]) {
+    fillStatsAndOptionsFromInput({ ...horseInput, exalt });
+    const empty = loadout({});
+    const power = loadout(talisman);
+    const delta = exalt === 6 || exalt === 8 ? 0 : runeDelta;
+    close(power.luck - empty.luck, 2 * delta * (1 + empty.getStat('mLuck')), 'Horse Shoe blue luck');
+    const convertedLuck = luck => Math.floor((luck - 100) / horseInput.luckConversion);
+    close(power.getStat('rLuck') - empty.getStat('rLuck'),
+      0.4 * delta + convertedLuck(power.luck) - convertedLuck(empty.luck), 'Horse Shoe red luck');
+    close(power.getStat('incomeHoney') / empty.getStat('incomeHoney'),
+      (110 + 0.2 * delta) / 110, 'Horse Shoe honey luck');
+    assert.equal(fullAllAmbLoadout().upgradeLevels.ambrosiaTalismanBonusRuneLevel ?? 0, delta > 0 ? 100 : 0);
+
+    const left = [loadout(talisman), loadout({ ...talisman, ambrosiaSingReduction1: 2 })];
+    const right = [loadout({ ambrosiaLuckCube1: 10, ambrosiaBrickOfLead: 8 })];
+    const cube = createCubeLuckEvaluator(right, 'cube', false);
+    for (const candidate of left)
+      close(cube.evaluate(candidate, 0, false).value, Loadout.union(candidate, right[0]).getStat('cube'),
+        `cube union (Exalt ${exalt}, ${candidate.format})`);
+    const octLeft = [loadout({ ambrosiaSingReduction1: 2 })];
+    const octRight = [loadout({ ...talisman, ambrosiaLuckCube1: 10, ambrosiaBrickOfLead: 8 })];
+    const oct = createCubeLuckEvaluator(octRight, 'oct', false);
+    close(oct.evaluate(octLeft[0], 0, false).value, Loadout.union(octLeft[0], octRight[0]).getStat('oct'), 'oct union');
+    const quarkRight = [loadout({ ambrosiaLuckQuark1: 10, ambrosiaBrickOfLead: 8 })];
+    const quark = createQuarkLuckEvaluator(left, quarkRight);
+    close(quark.evaluate(left[0], 0, false).value, Loadout.union(left[0], quarkRight[0]).getStat('quark'), 'quark union');
+    for (const stat of ['obt', 'off', 'obtAndOff']) {
+      const resourceLeft = [loadout({ ...talisman, ambrosiaObtainium1: 2, ambrosiaOffering1: 2 })];
+      const luckRight = [loadout({ ambrosiaLuck1: 20 })];
+      const evaluator = createLuckScaledResourceEvaluator(resourceLeft, luckRight, stat);
+      close(evaluator.evaluate(resourceLeft[0], 0, false).value, Loadout.union(resourceLeft[0], luckRight[0]).getStat(stat), stat);
+    }
+    const direct = loadout({ ambrosiaCubes2: 60, ambrosiaQuarks2: 60, ambrosiaObtainium1: 2, ambrosiaOffering1: 2 });
+    for (const stat of ['cube', 'quark', 'obt', 'off', 'obtAndOff']) {
+      const [merged] = mergeIndependentTables([direct], [power], stat, true);
+      close(merged.getStat(stat), Loadout.union(direct, power).getStat(stat), `${stat} rune frontier`);
+    }
+  }
+
+  for (const [baseRuneLevel, shopLevel, postAoag, power] of [
+    [15, 12, false, 2],
+    [24, 12, false, 2], [25, 12, false, 2],
+    [15, 0, false, 2], [15, 12, true, 0],
+  ]) {
+    fillStatsAndOptionsFromInput({ ...horseInput, postAoag,
+      horseShoe: { ...horseShoe, baseRuneLevel, shopLevel } });
+    const penalty = level => 1 - Math.min(300, level * shopLevel) / 1000;
+    const ratio = penalty(baseRuneLevel) / penalty(baseRuneLevel + runeDelta);
+    close(loadout(talisman).getStat('mOff') / loadout({}).getStat('mOff'), ratio ** power, 'Horse Shoe penalty');
+  }
+  fillStatsAndOptionsFromInput({ ...horseInput, currentSingularity: 1, bonusRow4: 0,
+    horseShoe: { ...horseShoe, baseRuneLevel: 24 } });
+  close(loadout(talisman).getStat('oct') / loadout({}).getStat('oct'), 1,
+    'Horse Shoe cannot reduce the ascension-speed penalty below 1');
+  const reducer = loadout({ ambrosiaSingReduction1: 1 });
+  const power = loadout(talisman);
+  const [merged] = mergeIndependentTables([reducer], [power], 'obtAndOff', true);
+  close(merged.getStat('obtAndOff'), Loadout.union(reducer, power).getStat('obtAndOff'),
+    'Horse Shoe penalties cancel after SR removes the last singularity');
+
+  const optimize = (settings, heaterOptions) =>
+    HSHeaterOptimizer.createHeaterOptimizerResultFromInput({ ...horseInput, ...settings, heaterOptions });
+  const levels = (result, key) => JSON.parse(result[key][0][0]);
+  const tutorial = optimize({ amb: 100, horseShoe: undefined, postAoag: true },
+    { quarks: true, cubes: true, oct: true });
+  for (const key of ['quarks', 'cubes', 'oct'])
+    assert.equal(levels(tutorial, key).ambrosiaTutorial, 9, key);
+  const bars = optimize({ amb: 101, blueberries: 0 }, { luck: true, purple: true });
+  for (const key of ['luck', 'rLuck', 'allAmb', 'purpleHoney', 'purpleAmb', 'purpleHoneyOpt', 'purpleAmbOpt'])
+    assert.equal(levels(bars, key).ambrosiaTalismanBonusRuneLevel, 1, key);
+  const resources = optimize({ amb: 101, baseObt: 100_000, baseOff: 100_000 },
+    { obtOff: true, obtAndOff: true });
+  for (const key of ['obt', 'off', 'obtAndOff'])
+    assert.equal(levels(resources, key).ambrosiaTalismanBonusRuneLevel, 1, key);
+  const legacyBars = optimize({ amb: 101, reactor: undefined, horseShoe: undefined }, { luck: true });
+  assert.equal(levels(legacyBars, 'luck').ambrosiaTalismanBonusRuneLevel, undefined);
+
+  const srInput = { amb: 14_000_000, blueberries: 0, exalt: 9, oneMindUnlocked: false,
+    ascSpeed: 1, ascSpread: 0, currentSingularity: 275, horseShoe: undefined,
+    quarksOwned: 1, panthemaLevel: 0, shopUpgradeRawLevels: {},
+    ambrosiaUpgradeBlueberryCostReductions: { ambrosiaSingReduction2: 4 } };
+  const pre = optimize(srInput, { oct: true });
+  assert.equal(levels(pre, 'oct').ambrosiaSingReduction2, 1);
+  const post = optimize({ ...srInput, postAoag: true }, { oct: true });
+  assert.equal(levels(post, 'oct').ambrosiaSingReduction2, undefined);
+  console.log('Passed Heater Horse Shoe, standalone Tutorial, and Octeract reduction checks');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
