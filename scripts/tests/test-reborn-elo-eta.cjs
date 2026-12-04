@@ -8,6 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, '../../src/mod/class/hs-modu
 const projection = { exports: {} };
 new Function('module', transformSync(source, { loader: 'ts', format: 'cjs' }).code)(projection);
 const { projectAntProductionETA } = projection.exports;
+const Decimal = require('break_infinity.js');
 
 function loadAntAltar() {
     const etaSource = fs.readFileSync(path.join(__dirname, '../../src/mod/class/hs-modules/hs-reborn-elo-eta.ts'), 'utf8');
@@ -36,10 +37,13 @@ function loadAntAltar() {
     };
     const document = { getElementById: () => nativeRow, createElement: () => ({}) };
     const dependencies = {
-        'break_infinity.js': require('break_infinity.js'),
+        'break_infinity.js': Decimal,
+        '../hs-core/gds/hs-gamedata-api-achievement': { AchievementId: {} },
+        '../hs-core/gds/hs-gamedata-utils': { parseGameDataDecimal: value => new Decimal(value) },
         '../hs-core/hs-global': { HSGlobal: { exposedPlayer: player } },
         '../hs-core/hs-logger': { HSLogger: { log() {} } },
         '../hs-core/module/hs-module': { HSModule: class {} },
+        './hs-corruption-predictor/hs-corruption-ant-mastery': { ANT_MASTERY: [] },
         './hs-reborn-elo-production': { projectAntProductionETA }
     };
     const load = new Function('module', 'require', 'window', 'document', 'performance',
@@ -51,11 +55,11 @@ function loadAntAltar() {
     };
     return {
         init: () => new runtime.exports.HSRebornELOETA({}).init(),
-        render(second, withNativeModel = true, displayed = true) {
+        render(second, withNativeModel = true, displayed = true, gameEstimateSeconds = 100) {
             now = second * 1_000;
             player.antSacrificeTimerReal = second;
             visible = displayed;
-            window.__HS_updateRebornELOETA(100, withNativeModel ? readAntInputs : undefined);
+            window.__HS_updateRebornELOETA(gameEstimateSeconds, withNativeModel ? readAntInputs : undefined);
         },
         get row() { return row; },
         get nativeReads() { return nativeReads; }
@@ -80,12 +84,18 @@ test('the Ant Altar counts down every second and forecasts only every five secon
         assert.equal(displayedSeconds(), initialETA - (second - 1));
     }
     assert.equal(altar.nativeReads, 1);
-    altar.render(6);
+    const beforeRevision = displayedSeconds();
+    altar.render(6, true, true, 1_000);
     assert.equal(altar.nativeReads, 2);
-    altar.render(7, true, false);
+    assert.equal(displayedSeconds(), beforeRevision + 19);
+    assert.match(altar.row.title, /Latest forecast:/);
+    altar.render(7, true, true, 1_000);
+    assert.equal(displayedSeconds(), beforeRevision + 38);
+    assert.equal(altar.nativeReads, 2);
+    altar.render(8, true, false);
     assert.equal(altar.row.hidden, true);
     assert.equal(altar.nativeReads, 2);
-    altar.render(8);
+    altar.render(9);
     assert.equal(altar.row.hidden, false);
     assert.equal(altar.nativeReads, 3);
 });
@@ -219,4 +229,20 @@ test('the production forecast crosses a multi-million ELO gap with late-game cru
         expected += (requiredProduction(next) - requiredProduction(elo)) / speed;
     }
     assert.ok(Math.abs(forecast - expected) / expected < 0.01, `${forecast} vs late-game approximation ${expected}`);
+});
+
+test('the forecast applies mastery output changes only if the run reaches their Reborn ELO threshold', () => {
+    const native = {
+        requiredProduction: elo => elo, eloPerWorker: 2, effectiveELO: 100,
+        logProduction: [Math.log(10)]
+    };
+    const state = {
+        gameEstimateSeconds: 100, rebornELO: 0, immortalELO: 100,
+        logAntCounts: [Math.log(10)], logCrumbsMade: Math.log(1_000), logCrumbs: 0,
+        purchasedWorkers: 10, logSpeedPerRebornELO: 0, logSpeedPerPurchasedWorker: 0, maxSeconds: 10_000
+    };
+    const mastery = { tier: 0, logOutputBoost: 10, logPerPurchaseBoost: 0.1, rebornELO: 1_000 };
+    const forecast = upgrades => projectAntProductionETA({ ...state, upcomingMasteries: upgrades }, native);
+    assert.equal(forecast([mastery]), forecast([]));
+    assert.ok(forecast([{ ...mastery, rebornELO: 50 }]) > forecast([]));
 });

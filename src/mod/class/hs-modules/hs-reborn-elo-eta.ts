@@ -1,9 +1,12 @@
 import Decimal from 'break_infinity.js';
 import type { ReadAntETAInputs } from '../../types/hs-game-bridge';
+import { AchievementId } from '../hs-core/gds/hs-gamedata-api-achievement';
+import { parseGameDataDecimal } from '../hs-core/gds/hs-gamedata-utils';
 import { HSGlobal } from '../hs-core/hs-global';
 import { HSLogger } from '../hs-core/hs-logger';
 import { HSModule } from '../hs-core/module/hs-module';
-import { projectAntProductionETA } from './hs-reborn-elo-production';
+import { ANT_MASTERY } from './hs-corruption-predictor/hs-corruption-ant-mastery';
+import { projectAntProductionETA, type ForecastAntMastery } from './hs-reborn-elo-production';
 
 interface ImmortalELOSample {
     at: number;
@@ -25,10 +28,50 @@ const MIN_SAMPLE_SPAN_MS = 10_000;
 const MAX_SAMPLE_GAP_MS = 8_000;
 const FORECAST_INTERVAL_MS = 5_000;
 const FORECAST_HALF_LIFE_MS = 15_000;
+const MAX_FORECAST_ADJUSTMENT_PER_SECOND = 20;
 const MAX_PROJECTION_SECONDS = 10 * 365.25 * 24 * 60 * 60;
 const secondsFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 
 type ExposedPlayer = NonNullable<typeof HSGlobal.exposedPlayer>;
+
+const AUTO_MASTERY_ACHIEVEMENTS = [AchievementId.AntCrumbsTier5, AchievementId.SacMultTier1, AchievementId.SacMultTier2,
+    AchievementId.SacMultTier3, AchievementId.SacMultTier4, AchievementId.SacMultTier5, AchievementId.SacMultTier6,
+    AchievementId.SacMultTier7, AchievementId.SacMultTier10];
+
+function forecastAntMasteries(player: ExposedPlayer, tiers: number[]): ForecastAntMastery[] {
+    if (!player.ants.toggles.autobuyMasteries) return [];
+    const unlockedTiers = AUTO_MASTERY_ACHIEVEMENTS.filter(id => player.achievements[id] > 0).length;
+    const candidates = [];
+    for (const tier of tiers.slice(0, unlockedTiers)) {
+        const mastery = player.ants.masteries[tier];
+        if (!mastery || !ANT_MASTERY[tier]) continue;
+        const [requirements, costs, multiplierLogs, power] = ANT_MASTERY[tier];
+        for (let level = mastery.mastery; level < Math.min(mastery.highestMastery, costs.length); level++) {
+            const logPerPurchaseBoost = Math.log1p((level + 1) * power + 0.01)
+                - Math.log1p(level * power + (level > 0 ? 0.01 : 0));
+            candidates.push({
+                rebornELO: Math.max(player.ants.rebornELO, requirements[level]),
+                tier,
+                level,
+                cost: costs[level],
+                logPerPurchaseBoost,
+                logOutputBoost: logPerPurchaseBoost * player.ants.producers[tier].purchased
+                    + (multiplierLogs[level + 1] - multiplierLogs[level]) * Math.LN10
+            });
+        }
+    }
+    candidates.sort((a, b) => a.rebornELO - b.rebornELO || b.tier - a.tier || a.level - b.level);
+    let particles = parseGameDataDecimal(player.reincarnationPoints);
+    const nextLevel = tiers.map(tier => player.ants.masteries[tier]?.mastery ?? 0);
+    return candidates.filter(candidate => {
+        if (candidate.level !== nextLevel[candidate.tier]) return false;
+        const cost = Decimal.pow(10, candidate.cost);
+        if (particles.lt(cost)) return false;
+        particles = particles.sub(cost);
+        nextLevel[candidate.tier]++;
+        return true;
+    });
+}
 
 function forecastFromAntProduction(player: ExposedPlayer, gameEstimateSeconds: number,
     readAntInputs: ReadAntETAInputs): number | undefined {
@@ -39,8 +82,9 @@ function forecastFromAntProduction(player: ExposedPlayer, gameEstimateSeconds: n
     if (!tiers.every((tier, index) => tier === index)) return;
     try {
         const native = readAntInputs(tiers);
-        const logAntCounts = tiers.map(tier => new Decimal(String(ants.producers[tier].generated))
+        const logAntCounts = tiers.map(tier => parseGameDataDecimal(ants.producers[tier].generated)
             .add(ants.producers[tier].purchased).ln());
+        const logCrumbsMade = parseGameDataDecimal(ants.crumbsThisSacrifice).ln();
         const challenge = player.currentChallenge?.ascension;
         const taxman = player.singularityChallenges?.taxmanLastStand;
         let exponent = 1;
@@ -56,13 +100,13 @@ function forecastFromAntProduction(player: ExposedPlayer, gameEstimateSeconds: n
             ? Math.max(0, ants.antSacrificeCount - eloUpgradeLevel - 200) : 0;
         const logSpeedPerAntSpeedUpgrade = ants.toggles.autobuyUpgrades && ants.upgrades[0] > 0
             ? exponent * Math.log(1.1 + player.researches[101] / 1_000 + player.researches[162] / 1_000) : 0;
-        return projectAntProductionETA({
+        const projection = {
             gameEstimateSeconds,
             rebornELO: ants.rebornELO,
             immortalELO: ants.immortalELO,
             logAntCounts,
-            logCrumbsMade: new Decimal(String(ants.crumbsThisSacrifice)).ln(),
-            logCrumbs: new Decimal(String(ants.crumbs)).ln(),
+            logCrumbsMade,
+            logCrumbs: parseGameDataDecimal(ants.crumbs).ln(),
             purchasedWorkers: ants.producers[0].purchased,
             logSpeedPerRebornELO: exponent * Math.log(1.02),
             logSpeedPerPurchasedWorker: exponent * logWorkerSpeed,
@@ -70,7 +114,12 @@ function forecastFromAntProduction(player: ExposedPlayer, gameEstimateSeconds: n
             masteryLevels: tiers.map(tier => ants.masteries[tier]?.mastery ?? 0),
             remainingELOUpgradeELO,
             maxSeconds: MAX_PROJECTION_SECONDS
-        }, native);
+        };
+        // Reusing the current production chains after a mastery change is suitable for large colonies
+        // whose newly produced ants dominate the previous population. Keep the small-colony model unchanged.
+        const upcomingMasteries = logCrumbsMade >= 10_000 ? forecastAntMasteries(player, tiers) : [];
+        return (upcomingMasteries.length ? projectAntProductionETA({ ...projection, upcomingMasteries }, native) : undefined)
+            ?? projectAntProductionETA(projection, native);
     } catch {
         // Older or differently minified game bundles can still use the sampled estimate.
         return;
@@ -202,13 +251,22 @@ export function projectMovingRebornELOETA(input: ProjectionInput): number {
     return Math.max(gameEstimateSeconds, high);
 }
 
+/** Eases a revised forecast into the displayed finish time, in milliseconds. */
+function adjustDisplayedRebornFinish(displayed: number, estimated: number, elapsedMs: number): number {
+    const weight = 1 - 0.5 ** (elapsedMs / FORECAST_HALF_LIFE_MS);
+    const adjustment = (estimated - displayed) * weight;
+    const limit = elapsedMs * MAX_FORECAST_ADJUSTMENT_PER_SECOND;
+    return displayed + Math.max(-limit, Math.min(limit, adjustment));
+}
+
 /** Displays a separate projection on the Ant Altar while instant Immortal ELO is active. */
 export class HSRebornELOETA extends HSModule {
     #samples: ImmortalELOSample[] = [];
     #nextSampleAt = 0;
     #nextForecastAt = 0;
     #lastRebornELO?: number;
-    #forecast?: { at: number; finishesAt: number; source: string };
+    #forecast?: { finishesAt: number; source: string };
+    #displayedForecast?: { at: number; finishesAt: number };
     #row?: HTMLParagraphElement;
 
     async init(): Promise<void> {
@@ -222,6 +280,7 @@ export class HSRebornELOETA extends HSModule {
         this.#nextForecastAt = 0;
         this.#lastRebornELO = undefined;
         this.#forecast = undefined;
+        this.#displayedForecast = undefined;
     }
 
     #hide(): void {
@@ -243,9 +302,19 @@ export class HSRebornELOETA extends HSModule {
 
     #showCountdown(nativeRow: HTMLElement, now: number): void {
         if (!this.#forecast) return;
+        const previous = this.#displayedForecast;
+        const finishesAt = previous
+            ? adjustDisplayedRebornFinish(previous.finishesAt, this.#forecast.finishesAt, now - previous.at)
+            : this.#forecast.finishesAt;
+        // Revise the shared finish time gradually while ordinary countdown time passes at its usual rate.
+        this.#displayedForecast = { at: now, finishesAt };
         // The game confirms zero in #update once Reborn ELO actually reaches the target.
-        const seconds = Math.max(1, Math.ceil((this.#forecast.finishesAt - now) / 1_000));
-        this.#show(nativeRow, `[HS] Estimated time until max: ${secondsFormat.format(seconds)} seconds`, this.#forecast.source);
+        const seconds = Math.max(1, Math.ceil((finishesAt - now) / 1_000));
+        const latestSeconds = Math.max(1, Math.ceil((this.#forecast.finishesAt - now) / 1_000));
+        const title = Math.abs(latestSeconds - seconds) >= 60
+            ? `${this.#forecast.source}\nLatest forecast: ${secondsFormat.format(latestSeconds)} seconds.`
+            : this.#forecast.source;
+        this.#show(nativeRow, `[HS] Estimated time until max: ${secondsFormat.format(seconds)} seconds`, title);
     }
 
     #update(gameEstimateSeconds: number | undefined, readAntInputs?: ReadAntETAInputs): void {
@@ -319,16 +388,10 @@ export class HSRebornELOETA extends HSModule {
             singularityCount: Number(player?.singularityCount) || 0
         });
         const seconds = (Number.isFinite(projectedSeconds) ? projectedSeconds : gameEstimateSeconds) / gameSecondsPerSecond;
-        let finishesAt = now + seconds * 1_000;
-        if (this.#forecast) {
-            // Smooth the finish time rather than the remaining duration, so the countdown itself does not lag.
-            const weight = 1 - 0.5 ** ((now - this.#forecast.at) / FORECAST_HALF_LIFE_MS);
-            finishesAt = this.#forecast.finishesAt + weight * (finishesAt - this.#forecast.finishesAt);
-        }
         const source = productionForecast === undefined
             ? 'Projected from recent Immortal ELO gains.'
             : 'Projected from ant production, worker purchases, and Reborn ELO stages.';
-        this.#forecast = { at: now, finishesAt, source };
+        this.#forecast = { finishesAt: now + seconds * 1_000, source };
         this.#showCountdown(nativeRow, now);
     }
 }

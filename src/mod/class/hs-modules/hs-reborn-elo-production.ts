@@ -12,6 +12,13 @@ function logAdd(a: number, b: number): number {
     return Math.max(a, b) + Math.log1p(Math.exp(-Math.abs(a - b)));
 }
 
+export interface ForecastAntMastery {
+    rebornELO: number;
+    tier: number;
+    logOutputBoost: number;
+    logPerPurchaseBoost: number;
+}
+
 interface AntProductionProjection {
     gameEstimateSeconds: number;
     rebornELO: number;
@@ -24,6 +31,7 @@ interface AntProductionProjection {
     logSpeedPerPurchasedWorker: number;
     logSpeedPerAntSpeedUpgrade?: number;
     masteryLevels?: number[];
+    upcomingMasteries?: readonly ForecastAntMastery[];
     remainingELOUpgradeELO?: number;
     maxSeconds: number;
 }
@@ -81,7 +89,7 @@ export function projectAntProductionETA(
                 / PRODUCER_LOG_COST_INCREASES[tier];
         }
     }
-    const purchaseSpeedPower = input.logSpeedPerPurchasedWorker / WORKER_LOG_COST_INCREASE
+    let purchaseSpeedPower = input.logSpeedPerPurchasedWorker / WORKER_LOG_COST_INCREASE
         + (input.logSpeedPerAntSpeedUpgrade ?? 0) / Math.LN10
         + masteryPower / logCrumbCoefficients.length;
     if (!(purchaseSpeedPower >= 0 && purchaseSpeedPower * logCrumbCoefficients.length < 1)) return;
@@ -110,16 +118,35 @@ export function projectAntProductionETA(
     let effectiveELO = native.effectiveELO;
     let logEffort = -Infinity;
     let seconds = 0;
+    const masteries = input.upcomingMasteries ?? [];
+    let nextMastery = 0;
     // Integrate in Reborn ELO rather than wall time so late stages can take much longer per step.
     const step = Math.max(0.01, (target - reborn) / 256);
     for (let index = 0; index < MAX_STEPS; index++) {
-        const nextReborn = reborn + step;
+        // Buy at the ELO threshold rather than freezing the snapshot's mastery levels for the whole run.
+        while (nextMastery < masteries.length && masteries[nextMastery].rebornELO <= reborn) {
+            const mastery = masteries[nextMastery++];
+            if (mastery.tier >= logCrumbCoefficients.length) continue;
+            // Once the colony is growing exponentially, output after the unlock dominates earlier output.
+            // Adjust each production chain that passes through this tier and its speed per future purchase.
+            for (let tier = mastery.tier; tier < logCrumbCoefficients.length; tier++) {
+                logCrumbCoefficients[tier] += mastery.logOutputBoost;
+            }
+            purchaseSpeedPower += mastery.logPerPurchaseBoost
+                / PRODUCER_LOG_COST_INCREASES[mastery.tier] / logCrumbCoefficients.length;
+            if (!(purchaseSpeedPower * logCrumbCoefficients.length < 1)) return;
+            if (logEffort !== -Infinity) {
+                effectiveELO = effectiveELOAt(logEffort);
+                target = Math.max(target, effectiveELO);
+            }
+        }
+        const nextReborn = Math.min(reborn + step, masteries[nextMastery]?.rebornELO ?? Infinity);
         const nextRequired = native.requiredProduction(nextReborn);
         const production = nextRequired - required;
         if (!Number.isFinite(production) || production <= 0) return;
 
         const logSpeed = input.logSpeedPerRebornELO * (reborn - input.rebornELO);
-        const rebornBoost = input.logSpeedPerRebornELO * step;
+        const rebornBoost = input.logSpeedPerRebornELO * (nextReborn - reborn);
         // Average the exponential Reborn ELO speed bonus over this step.
         const logAverageBoost = rebornBoost > 0
             ? rebornBoost + Math.log(-Math.expm1(-rebornBoost) / rebornBoost) : 0;
@@ -129,7 +156,7 @@ export function projectAntProductionETA(
         const duration = production / (baseSpeedPerELO * (effectiveELO + endELO) / 2);
         logEffort = logAdd(logEffort, Math.log(duration) + logSpeed + logAverageBoost);
         effectiveELO = effectiveELOAt(logEffort);
-        const nextTarget = Math.max(input.immortalELO, effectiveELO);
+        const nextTarget = Math.max(target, effectiveELO);
 
         const gap = target - reborn;
         const nextGap = nextTarget - nextReborn;
