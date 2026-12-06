@@ -2,7 +2,7 @@ import { goldenQuarkUpgradeMaxLevels } from "./hs-gamedata-tables";
 import type { GoldenQuarkUpgradeKey } from "../../../types/data-types/hs-gamedata-api-types";
 import type { HSGameDataAPI } from "./hs-gamedata-api";
 
-// SynergismOfficial/src/singularity.ts dailyFreeUpgradeTable (v4.3.1).
+// SynergismOfficial/src/singularity.ts dailyFreeUpgradeTable (v4.4.2).
 // These are caps on the saved free levels, before any free-level multiplier.
 export const dailyFreeLevelCaps: Partial<Record<GoldenQuarkUpgradeKey, number>> = {
     goldenQuarks1: 10_000,
@@ -46,7 +46,8 @@ export class GoldenQuarkHelper {
     }
 
     computeFreeLevelMultiplierGQ(): number {
-        return Number(this.#api.quarkShop.getShopUpgradeEffects('shopSingularityPotency', 'freeUpgradeMult')) + 0.3 / 100 * (this.#api.getGameData()?.cubeUpgrades[75] ?? 0);
+        return Number(this.#api.quarkShop.getShopUpgradeEffects('shopSingularityPotency', 'freeUpgradeMult'))
+            + 0.003 * (this.#api.getGameData()?.cubeUpgrades[75] ?? 0);
     }
 
     // Mirrors the cumulative-cost helpers in SynergismOfficial/src/singularity.ts.
@@ -71,7 +72,12 @@ export class GoldenQuarkHelper {
     }
 
     getGQUpgradeCumulativeCost(upgradeKey: GoldenQuarkUpgradeKey, level: number): number {
-        const { costPerLevel, maxLevel, specialCostForm } = goldenQuarkUpgradeMaxLevels[upgradeKey];
+        const definition = goldenQuarkUpgradeMaxLevels[upgradeKey];
+        const { maxLevel, specialCostForm } = definition;
+        const data = this.#api.getGameData();
+        const costPerLevel = data && !data.quarkLedger
+            ? definition.legacyCostPerLevel ?? definition.costPerLevel
+            : definition.costPerLevel;
         const overclockedLevels = Math.max(0, level - maxLevel);
         const levelsBeforeOverclocking = Math.min(level, maxLevel);
 
@@ -146,6 +152,7 @@ export class GoldenQuarkHelper {
         const cap = dailyFreeLevelCaps[upgradeKey] ?? Number.POSITIVE_INFINITY;
         const freeLevel = Math.min(cap, Math.max(0, savedFreeLevel));
 
+        if (freeLevel <= 0) return 0;
         const baseRealFreeLevels = freeLevelMult * freeLevel;
         const level = this.getGQUpgradeLevel(upgradeKey);
         return Math.min(level, baseRealFreeLevels) + Math.sqrt(Math.max(0, baseRealFreeLevels - level));
@@ -193,11 +200,11 @@ export class GoldenQuarkHelper {
         const linearLevels = level + actualFreeLevels;
         let polynomialLevels = 0;
 
-        if (this.#api.octeract.getOcteractUpgradeEffect('octeractImprovedFree')) {
-            let exponent = 0.6;
-            exponent += this.#api.octeract.getOcteractUpgradeEffect('octeractImprovedFree2');
-            exponent += this.#api.octeract.getOcteractUpgradeEffect('octeractImprovedFree3');
-            exponent += this.#api.octeract.getOcteractUpgradeEffect('octeractImprovedFree4');
+        if (level * actualFreeLevels !== 0 && this.#api.octeract.getOcteractUpgradeEffect('octeractImprovedFree', 'unlocked')) {
+            let exponent = this.#api.octeract.getOcteractUpgradeEffect('octeractImprovedFree', 'freeLevelPower');
+            exponent += this.#api.octeract.getOcteractUpgradeEffect('octeractImprovedFree2', 'freeLevelPowerIncrease');
+            exponent += this.#api.octeract.getOcteractUpgradeEffect('octeractImprovedFree3', 'freeLevelPowerIncrease');
+            exponent += this.#api.octeract.getOcteractUpgradeEffect('octeractImprovedFree4', 'freeLevelPowerIncrease');
             polynomialLevels = Math.pow(level * actualFreeLevels, exponent);
         }
 

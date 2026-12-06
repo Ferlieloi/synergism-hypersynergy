@@ -1,5 +1,6 @@
 export const CORRUPTION_SWEEP = [0.5, 0.5, 0.5, 20] as const;
 export const CORRUPTION_GAP_SECONDS = 0.1;
+const LIMITED_COMPLETION_SWEEP = [2, 2, 2, 30] as const;
 const TAX_LOG_BASE = Math.log10(1.01);
 const BASE_REQUIREMENTS = [0, 10, 20, 60, 100, 200, 125, 500, 7500, 2e8, 2.5e9];
 const AUTO_TRANSCENSION_REQUIREMENT_POWERS = [1.25, 1.6, 1.7, 1.45, 2];
@@ -17,7 +18,9 @@ export interface CorruptionPredictionModel {
     createProductionRun: (level: number) => CorruptionProductionRun;
     createDetailedProductionRun?: (level: number) => CorruptionProductionRun;
     startingCompletions?: readonly number[];
+    completionsPerTick?: number;
     singleCompletionPerTick?: boolean;
+    resetOnCompletion?: boolean;
     autoTranscension?: readonly boolean[];
     retainTranscensionCompletions?: boolean;
     observed?: { level: number; completions: readonly number[] };
@@ -75,35 +78,49 @@ export function predictCorruptionLevel(model: CorruptionPredictionModel, level: 
     const completions = model.startingCompletions ? [...model.startingCompletions] : new Array<number>(11).fill(0);
     const highest = [...completions];
     const run = (detailed ? model.createDetailedProductionRun ?? model.createProductionRun : model.createProductionRun)(level);
-    for (const duration of CORRUPTION_SWEEP) {
+    const completionsPerTick = model.completionsPerTick ?? Infinity;
+    const challengeCompletionsPerTick = model.singleCompletionPerTick ? 1 : completionsPerTick;
+    const sweep = Number.isFinite(completionsPerTick) ? LIMITED_COMPLETION_SWEEP : CORRUPTION_SWEEP;
+    for (const duration of sweep) {
         for (let challenge = 1; challenge <= 10; challenge++) {
             let elapsed = 0;
             if (completions[challenge] < model.caps[challenge]) {
                 const reincarnation = challenge >= 6 && model.autoTranscension !== undefined;
                 run.enter(challenge);
                 if (reincarnation) completions.fill(0, 1, 6);
+                let lastResetAt = 0;
                 while (elapsed < duration && completions[challenge] < model.caps[challenge]) {
                     const previousElapsed = elapsed;
-                    const seconds = Math.min(duration - elapsed, (elapsed < 1 ? STARTUP_TICK_SECONDS : 0.25) / resolution);
+                    const step = elapsed - lastResetAt < 1 ? STARTUP_TICK_SECONDS : 0.25;
+                    const seconds = Math.min(duration - elapsed, step / resolution);
                     run.advance(seconds, completions);
                     elapsed += seconds;
+                    const ticks = Math.floor((elapsed + 1e-9) / STARTUP_TICK_SECONDS)
+                        - Math.floor((previousElapsed + 1e-9) / STARTUP_TICK_SECONDS);
                     if (reincarnation) {
                         for (let i = 1; i <= 5; i++) {
                             if (!model.autoTranscension?.[i - 1] || completions[i] >= highest[i]) continue;
                             const amount = run.amount(i) / AUTO_TRANSCENSION_REQUIREMENT_POWERS[i - 1];
-                            completions[i] = Math.max(completions[i], Math.min(highest[i], affordable(model, i, amount, level)));
+                            const limit = Number.isFinite(completionsPerTick)
+                                ? Math.min(highest[i], completions[i] + ticks * completionsPerTick) : highest[i];
+                            completions[i] = Math.max(completions[i], Math.min(limit, affordable(model, i, amount, level)));
                         }
                     }
                     const amount = run.amount(challenge);
                     if (!Number.isFinite(amount) && amount !== -Infinity) throw new Error('Invalid production estimate');
-                    const affordableCompletions = affordable(model, challenge, amount, level);
-                    const completionLimit = model.singleCompletionPerTick
-                        ? completions[challenge] + Math.floor((elapsed + 1e-9) / STARTUP_TICK_SECONDS)
-                            - Math.floor((previousElapsed + 1e-9) / STARTUP_TICK_SECONDS)
+                    const previous = completions[challenge];
+                    const completionLimit = Number.isFinite(challengeCompletionsPerTick)
+                        ? previous + (model.resetOnCompletion ? Math.min(1, ticks) : ticks) * challengeCompletionsPerTick
                         : model.caps[challenge];
-                    const next = Math.min(affordableCompletions, completionLimit);
-                    completions[challenge] = Math.max(completions[challenge], next);
-                    highest[challenge] = Math.max(highest[challenge], completions[challenge]);
+                    const next = Math.min(affordable(model, challenge, amount, level), completionLimit);
+                    if (next <= previous) continue;
+                    completions[challenge] = next;
+                    highest[challenge] = Math.max(highest[challenge], next);
+                    if (model.resetOnCompletion && next < model.caps[challenge] && elapsed < duration) {
+                        run.enter(challenge);
+                        lastResetAt = elapsed;
+                        if (reincarnation) completions.fill(0, 1, 6);
+                    }
                 }
                 run.enter(0);
                 if (reincarnation) {

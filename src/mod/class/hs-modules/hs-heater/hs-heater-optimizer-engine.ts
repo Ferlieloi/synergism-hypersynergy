@@ -4,6 +4,8 @@ import { HEATER_BRANCH_DEFINITIONS } from "./hs-heater-result-config";
 import { createHeaterCoinsC15Evaluator, formatHeaterCoinsC15Effect, heaterCoinsC15LogRatio } from './hs-heater-coins';
 import type { HeaterCoinsC15State } from '../../../types/data-types/hs-heater-coins-types';
 import { calculateAmbrosiaBarIncome } from '../../hs-core/gds/hs-ambrosia-bar-income';
+import { horseShoeRuneEffects, horseShoeSingularityPenalty } from '../../hs-core/gds/hs-horseshoe-effects';
+import { digitCount } from '../../hs-core/gds/hs-gamedata-utils';
 import type { AmbrosiaBarIncome, AmbrosiaBarIncomeReactor } from '../../../types/data-types/hs-ambrosia-income-types';
 
 import { serializeHeaterOptimizerResult } from './hs-heater-optimizer-result';
@@ -176,7 +178,7 @@ export function createHeaterOptimizerEngine(): {
         baseRLuck:       number;
         rLuck:           number;
         luckConversion:  number;
-        quarks:          number;
+        quarkDigitsSquared: number;
         qHept:           number;
         cubeExp:         number;
         rawSing:         number;
@@ -205,6 +207,9 @@ export function createHeaterOptimizerEngine(): {
         bonusIA:         number;
         talismanIA:      number;
         talismanP:       number;
+        runeRedLevelBaseline: number;
+        horseShoe: HeaterOptimizerInput['horseShoe'];
+        noOcteractsCompletions: number;
         baseIACube:      number;
         baseIAQuark:     number;
         patreon:         number;
@@ -227,7 +232,7 @@ export function createHeaterOptimizerEngine(): {
         ambrosiaUpgradeBonusLevels: Record<string, number>;
         ambrosiaUpgradeBlueberryCostReductions: Record<string, number>;
         shopUpgradeRawLevels: Record<string, number>;
-        shopBonusLevels: HeaterOptimizerInput['shopBonusLevelsNoAmbrosia'];
+        shopBonusLevels: Required<HeaterOptimizerInput['shopBonusLevelsNoAmbrosia']>;
         panthemaLevel: number;
         tauPower: number;
         shopUpgradesDisabled: boolean;
@@ -263,7 +268,7 @@ export function createHeaterOptimizerEngine(): {
         baseRLuck: 0,
         rLuck: 0,
         luckConversion: 20,
-        quarks: 0,
+        quarkDigitsSquared: 0,
         qHept: 0,
         cubeExp: 0,
         rawSing: 0,
@@ -292,6 +297,9 @@ export function createHeaterOptimizerEngine(): {
         bonusIA: 0,
         talismanIA: 0,
         talismanP: 1,
+        runeRedLevelBaseline: 0,
+        horseShoe: undefined,
+        noOcteractsCompletions: 0,
         baseIACube: 1,
         baseIAQuark: 1,
         patreon: 0,
@@ -316,6 +324,7 @@ export function createHeaterOptimizerEngine(): {
         shopUpgradeRawLevels: {},
         shopBonusLevels: {
           offering: 0,
+          purpleHoneyLuck: 0,
           obtainium: 0,
           cubes: 0,
           speed: 0,
@@ -387,6 +396,7 @@ export function createHeaterOptimizerEngine(): {
         shopRedLuck3: ['redAmbrosiaLuck'], shopRedLuck4: ['redAmbrosiaLuck'],
         shopAmbrosiaGeneration1: ['ambrosiaGeneration'], shopAmbrosiaGeneration2: ['ambrosiaGeneration'],
         shopAmbrosiaGeneration3: ['ambrosiaGeneration'], shopAmbrosiaGeneration4: ['ambrosiaGeneration'],
+        shopPurpleHoneyLuck: ['infinity', 'purpleHoneyLuck'],
     }
 
     // Upgrade.shopObtainiumMultiplier / shopOfferingMultiplier /
@@ -440,11 +450,13 @@ export function createHeaterOptimizerEngine(): {
 
         }
 
-        static singDebuff(sing = 0, stat = ""): number {
+        static singDebuff(sing: number, stat: "mOff" | "cube" | "ascension" | "global"): number {
+          if (sing < 1)
+            return 1
 
-          if (stat === "mOff" && singDebuffCache.off[sing] !== undefined)
+          if (stats.exalt !== 5 && stat === "mOff" && singDebuffCache.off[sing] !== undefined)
             return singDebuffCache.off[sing]
-          if (stat === "cube" && singDebuffCache.cube[sing] !== undefined)
+          if (stats.exalt !== 5 && stat === "cube" && singDebuffCache.cube[sing] !== undefined)
             return singDebuffCache.cube[sing]
 
             const effectiveSing = (): number => {
@@ -472,27 +484,69 @@ export function createHeaterOptimizerEngine(): {
                 return eff
             }
 
-            let effSing = effectiveSing()
+            const effSing = effectiveSing() * (stats.exalt === 5 ? (stats.noOcteractsCompletions + 1) ** 3 : 1)
             if (stat === "mOff") {
-                // SynergismOfficial/src/singularity.ts calculateSingularityDebuff:
-                // the Offering/Obtainium penalty, times Global Speed's penalty once
-                // (Half Mind, or the reset timer without it)
-                let result = 1.02 ** sing
-                result *= sing < 150 ? 3 * (Math.sqrt(effSing) + 1) : effSing ** (2 / 3) / 400
-                result *= 1 + Math.sqrt(effSing) / 4 // Global Speed
-                singDebuffCache.off[sing] = result
+                const result = 1.02 ** sing * (sing < 150
+                  ? 3 * (Math.sqrt(effSing) + 1)
+                  : effSing ** (2 / 3) / 400)
+                if (stats.exalt !== 5)
+                  singDebuffCache.off[sing] = result
                 return result
             } else if (stat === "cube") {
-                let result = 2 * 1.03 ** Math.max(0, sing - 100)
-                if(sing < 150) // Including Ascension Speed due to One Mind
-                  result = 3 * (1 + (Math.sqrt(effSing) * result) / 4) * (1 + Math.sqrt(effSing) / 5)
-                else
-                  result = 1 + (effSing ** 0.75 * result) / 1000 * (1 + effSing ** 0.75 / 10000)
-                singDebuffCache.cube[sing] = result
+                const multiplier = 2 * 1.03 ** Math.max(0, sing - 100)
+                const result = sing < 150
+                  ? 3 * (1 + Math.sqrt(effSing) * multiplier / 4)
+                  : 1 + effSing ** 0.75 * multiplier / 1000
+                if (stats.exalt !== 5)
+                  singDebuffCache.cube[sing] = result
                 return result
             }
 
+            if (stat === "global")
+              return 1 + Math.sqrt(effSing) / 4
+            return sing < 150 ? 1 + Math.sqrt(effSing) / 5 : 1 + effSing ** 0.75 / 10000
+        }
+
+        static talismanPowerDelta(level: number): number {
+          return stats.exalt === 6 || stats.exalt === 8 ? 0 : (level - stats.runeRedLevelBaseline) / 200
+        }
+
+        static horseShoeLevelDelta(loadout: Loadout): number {
+          if (!stats.horseShoe?.talismanLevelsPerPower) return 0
+          return stats.horseShoe.talismanLevelsPerPower
+            * this.talismanPowerDelta(loadout.effectiveLevel("ambrosiaTalismanBonusRuneLevel"))
+        }
+
+        static horseShoeLevelDeltaAtMax(): number {
+          if (!stats.horseShoe?.talismanLevelsPerPower) return 0
+          const maxed = new Loadout()
+          maxed.upgradeLevels.ambrosiaTalismanBonusRuneLevel = upgrades.ambrosiaTalismanBonusRuneLevel.maxLevel
+          return this.horseShoeLevelDelta(maxed)
+        }
+
+        static singularityMultiplier(
+          stat: "mOff" | "cube" | "ascension",
+          reduction: number,
+          horseShoeDelta: number,
+        ): number {
+          if (stats.postAoAG || stats.sing < 1 || (reduction === 0 && horseShoeDelta === 0))
             return 1
+          const sing = stats.sing - reduction
+          const horseShoe = stats.horseShoe
+          const shopLevel = stats.exalt === 4 ? 0 : horseShoe?.shopLevel ?? 0
+          const baseRuneLevel = horseShoe?.baseRuneLevel ?? 0
+          const baseShopPenalty = horseShoeSingularityPenalty(baseRuneLevel, shopLevel)
+          const nextShopPenalty = sing < 1 ? 1 : horseShoeSingularityPenalty(baseRuneLevel + horseShoeDelta, shopLevel)
+          if (reduction === 0 && baseShopPenalty === nextShopPenalty) return 1
+          const relief = (penalty: typeof stat | "global"): number => {
+            const before = this.singDebuff(stats.sing, penalty)
+            const after = reduction === 0 ? before : this.singDebuff(sing, penalty)
+            return Math.max(1, before * baseShopPenalty) / Math.max(1, after * nextShopPenalty)
+          }
+          const ratio = relief(stat)
+          if (stat !== "mOff") return ratio
+          // Offering and Obtainium per second also follow Global Speed.
+          return ratio * relief("global")
 
         }
 
@@ -528,12 +582,20 @@ export function createHeaterOptimizerEngine(): {
 
         static runeLevelIA(runeCoefDelta = 0, talismanPDelta = 0) {
           const purchasedLevel = Math.max(0, Math.floor(
-            (0.5 + runeCoefDelta) * this.log10OnePlusPower10(stats.expIA - 75)
+            (0.5 + 0.001 * stats.runeRedLevelBaseline + runeCoefDelta) * this.log10OnePlusPower10(stats.expIA - 75)
           ))
           const talismanBonus = stats.talismanP > 0
             ? stats.talismanIA * talismanPDelta / stats.talismanP
             : 0
           return purchasedLevel + stats.bonusIA + talismanBonus
+        }
+
+        static loadoutRuneLevel(loadout: Loadout, rune: "IA" | "SI"): number {
+          const coefficientLevels = loadout.effectiveLevel("ambrosiaRuneOOMBonus") - stats.runeRedLevelBaseline
+          const talismanPower = this.talismanPowerDelta(loadout.effectiveLevel("ambrosiaTalismanBonusRuneLevel"))
+          return rune === "IA"
+            ? this.runeLevelIA(coefficientLevels / 1000, talismanPower)
+            : this.runeLevelSI(coefficientLevels, talismanPower)
         }
 
         // Mirrors SynergismOfficial/src/Shop.ts getBonusLevels/getShopLevel.
@@ -553,6 +615,20 @@ export function createHeaterOptimizerEngine(): {
           for (const group of groups)
             bonus += stats.shopBonusLevels[group] + (groupDeltas[group] ?? 0)
           return rawLevel + freeUpgradeMultiplier * bonus
+        }
+
+        static shopLuckVoucherBonus(vouchers: number): number {
+          return !stats.shopUpgradesDisabled && (stats.shopUpgradeRawLevels.shopAmbrosiaLuck5 ?? 0) > 0
+            ? 0.0001 * vouchers
+            : 0
+        }
+
+        static purpleShopLuck(loadout: Loadout): number {
+          if (stats.shopUpgradesDisabled)
+            return 0
+          return 0.01 * this.shopLevel('shopPurpleHoneyLuck', { infinity: loadout.getStat('vouchers') })
+            + 0.01 * stats.panthemaLevel * stats.shopBonusLevels.purpleHoneyLuck
+              * this.panthemaInfinityBoost(loadout)
         }
 
         static totalInfinityLevels(loadout: Loadout): number {
@@ -595,7 +671,7 @@ export function createHeaterOptimizerEngine(): {
           return next - base
         }
 
-        static ascensionSpeed(loadout: Loadout) {
+        static ascensionSpeed(loadout: Loadout, reduction = loadout.getStat('singReduction'), horseShoeDelta = this.horseShoeLevelDelta(loadout)) {
           const oldSpreadPower = 1 + stats.spread * (stats.aSpeed >= 1 ? 1 : -1)
           let nextRawSpeed = stats.aSpeed ** (1 / oldSpreadPower)
           const vouchers = loadout.getStat('vouchers')
@@ -608,6 +684,7 @@ export function createHeaterOptimizerEngine(): {
             ? 0
             : loadout.effectiveLevel('ambrosiaBrickOfLead')
           nextRawSpeed *= 1 - 0.01 * brickLevel
+          nextRawSpeed *= this.singularityMultiplier('ascension', reduction, horseShoeDelta)
 
           const oldLevel = Math.floor(stats.chronometer / 40)
           const newLevel = Math.floor((stats.chronometer + (stats.chronometer > 0 ? vouchers : 0)) / 40)
@@ -616,18 +693,18 @@ export function createHeaterOptimizerEngine(): {
           return nextRawSpeed ** nextSpreadPower
         }
 
-        static cubeAscensionSpeedEffect(loadout: Loadout) {
+        static cubeAscensionSpeedEffect(loadout: Loadout, reduction?: number, horseShoeDelta?: number) {
           if (!stats.oneMindUnlocked)
             return 1
 
-          const nextSpeed = this.ascensionSpeed(loadout)
+          const nextSpeed = this.ascensionSpeed(loadout, reduction, horseShoeDelta)
           const oldExponent = 1 + (stats.aSpeed >= 1 ? stats.aquariusExponent : 0)
           const nextExponent = 1 + (nextSpeed >= 1 ? stats.aquariusExponent : 0)
           return nextSpeed ** nextExponent / stats.aSpeed ** oldExponent
         }
 
-        static octeractAscensionSpeedEffect(loadout: Loadout) {
-          const nextSpeed = this.ascensionSpeed(loadout)
+        static octeractAscensionSpeedEffect(loadout: Loadout, reduction?: number, horseShoeDelta?: number) {
+          const nextSpeed = this.ascensionSpeed(loadout, reduction, horseShoeDelta)
           const oldMind = stats.oneMindUnlocked && stats.aSpeed >= 1 ? stats.mind : 0.5
           const nextMind = stats.oneMindUnlocked && nextSpeed >= 1 ? stats.mind : 0.5
 
@@ -706,6 +783,7 @@ export function createHeaterOptimizerEngine(): {
 
         static rLuck(level = 0, loadout: Loadout) {
           let rLuck = stats.baseRLuck + Math.floor((loadout.luck - 100) / this.luckConversion(level))
+          rLuck += horseShoeRuneEffects(this.horseShoeLevelDelta(loadout)).redLuck
           const addedLevels = stats.exalt === 4 ? 0 : level - (stats.bonus[1] ?? 0)
           const coefficients = [0.05, 0.075, 0.1, 0.2]
           const freeLevelMultipliers = [1, 1, 2, 3]
@@ -843,8 +921,8 @@ export function createHeaterOptimizerEngine(): {
           maxLevel: 25,
           cost: level => 250 * level ** 3,
           effects: {
-            cube: (input, level) => input * (1 + 0.001 * Math.floor((Math.log10(stats.quarks + 1) + 1) ** 2) * level),
-            oct: (input, level) => input * (1 + 0.001 * Math.floor((Math.log10(stats.quarks + 1) + 1) ** 2) * level),
+            cube: (input, level) => input * (1 + 0.001 * stats.quarkDigitsSquared * level),
+            oct: (input, level) => input * (1 + 0.001 * stats.quarkDigitsSquared * level),
           },
           row: 3,
           blueberryCost: 1,
@@ -910,7 +988,7 @@ export function createHeaterOptimizerEngine(): {
           maxLevel: 25,
           cost: level => 100 * level ** 3,
           effects: {
-            luck: (input, level) => input + 0.02 * Math.floor((Math.log10(stats.quarks + 1) + 1) ** 2) * level
+            luck: (input, level) => input + 0.02 * stats.quarkDigitsSquared * level
           },
           row: 1,
           blueberryCost: 1,
@@ -1145,9 +1223,6 @@ export function createHeaterOptimizerEngine(): {
           maxLevel: 2,
           cost: level => 1e5 * (99 ** level - 1) / 98,
           effects: {
-            cube: (input, level) => stats.exalt > 0 || stats.postAoAG ? input : input * Upgrade.singDebuff(stats.sing, "cube") / Upgrade.singDebuff(stats.sing - level, "cube"),
-            mOff: (input, level) => stats.exalt > 0 || stats.postAoAG ? input : input * Upgrade.singDebuff(stats.sing, "mOff") / Upgrade.singDebuff(stats.sing - level, "mOff"),
-            mObt: (input, level) => stats.exalt > 0 || stats.postAoAG ? input : input * Upgrade.singDebuff(stats.sing, "mOff") / Upgrade.singDebuff(stats.sing - level, "mOff"),
             singReduction: (input, level) => stats.exalt > 0 || stats.postAoAG ? input : input + level
           },
           blueberryCost: 2,
@@ -1198,9 +1273,6 @@ export function createHeaterOptimizerEngine(): {
           maxLevel: 2,
           cost: level => 1.25e7 * (3 ** level - 1) / 2,
           effects: {
-            cube: (input, level) => stats.exalt > 0 && !stats.postAoAG ? input * Upgrade.singDebuff(stats.sing, "cube") / Upgrade.singDebuff(stats.sing - level, "cube") : input,
-            mOff: (input, level) => stats.exalt > 0 && !stats.postAoAG ? input * Upgrade.singDebuff(stats.sing, "mOff") / Upgrade.singDebuff(stats.sing - level, "mOff") : input,
-            mObt: (input, level) => stats.exalt > 0 && !stats.postAoAG ? input * Upgrade.singDebuff(stats.sing, "mOff") / Upgrade.singDebuff(stats.sing - level, "mOff") : input,
             singReduction: (input, level) => stats.exalt > 0 && !stats.postAoAG ? input + level : input
           },
           blueberryCost: 4,
@@ -1210,11 +1282,8 @@ export function createHeaterOptimizerEngine(): {
           maxLevel: 100,
           cost: level => 100 * level * level,
           effects: {
-            // Its effect is applied together with ambrosiaRuneOOMBonus below.
-            cube: (input) => input,
-            quark: (input) => input,
-            mObt: (input) => input,
-            mOff: (input) => input
+            luck: (input, _level, loadout) => input
+              + horseShoeRuneEffects(Upgrade.horseShoeLevelDelta(loadout)).ambrosiaLuck,
           },
           row: 2
         }),
@@ -1223,17 +1292,17 @@ export function createHeaterOptimizerEngine(): {
           costArray: _runeOOMCostArray,
           cost: level => _runeOOMCostArray[level] ?? 0,
           effects: {
-            cube: (input, level, loadout) => input * (1 + 0.01 * Upgrade.runeLevelIA(0.001 * level, 0.005 * loadout.effectiveLevel("ambrosiaTalismanBonusRuneLevel"))) / stats.baseIACube,
-            quark: (input, level, loadout) => {
-              const runeLevel = Upgrade.runeLevelIA(0.001 * level, 0.005 * loadout.effectiveLevel("ambrosiaTalismanBonusRuneLevel"))
+            cube: (input, _level, loadout) => input * (1 + 0.01 * Upgrade.loadoutRuneLevel(loadout, "IA")) / stats.baseIACube,
+            quark: (input, _level, loadout) => {
+              const runeLevel = Upgrade.loadoutRuneLevel(loadout, "IA")
               const runeEffect = 1 + 0.002 * runeLevel + (runeLevel > 0 ? 0.1 : 0)
               return input * runeEffect / stats.baseIAQuark
             },
-            mObt: (input, level, loadout) => input
-              * (1 + Upgrade.runeLevelSI(level, 0.005 * loadout.effectiveLevel("ambrosiaTalismanBonusRuneLevel")) / 200)
+            mObt: (input, _level, loadout) => input
+              * (1 + Upgrade.loadoutRuneLevel(loadout, "SI") / 200)
               / (1 + stats.baseSI / 200),
-            mOff: (input, level, loadout) => input
-              * (1 + Upgrade.runeLevelSI(level, 0.005 * loadout.effectiveLevel("ambrosiaTalismanBonusRuneLevel")) / 2000)
+            mOff: (input, _level, loadout) => input
+              * (1 + Upgrade.loadoutRuneLevel(loadout, "SI") / 2000)
               / (1 + stats.baseSI / 2000)
           },
           row: 2
@@ -1512,7 +1581,9 @@ export function createHeaterOptimizerEngine(): {
                 redRequirementWithoutTwoMind: stats.redBarMaxWithoutTwoMind,
                 blueLuck: this.luck,
                 redLuck: this.getStat('rLuck'),
-                purpleHoneyLuck: stats.purple?.purpleHoneyLuck ?? 0,
+                purpleHoneyLuck: (stats.purple?.purpleHoneyLuck ?? 0)
+                    + Upgrade.purpleShopLuck(this)
+                    + horseShoeRuneEffects(Upgrade.horseShoeLevelDelta(this)).purpleHoneyLuck,
                 purpleHoneyPerExtraction: stats.purple?.purpleHoneyPerExtraction ?? 0,
                 flatAmbrosiaPerBlueFill: stats.bonusAmbrosiaPerFill,
                 acceleratorSecondsPerRedAmbrosia: stats.acceleratorSecondsPerRedAmbrosia,
@@ -1523,7 +1594,9 @@ export function createHeaterOptimizerEngine(): {
         // Returns the total value of a given stat for the loadout
         getStat(stat: string, override = false): number {
           if (this.statCache[stat] == null || override) {
-            this.statCache[stat] = stat === "mLuck" ? stats.baseMLuck : 1
+            this.statCache[stat] = stat === "mLuck"
+              ? stats.baseMLuck + Upgrade.shopLuckVoucherBonus(this.getStat('vouchers'))
+              : 1
             switch (stat) {
               case 'coinsC15':
                 this.statCache[stat] = heaterCoinsC15LogRatio(this.coinsC15State, coinsC15Baseline!);
@@ -1608,6 +1681,9 @@ export function createHeaterOptimizerEngine(): {
               case "mOff":
                 for (const upgrade of upgradeEffectKeys.mOff ?? [])
                   this.statCache[stat] = this.getEffect(this.statCache[stat], upgrade, "mOff")
+                this.statCache[stat] *= Upgrade.singularityMultiplier(
+                  "mOff", this.getStat("singReduction"), Upgrade.horseShoeLevelDelta(this),
+                )
                 if (stats.exalt !== 4)
                   this.statCache[stat] *= Upgrade.shopOfferingMultiplier(
                     this.effectiveLevel('ambrosiaFreeOfferingUpgrades'), this
@@ -1616,6 +1692,9 @@ export function createHeaterOptimizerEngine(): {
               case "mObt":
                 for (const upgrade of upgradeEffectKeys.mObt ?? [])
                   this.statCache[stat] = this.getEffect(this.statCache[stat], upgrade, "mObt")
+                this.statCache[stat] *= Upgrade.singularityMultiplier(
+                  "mOff", this.getStat("singReduction"), Upgrade.horseShoeLevelDelta(this),
+                )
                 if (stats.exalt !== 4)
                   this.statCache[stat] *= Upgrade.shopObtainiumMultiplier(
                     this.effectiveLevel('ambrosiaFreeObtainiumUpgrades'), this
@@ -1646,6 +1725,7 @@ export function createHeaterOptimizerEngine(): {
                 if (stat === 'cube')
                   this.statCache[stat] *= Upgrade.freeCubeShopEffect(this)
                     * Upgrade.infinityCubeShopEffect(this) * Upgrade.cubeAscensionSpeedEffect(this)
+                    * Upgrade.singularityMultiplier('cube', this.getStat('singReduction'), Upgrade.horseShoeLevelDelta(this))
                 else if (stat === 'oct')
                   this.statCache[stat] *= Upgrade.freeCubeShopEffect(this, true)
                     * Upgrade.infinityCubeShopEffect(this, true) * Upgrade.octeractAscensionSpeedEffect(this)
@@ -2274,10 +2354,12 @@ export function createHeaterOptimizerEngine(): {
     function withPenaltyReliefTitle(row: HeaterOptimizerRow, levels: number): HeaterOptimizerRow {
       if (row.kind === 'unaffordable' || levels <= 0)
         return row
-      const relief = (stat: string) => Upgrade.singDebuff(stats.sing, stat) / Upgrade.singDebuff(stats.sing - levels, stat)
+      const resourceRelief = Upgrade.singularityMultiplier("mOff", levels, 0)
+      const cubeRelief = Upgrade.singularityMultiplier("cube", levels, 0)
+        * Upgrade.cubeAscensionSpeedEffect(new Loadout(), levels, 0)
       row.effectTitle = `Penalties as if ${levels} ${levels === 1 ? "Singularity" : "Singularities"} lower:\n`
-        + `Obtainium and Offerings ×${formatNumber(relief("mOff"))}\n`
-        + `Cubes ×${formatNumber(relief("cube"))} (in the Effect)`
+        + `Obtainium and Offerings ×${formatNumber(resourceRelief)}\n`
+        + `Cubes ×${formatNumber(cubeRelief)} (in the Effect)`
       return row
     }
 
@@ -2401,7 +2483,9 @@ export function createHeaterOptimizerEngine(): {
               // the Purple free-level jump at raw 1.
               const dependent = dependentEffect[upgradeName]
               let chainStat: number
-              if (stat === 'luck') {
+              if (upgradeName === 'ambrosiaTalismanBonusRuneLevel' || upgradeName === 'ambrosiaRuneOOMBonus') {
+                chainStat = loadout.getStat(stat)
+              } else if (stat === 'luck') {
                 const multiplier = 1 + preLoadout.getStat('mLuck')
                 const effectDelta = (name: string): number => loadout.getEffect(0, name, 'luck')
                   - preLoadout.getEffect(0, name, 'luck')
@@ -2732,6 +2816,8 @@ export function createHeaterOptimizerEngine(): {
         if (!upgrades[name].requiresExalt9 || stats.exalt9Unlocked)
           loadout.upgradeLevels[name] = upgrades[name].maxLevel
       }
+      if (Upgrade.horseShoeLevelDeltaAtMax() > 0)
+        loadout.upgradeLevels.ambrosiaTalismanBonusRuneLevel = upgrades.ambrosiaTalismanBonusRuneLevel.maxLevel
       loadout.satisfyPrerequisites()
       return loadout
     }
@@ -2772,6 +2858,28 @@ export function createHeaterOptimizerEngine(): {
       return current
     }
 
+    // Talisman Power can improve a Luck hybrid even when it added no direct
+    // value to the rune frontier that was trimmed before the hybrid was merged.
+    function fillTalismanPower(loadout: Loadout, stat: string): Loadout {
+      if (Upgrade.horseShoeLevelDeltaAtMax() <= 0) return loadout
+      const name = 'ambrosiaTalismanBonusRuneLevel'
+      const upgrade = upgrades[name]
+      const currentLevel = loadout.upgradeLevels[name] ?? 0
+      const budget = stats.amb - loadout.cost + upgrade.cost(currentLevel)
+      let best = loadout
+      let bestValue = best.getStat(stat)
+      for (let level = currentLevel + 1; level <= upgrade.maxLevel && upgrade.cost(level) <= budget; level++) {
+        const candidate = new Loadout(loadout)
+        candidate.upgradeLevels[name] = level
+        const value = candidate.getStat(stat)
+        if (value > bestValue) {
+          best = candidate
+          bestValue = value
+        }
+      }
+      return best
+    }
+
     const BAR_INCOME_STATS = ['incomeBlue', 'incomeRed', 'incomeAll', 'incomeHoney', 'incomePurpleAmb'] as const;
     type BarIncomeStat = typeof BAR_INCOME_STATS[number];
     const isBarIncomeStat = (stat: string): stat is BarIncomeStat =>
@@ -2793,9 +2901,13 @@ export function createHeaterOptimizerEngine(): {
       if (!stats.reactor)
         return null;
 
+      const talismanLevel = Upgrade.horseShoeLevelDeltaAtMax() > 0
+        ? upgrades.ambrosiaTalismanBonusRuneLevel.maxLevel : 0;
       const maxedSubset = (mask: number): Loadout => {
         const loadout = new Loadout();
         loadout.upgradeLevels.ambrosiaLuck1 = upgrades.ambrosiaLuck1.maxLevel;
+        if (talismanLevel > 0)
+          loadout.upgradeLevels.ambrosiaTalismanBonusRuneLevel = talismanLevel;
         for (let index = 0; index < barIncomeOptionalModules.length; index++) {
           if (mask & (1 << index)) {
             const name = barIncomeOptionalModules[index];
@@ -2868,7 +2980,7 @@ export function createHeaterOptimizerEngine(): {
       'ambrosiaLuck1', 'ambrosiaLuck2', 'ambrosiaLuck3', 'ambrosiaLuck4',
       'ambrosiaCubeLuck1', 'ambrosiaQuarkLuck1', 'ambrosiaFreeLuckUpgrades',
       'ambrosiaFreeRedLuckUpgrades', 'ambrosiaFreeGenerationUpgrades',
-      'ambrosiaBrickOfLead', 'twoMind',
+      'ambrosiaBrickOfLead', 'twoMind', 'ambrosiaTalismanBonusRuneLevel',
     ] as const;
 
     // Below the all-direct-levels-affordable regime, the old Luck frontier is a
@@ -2878,6 +2990,7 @@ export function createHeaterOptimizerEngine(): {
     // exchange blueberries between competing branches.
     function improveBarIncomeLoadout(seed: Loadout, stat: BarIncomeStat): Loadout {
       if (!stats.reactor) return seed;
+      const talismanHasEffect = Upgrade.horseShoeLevelDeltaAtMax() > 0;
       const score = (loadout: Loadout): number => loadout.getStat(stat);
       const candidateAt = (base: Loadout, name: string, level: number): Loadout | null => {
         const candidate = new Loadout(base);
@@ -2904,6 +3017,7 @@ export function createHeaterOptimizerEngine(): {
           let changed = false;
           for (const name of barIncomeSearchModules) {
             if (upgrades[name].requiresExalt9 && !stats.exalt9Unlocked) continue;
+            if (name === 'ambrosiaTalismanBonusRuneLevel' && !talismanHasEffect) continue;
             let best = current;
             let bestValue = score(current);
             for (let level = 0; level <= upgrades[name].maxLevel; level++) {
@@ -3116,7 +3230,8 @@ export function createHeaterOptimizerEngine(): {
         const relevantNames = [...new Set([
           ...relevantUpgradeNames,
           'ambrosiaCubes2', 'ambrosiaFreeCubeUpgrades', 'ambrosiaBrickOfLead',
-          'ambrosiaLuckCube1',
+          'ambrosiaLuckCube1', 'ambrosiaSingReduction1', 'ambrosiaSingReduction2',
+          'ambrosiaTalismanBonusRuneLevel',
         ])]
 
         const adjustmentsFor = (
@@ -3333,6 +3448,7 @@ export function createHeaterOptimizerEngine(): {
           loadout.upgradeLevels.ambrosiaCubes1 = level
           loadout.invalidateCaches()
           cube1Factors[level] = loadout.getEffect(1, "ambrosiaCubes1", stat)
+            * loadout.getEffect(1, "ambrosiaCubes2", stat)
         }
         const luckCubeLevels = new Float64Array(upgrades.ambrosiaLuckCube1.maxLevel + 1)
         for (let level = 0; level <= upgrades.ambrosiaLuckCube1.maxLevel; level++) {
@@ -3340,16 +3456,22 @@ export function createHeaterOptimizerEngine(): {
           loadout.upgradeLevels.ambrosiaLuckCube1 = level
           luckCubeLevels[level] = loadout.effectiveLevel("ambrosiaLuckCube1")
         }
-        const ascensionFactors = new Float64Array(upgrades.ambrosiaBrickOfLead.maxLevel + 1)
-        for (let level = 0; level <= upgrades.ambrosiaBrickOfLead.maxLevel; level++) {
-          const loadout = new Loadout()
-          loadout.upgradeLevels.ambrosiaBrickOfLead = level
-          loadout.setCachedStat("vouchers", stats.voucher)
-          ascensionFactors[level] = octeracts
-            ? Upgrade.octeractAscensionSpeedEffect(loadout)
-            : Upgrade.cubeAscensionSpeedEffect(loadout)
+        const factorsByHorseShoeDelta = new Map<number, Float64Array>()
+        const ascensionFactorsFor = (horseShoeDelta: number): Float64Array => {
+          const cached = factorsByHorseShoeDelta.get(horseShoeDelta)
+          if (cached) return cached
+          const factors = new Float64Array(upgrades.ambrosiaBrickOfLead.maxLevel + 1)
+          for (let level = 0; level < factors.length; level++) {
+            const loadout = new Loadout()
+            loadout.upgradeLevels.ambrosiaBrickOfLead = level
+            loadout.setCachedStat("vouchers", stats.voucher)
+            factors[level] = octeracts
+              ? Upgrade.octeractAscensionSpeedEffect(loadout, 0, horseShoeDelta)
+              : Upgrade.cubeAscensionSpeedEffect(loadout, 0, horseShoeDelta)
+          }
+          factorsByHorseShoeDelta.set(horseShoeDelta, factors)
+          return factors
         }
-        const baseAscension = ascensionFactors[0]
 
         for (let luckIndex = 0; luckIndex < tableLuck.length; luckIndex++) {
           const luckLoadout = tableLuck[luckIndex]
@@ -3358,7 +3480,11 @@ export function createHeaterOptimizerEngine(): {
           const baseAdditiveLuck = baseLuck / (1 + baseMLuck)
           const baseStat = luckLoadout.getStat(stat)
           const luckBrickLevel = luckLoadout.effectiveLevel("ambrosiaBrickOfLead")
-          const brickRows = rowsForBrickLevel(luckLoadout.upgradeLevels.ambrosiaBrickOfLead ?? 0)
+          const rawBaseBrick = luckLoadout.upgradeLevels.ambrosiaBrickOfLead ?? 0
+          const brickRows = rowsForBrickLevel(rawBaseBrick)
+          const ascensionFactors = ascensionFactorsFor(stats.postAoAG || !stats.horseShoe?.shopLevel
+            ? 0 : Upgrade.horseShoeLevelDelta(luckLoadout))
+          const baseLuckCubeFactor = luckLoadout.getEffect(1, "ambrosiaLuckCube1", stat)
 
           for (const brickIndex of brickRows) {
             const brickLoadout = tableBrick[brickIndex]
@@ -3398,8 +3524,9 @@ export function createHeaterOptimizerEngine(): {
             const purpleLeoDelta = (unionBlueberries >= 5 ? unionBlueberries * stats.purpleLeoLevel : 0)
               - (baseBlueberries >= 5 ? baseBlueberries * stats.purpleLeoLevel : 0)
             const unionLuck = (baseAdditiveLuck + purpleLeoDelta) * (1 + unionMLuck)
-            const luckCubeFactor = 1 + 0.0005 * unionLuck
-              * luckCubeLevels[brickLoadout.upgradeLevels.ambrosiaLuckCube1 ?? 0]
+            const luckCubeFactor = stats.exalt === 6 || stats.exalt === 8 ? 1
+              : (1 + 0.0005 * unionLuck * luckCubeLevels[brickLoadout.upgradeLevels.ambrosiaLuckCube1 ?? 0])
+                / baseLuckCubeFactor
             const baseCube1Level = luckLoadout.upgradeLevels.ambrosiaCubes1 ?? 0
             const unionCube1Level = Math.max(baseCube1Level, brickLoadout.upgradeLevels.ambrosiaCubes1 ?? 0)
             const extraCubeFactor = cube1Factors[unionCube1Level] / cube1Factors[baseCube1Level]
@@ -3409,7 +3536,7 @@ export function createHeaterOptimizerEngine(): {
             costs[candidateCount] = cost
             blueberryCosts[candidateCount] = blueberryCost
             values[candidateCount] = baseStat * extraCubeFactor * luckCubeFactor
-              * (ascensionFactors[rawBrickLevel] / baseAscension)
+              * (ascensionFactors[rawBrickLevel] / ascensionFactors[rawBaseBrick])
             candidateCount++
           }
         }
@@ -3535,17 +3662,48 @@ export function createHeaterOptimizerEngine(): {
         return result.finish()
       }
 
-    // Merge tables whose upgrade sets are independent (the rune table is used in
-    // this form for cubes, quarks, obtainium, and offerings).  Their stat effects
-    // compose as a ratio around the empty loadout, so cache that ratio and avoid a
-    // full getStat pass for every union in the large Cartesian product.
-    function mergeIndependentTables(table1: Loadout[], table2: Loadout[], stat: string): Loadout[] {
-        const baseStat = new Loadout().getStat(stat)
+    // Cache the right-hand multipliers around the empty loadout. A rune table's
+    // Horse Shoe luck also changes the left-hand hybrid, which depends on Leo and
+    // the level of the hybrid in the left row.
+    function mergeIndependentTables(table1: Loadout[], table2: Loadout[], stat: string, runeTable = false): Loadout[] {
+        const empty = new Loadout()
+        const baseStat = empty.getStat(stat)
+        const combinedResources = stat === "obtAndOff"
+        const resourceStat = stat === "obt" || stat === "off" || combinedResources
+        const luckModule = stat === "cube" ? "ambrosiaLuckCube1"
+          : stat === "quark" ? "ambrosiaLuckQuark1"
+          : stat === "off" ? "ambrosiaOffering1" : "ambrosiaObtainium1"
+        const hybrid = (luck: number, level: number, offeringLevel = 0): number => {
+          if (stat === "cube") return 1 + 0.0005 * luck * level
+          if (stat === "quark") return 1 + 0.0001 * Math.min(luck, Math.sqrt(1000 * luck)) * level
+          return (1 + 0.001 * luck * level) * (1 + 0.001 * luck * offeringLevel)
+        }
+        const adjustRuneLuck = runeTable && Upgrade.horseShoeLevelDeltaAtMax() > 0
+        const baseHybridLevel = adjustRuneLuck ? empty.effectiveLevel(luckModule) : 0
+        const baseHybrid = hybrid(empty.luck, baseHybridLevel)
         const rightRows = table2.map(loadout => ({
           cost: loadout.cost,
           entries: Object.entries(loadout.upgradeLevels),
-          factor: loadout.getStat(stat) / baseStat,
+          factor: loadout.getStat(stat) / baseStat
+            * (baseHybridLevel > 0 ? baseHybrid / hybrid(loadout.luck, baseHybridLevel) : 1),
+          luck: adjustRuneLuck ? loadout.luck - empty.luck : 0,
+          horseShoeDelta: adjustRuneLuck && resourceStat ? Upgrade.horseShoeLevelDelta(loadout) : 0,
         }))
+        const correctionsByReduction = new Map<number, number[]>()
+        const getPenaltyCorrections = (left: Loadout): number[] | undefined => {
+          const reduction = adjustRuneLuck && resourceStat ? left.getStat("singReduction") : 0
+          if (reduction <= 0) return undefined
+          const cached = correctionsByReduction.get(reduction)
+          if (cached) return cached
+          const penalty = Upgrade.singularityMultiplier("mOff", reduction, 0)
+          const corrections = rightRows.map(({ horseShoeDelta }) => {
+            const combined = Upgrade.singularityMultiplier("mOff", reduction, horseShoeDelta)
+            const separate = penalty * Upgrade.singularityMultiplier("mOff", 0, horseShoeDelta)
+            return (combined / separate) ** (combinedResources ? 2 : 1)
+          })
+          correctionsByReduction.set(reduction, corrections)
+          return corrections
+        }
 
         if (cubeExperimentConfig?.useLegacyIndependentMerge) {
           const result = createBatchedTable(stat)
@@ -3557,7 +3715,8 @@ export function createHeaterOptimizerEngine(): {
               const union = Loadout.union(item1, table2[rightIndex])
               if (union.cost > stats.amb || union.blueberryCost > stats.blueberries)
                 continue
-              union.setCachedStat(stat, leftStat * rightRows[rightIndex].factor)
+              if (!adjustRuneLuck)
+                union.setCachedStat(stat, leftStat * rightRows[rightIndex].factor)
               result.add(union)
             }
           }
@@ -3615,6 +3774,12 @@ export function createHeaterOptimizerEngine(): {
           const leftStat = item1.getStat(stat)
           const leftCost = item1.cost
           const leftBlueberries = item1.blueberryCost
+          const leftHybridLevel = adjustRuneLuck ? item1.effectiveLevel(luckModule) : 0
+          const leftOfferingLevel = adjustRuneLuck && combinedResources ? item1.effectiveLevel("ambrosiaOffering1") : 0
+          const hasHybrid = leftHybridLevel > 0 || leftOfferingLevel > 0
+          const leftLuck = hasHybrid ? item1.luck : 0
+          const leftHybrid = hybrid(leftLuck, leftHybridLevel, leftOfferingLevel)
+          const penaltyCorrections = getPenaltyCorrections(item1)
           for (let rightIndex = 0; rightIndex < rightRows.length; rightIndex++) {
             const right = rightRows[rightIndex]
             if (right.cost > stats.amb)
@@ -3632,8 +3797,10 @@ export function createHeaterOptimizerEngine(): {
             }
             if (cost > stats.amb || blueberryCost > stats.blueberries)
               continue
+            const luckFactor = hasHybrid && right.luck !== 0
+              ? hybrid(leftLuck + right.luck, leftHybridLevel, leftOfferingLevel) / leftHybrid : 1
             frontier.push({ leftIndex, rightIndex, cost, blueberryCost,
-              value: leftStat * right.factor })
+              value: leftStat * right.factor * luckFactor * (penaltyCorrections?.[rightIndex] ?? 1) })
             if (++pendingCount >= 20_000)
               trim()
           }
@@ -3737,6 +3904,7 @@ export function createHeaterOptimizerEngine(): {
         rawCube1: number;
         freeLuckLevel: number;
         vouchers: number;
+        horseShoeDelta: number;
     };
 
     // The large final Cube/Oct + Luck merge has a deliberately narrow overlap:
@@ -3764,16 +3932,16 @@ export function createHeaterOptimizerEngine(): {
             freeLuckLevel: loadout.effectiveLevel("ambrosiaFreeLuckUpgrades")
               - (stats.bonus[upgrades.ambrosiaFreeLuckUpgrades.row] ?? 0),
             vouchers: loadout.getStat("vouchers"),
+            horseShoeDelta: Upgrade.horseShoeLevelDelta(loadout),
           }
         })
-        const ascensionCache = new Map<number, number>()
-        const leftLuckCache = new Map<string, number>()
+        const ascensionCache = new Map<string, number>()
         let overlapLeft: Loadout | undefined
         let overlapCost = 0
         let overlapBlueberries = 0
         const fixedRight = table2[0]
-        const ascension = (vouchers: number, rawBrick: number): number => {
-          const key = vouchers * (upgrades.ambrosiaBrickOfLead.maxLevel + 1) + rawBrick
+        const ascension = (vouchers: number, rawBrick: number, reduction: number, horseShoeDelta: number): number => {
+          const key = `${vouchers},${rawBrick},${reduction},${horseShoeDelta}`
           const cached = ascensionCache.get(key)
           if (cached !== undefined)
             return cached
@@ -3781,8 +3949,8 @@ export function createHeaterOptimizerEngine(): {
           loadout.upgradeLevels.ambrosiaBrickOfLead = rawBrick
           loadout.setCachedStat("vouchers", vouchers)
           const value = octeracts
-            ? Upgrade.octeractAscensionSpeedEffect(loadout)
-            : Upgrade.cubeAscensionSpeedEffect(loadout)
+            ? Upgrade.octeractAscensionSpeedEffect(loadout, reduction, horseShoeDelta)
+            : Upgrade.cubeAscensionSpeedEffect(loadout, reduction, horseShoeDelta)
           ascensionCache.set(key, value)
           return value
         }
@@ -3878,29 +4046,32 @@ export function createHeaterOptimizerEngine(): {
               * (stats.shopBonusLevels.ambrosiaLuck + metadata.freeLuckLevel)
               * 0.01 * stats.panthemaLevel * (vouchers - metadata.vouchers)
           }
-          const luck = (metadata.additiveLuck + purpleLeoDelta + panthemaDelta) * (1 + metadata.mLuck)
+          const leftHorseShoeDelta = Upgrade.horseShoeLevelDelta(left)
+          const unionHorseShoeDelta = Math.max(leftHorseShoeDelta, metadata.horseShoeDelta)
+          const horseShoeLuck = horseShoeRuneEffects(unionHorseShoeDelta - metadata.horseShoeDelta).ambrosiaLuck
+          const mLuck = metadata.mLuck + Upgrade.shopLuckVoucherBonus(vouchers - metadata.vouchers)
+          const luck = (metadata.additiveLuck + purpleLeoDelta + panthemaDelta + horseShoeLuck) * (1 + mLuck)
           const luckCubeLevel = effectiveLevel("ambrosiaLuckCube1", metadata.rawLuckCube)
-          const leftLuckKey = `${left.blueberryCost},${vouchers}`
-          let leftLuck = leftLuckCache.get(leftLuckKey)
-          if (leftLuck === undefined) {
-            const luckLoadout = new Loadout()
-            luckLoadout.setCachedCosts(0, left.blueberryCost)
-            luckLoadout.setCachedStat("vouchers", vouchers)
-            leftLuck = luckLoadout.getStat("luck")
-            leftLuckCache.set(leftLuckKey, leftLuck)
-          }
           const leftLuckCubeLevel = effectiveLevel("ambrosiaLuckCube1", 0)
           const luckCubeFactor = effectsEnabled
             ? (1 + 0.0005 * luck * luckCubeLevel)
-              / (1 + 0.0005 * leftLuck * leftLuckCubeLevel)
+              / (1 + 0.0005 * left.luck * leftLuckCubeLevel)
             : 1
           const leftTutorial = left.upgradeLevels.ambrosiaTutorial ?? 0
           const leftCube1 = left.upgradeLevels.ambrosiaCubes1 ?? 0
+          const unionCube1 = Math.max(leftCube1, metadata.rawCube1)
+          const cube2Level = effectsEnabled ? left.effectiveLevel("ambrosiaCubes2") : 0
+          const cube2Factor = (rawLevel: number) =>
+            1 + (0.1 + 0.01 * Math.floor(effectiveLevel("ambrosiaCubes1", rawLevel) / 10)) * cube2Level
           const prerequisiteFactor = tutorialFactor(Math.max(leftTutorial, metadata.rawTutorial)) / tutorialFactor(leftTutorial)
-            * cube1Factor(Math.max(leftCube1, metadata.rawCube1)) / cube1Factor(leftCube1)
-          const rawBrick = Math.max(left.upgradeLevels.ambrosiaBrickOfLead ?? 0, metadata.rawBrick)
-          const ascensionFactor = ascension(vouchers, rawBrick)
-            / ascension(vouchers, left.upgradeLevels.ambrosiaBrickOfLead ?? 0)
+            * cube1Factor(unionCube1) / cube1Factor(leftCube1)
+            * cube2Factor(unionCube1) / cube2Factor(leftCube1)
+          const leftBrick = left.upgradeLevels.ambrosiaBrickOfLead ?? 0
+          const rawBrick = Math.max(leftBrick, metadata.rawBrick)
+          const reduction = left.getStat("singReduction")
+          const ascensionFactor = rawBrick === leftBrick && unionHorseShoeDelta === leftHorseShoeDelta ? 1
+            : ascension(vouchers, rawBrick, reduction, unionHorseShoeDelta)
+              / ascension(vouchers, leftBrick, reduction, leftHorseShoeDelta)
 
           return {
             left,
@@ -3968,6 +4139,7 @@ export function createHeaterOptimizerEngine(): {
           overlapCost: number;
           overlapBlueberries: number;
           resourceLevels: number[];
+          horseShoeLuck: number;
           valueWithoutLuckModule: number;
         }>()
 
@@ -3991,6 +4163,7 @@ export function createHeaterOptimizerEngine(): {
             overlapCost,
             overlapBlueberries,
             resourceLevels,
+            horseShoeLuck: horseShoeRuneEffects(Upgrade.horseShoeLevelDelta(left)).ambrosiaLuck,
             valueWithoutLuckModule: left.getStat(stat) / luckScaledResourceFactor(left.luck, resourceLevels),
           })
         }
@@ -4023,12 +4196,14 @@ export function createHeaterOptimizerEngine(): {
           const unionUnassigned = stats.blueberries - blueberryCost
           const purpleLeoDelta = (unionUnassigned >= 5 ? unionUnassigned * stats.purpleLeoLevel : 0)
             - (rightUnassigned >= 5 ? rightUnassigned * stats.purpleLeoLevel : 0)
+          const voucherDelta = left.getStat("vouchers") - right.vouchers
           const panthemaDelta = effectsEnabled && stats.exalt !== 4
             ? 0.2 * stats.panthemaLevel
               * (stats.shopBonusLevels.ambrosiaLuck + right.freeLuckLevel)
-              * 0.01 * stats.panthemaLevel * (left.getStat("vouchers") - right.vouchers)
+              * 0.01 * stats.panthemaLevel * voucherDelta
             : 0
-          const luck = (right.additiveLuck + purpleLeoDelta + panthemaDelta) * (1 + right.mLuck)
+          const mLuck = right.mLuck + Upgrade.shopLuckVoucherBonus(voucherDelta)
+          const luck = (right.additiveLuck + purpleLeoDelta + panthemaDelta + metadata.horseShoeLuck) * (1 + mLuck)
           return {
             left,
             right: right.loadout,
@@ -4143,6 +4318,7 @@ export function createHeaterOptimizerEngine(): {
     ): Loadout {
         const modules = LUCK_SCALED_RESOURCE_MODULES[stat]
         const effectsEnabled = stats.exalt !== 6 && stats.exalt !== 8
+        const maxHorseShoeLuck = horseShoeRuneEffects(Upgrade.horseShoeLevelDeltaAtMax()).ambrosiaLuck
         // The highest Luck any affordable Luck row can bring to a left row with
         // these vouchers, in createLuckScaledResourceEvaluator's formula. Purple
         // Leo is counted for every Blueberry: a blueberry repair can free some.
@@ -4159,13 +4335,15 @@ export function createHeaterOptimizerEngine(): {
         const maxLuck = (vouchers: number): number => {
           let max = 0
           for (const right of luckRows) {
+            const voucherDelta = Math.max(0, vouchers - right.vouchers)
             const panthemaDelta = effectsEnabled && stats.exalt !== 4
               ? 0.2 * stats.panthemaLevel
                 * (stats.shopBonusLevels.ambrosiaLuck + right.freeLuckLevel)
-                * 0.01 * stats.panthemaLevel * Math.max(0, vouchers - right.vouchers)
+                * 0.01 * stats.panthemaLevel * voucherDelta
               : 0
-            max = Math.max(max, (right.additiveLuck + stats.blueberries * stats.purpleLeoLevel + panthemaDelta)
-              * (1 + right.mLuck))
+            const mLuck = right.mLuck + Upgrade.shopLuckVoucherBonus(voucherDelta)
+            max = Math.max(max, (right.additiveLuck + stats.blueberries * stats.purpleLeoLevel + panthemaDelta + maxHorseShoeLuck)
+              * (1 + mLuck))
           }
           return max
         }
@@ -4286,6 +4464,7 @@ export function createHeaterOptimizerEngine(): {
           rawQuarks1: number;
           rawQuarks2: number;
           luck: number;
+          horseShoeLuck: number;
           value: number;
         }>()
         for (const left of table1) {
@@ -4309,6 +4488,7 @@ export function createHeaterOptimizerEngine(): {
             rawQuarks1: left.upgradeLevels.ambrosiaQuarks1 ?? 0,
             rawQuarks2: left.upgradeLevels.ambrosiaQuarks2 ?? 0,
             luck: left.luck,
+            horseShoeLuck: horseShoeRuneEffects(Upgrade.horseShoeLevelDelta(left)).ambrosiaLuck,
             value: left.getStat("quark"),
           })
         }
@@ -4340,7 +4520,7 @@ export function createHeaterOptimizerEngine(): {
           const unionUnassigned = stats.blueberries - blueberryCost
           const purpleLeoDelta = (unionUnassigned >= 5 ? unionUnassigned * stats.purpleLeoLevel : 0)
             - (rightUnassigned >= 5 ? rightUnassigned * stats.purpleLeoLevel : 0)
-          const luck = (right.additiveLuck + purpleLeoDelta) * (1 + right.mLuck)
+          const luck = (right.additiveLuck + purpleLeoDelta + metadata.horseShoeLuck) * (1 + right.mLuck)
           const unionTutorial = Math.max(metadata.rawTutorial, right.rawTutorial)
           const unionQuarks1 = Math.max(metadata.rawQuarks1, right.rawQuarks1)
           const prerequisiteFactor = tutorialFactor(unionTutorial) / tutorialFactor(metadata.rawTutorial)
@@ -5031,9 +5211,7 @@ export function createHeaterOptimizerEngine(): {
         stats.amb            = amb;
         stats.rAmb           = ramb;
         stats.bonusAmbrosiaPerFill = bonusAmbrosiaPerFill;
-        // SynergismOfficial/src/BlueberryUpgrades.ts ambrosiaLuck4 uses the
-        // separate, rounded-up digit counts of lifetime blue and red Ambrosia.
-        stats.lifetimeAmbExp = Math.ceil(Math.log10(amb + 1)) + Math.ceil(Math.log10(ramb + 1));
+        stats.lifetimeAmbExp = digitCount(amb) + digitCount(ramb);
 
         // The three fields come without bells (the global event is in them): the
         // Active Bells field's are added here, so a heat can be for any bell count
@@ -5047,7 +5225,7 @@ export function createHeaterOptimizerEngine(): {
         let rLuck            = withBells.redLuck;
         stats.luckConversion = luckConversion;
 
-        stats.quarks  = quarksOwned;
+        stats.quarkDigitsSquared = digitCount(quarksOwned) ** 2;
         stats.qHept   = qHept;
         stats.cubeExp = cubesExpTotal + 6;
 
@@ -5072,6 +5250,9 @@ export function createHeaterOptimizerEngine(): {
 
         // --- Bonus levels per row (index 0 unused, rows 1–4)
         stats.bonus = [0, bonusRow2, bonusRow3, bonusRow4, bonusRow5, 0];
+        stats.runeRedLevelBaseline = stats.exalt === 6 || stats.exalt === 8 ? 0 : bonusRow3;
+        stats.horseShoe = input.horseShoe;
+        stats.noOcteractsCompletions = input.noOcteractsCompletions ?? 0;
 
         // --- Runes & Talismans
         stats.runeExp    = runeSiExp.eq(0) ? -1e10 : runeSiExp.log10();
@@ -5121,6 +5302,7 @@ export function createHeaterOptimizerEngine(): {
         };
         stats.shopBonusLevels = {
             ...shopBonusLevelsNoAmbrosia,
+            purpleHoneyLuck: shopBonusLevelsNoAmbrosia.purpleHoneyLuck ?? 0,
             quark: freeShopLevelsQuark,
             infinity: freeShopLevelsInfinity,
         };
@@ -5214,7 +5396,7 @@ export function createHeaterOptimizerEngine(): {
         }
 
         const optimizeLuckWithVouchers = (table1: Loadout[], table2: Loadout[]): Loadout => {
-            const base = findOpt(table1, table2, "luck");
+            const base = fillTalismanPower(findOpt(table1, table2, "luck"), "luck");
             const withVouchers = tableCache.tableVoucher === undefined
               ? base
               : addLastPriorityVouchers(base, tableCache.tableVoucher, "luck");
@@ -5224,38 +5406,32 @@ export function createHeaterOptimizerEngine(): {
             const improved = improveBarIncomeLoadout(seed, stat);
             const withVouchers = tableCache.tableVoucher
               ? addLastPriorityVouchers(improved, tableCache.tableVoucher, stat) : improved;
-            return fillSelectedLuckModules(withVouchers, stat);
+            return fillSelectedLuckModules(fillTalismanPower(withVouchers, stat), stat);
         };
 
-        let luckLuck = 0;
+        let loadoutLuck: Loadout | undefined;
         if (options.calculateAmb) { // Luck calculation
             const ambLuckStartedAt = experimentNow()
-            let loadoutLuck = barIncomeHighBudget?.incomeBlue
+            loadoutLuck = barIncomeHighBudget?.incomeBlue
               ?? (stats.reactor
                 ? optimizeBarIncomeWithVouchers(
                   findOpt(tableCache.tableLuckAdd, tableCache.tableLuck4, 'luck'), 'incomeBlue',
                 )
                 : optimizeLuckWithVouchers(tableCache.tableLuckAdd, tableCache.tableLuck4));
             if (!loadoutLuck) HSLogger.error('[HeaterDiag] calculateAmb: luck - findOpt returned undefined', 'HSHeaterOptimizer');
-            let maxAmbLoadout = new Loadout(maxLoadout);
-            maxAmbLoadout.upgradeLevels.ambrosiaBrickOfLead = 0;
-            const blueOutput = loadoutLuck.generateOutput(
-              stats.reactor ? 'incomeBlue' : 'luck', maxAmbLoadout,
-            );
-            if (stats.reactor) blueOutput.isMaxed = Boolean(barIncomeHighBudget);
-            output.luck = [blueOutput];
-            luckLuck = loadoutLuck.luck;
             recordCubeExperimentStage("amb-luck", ambLuckStartedAt)
         }
 
         let rLuckRLuck = 0;
         const redLuckStartedAt = experimentNow()
+        const optimizeRedLuck = () =>
+            fillTalismanPower(findOpt(tableCache.tableLuckR, tableCache.tableFreeRLuck, "rLuck"), "rLuck");
         if (options.calculateAmb) { // Red Luck calculation
             let tableLuckMult         = generateTable(["ambrosiaBrickOfLead", "ambrosiaLuck4"], "mLuck");
             tableCache.tableFreeRLuck = generateTable(["ambrosiaFreeRedLuckUpgrades"], "rLuck");
             tableCache.tableLuckR     = mergeTables(tableLuckMult, tableCache.tableLuckAdd, "rLuck");
             let loadoutRLuck          = barIncomeHighBudget?.incomeRed
-              ?? findOpt(tableCache.tableLuckR, tableCache.tableFreeRLuck, "rLuck");
+              ?? optimizeRedLuck();
             // Vouchers affect Red Luck indirectly through Jack of all
             // Trades (and only when a luck-producing module is active), so
             // apply them after the direct Red Luck optimum has been found.
@@ -5285,14 +5461,14 @@ export function createHeaterOptimizerEngine(): {
             };
         }
 
-        if (options.calculateAmb) { // Luck calculation - Red Amb Upgrades
-
+        function calculateRedAmbUpgradeEffects(luckLuck: number): void {
+            const redUpgradeStartedAt = experimentNow()
             const fusion = stats.fusion * rLuckRLuck * stats.baseRLuck / 100;
             const fusionGain = (multiplier: number) => (1 + fusion * multiplier) / (1 + fusion);
 
             if (stats.redberries < redUpgrades.blueberries.maxLevel) {
                 stats.blueberries++;
-                let rNext = findOpt(tableCache.tableLuckR, tableCache.tableFreeRLuck, "rLuck");
+                let rNext = optimizeRedLuck();
                 let rEffect = rNext.getStat("rLuck") / rLuckRLuck;
                 let bNext = optimizeLuckWithVouchers(tableCache.tableLuckAdd, tableCache.tableLuck4);
                 let bEffect = bNext.luck / luckLuck * fusionGain(rEffect);
@@ -5302,7 +5478,7 @@ export function createHeaterOptimizerEngine(): {
 
             if (stats.bonus[1] < 5) {
                 stats.bonus[1]++;
-                let rNext = findOpt(tableCache.tableLuckR, tableCache.tableFreeRLuck, "rLuck");
+                let rNext = optimizeRedLuck();
                 let rEffect = rNext.getStat("rLuck") / rLuckRLuck;
                 let bNext = optimizeLuckWithVouchers(tableCache.tableLuckAdd, tableCache.tableLuck4);
                 let bEffect = bNext.luck / luckLuck * fusionGain(rEffect);
@@ -5312,7 +5488,7 @@ export function createHeaterOptimizerEngine(): {
 
             if (stats.bonus[2] < 5) {
                 stats.bonus[2]++;
-                let rNext = findOpt(tableCache.tableLuckR, tableCache.tableFreeRLuck, "rLuck");
+                let rNext = optimizeRedLuck();
                 let rEffect = rNext.getStat("rLuck") / rLuckRLuck;
                 let bNext = optimizeLuckWithVouchers(tableCache.tableLuckAdd, tableCache.tableLuck4);
                 let bEffect = bNext.luck / luckLuck * fusionGain(rEffect);
@@ -5322,7 +5498,7 @@ export function createHeaterOptimizerEngine(): {
 
             if (stats.bonus[3] < 5) {
                 stats.bonus[3]++;
-                let rNext = findOpt(tableCache.tableLuckR, tableCache.tableFreeRLuck, "rLuck");
+                let rNext = optimizeRedLuck();
                 let rEffect = rNext.getStat("rLuck") / rLuckRLuck;
                 let bNext = optimizeLuckWithVouchers(tableCache.tableLuckAdd, tableCache.tableLuck4);
                 let bEffect = bNext.luck / luckLuck * fusionGain(rEffect);
@@ -5332,7 +5508,7 @@ export function createHeaterOptimizerEngine(): {
 
             if (stats.bonus[4] < 5) {
                 stats.bonus[4]++;
-                let rNext = findOpt(tableCache.tableLuckR, tableCache.tableFreeRLuck, "rLuck");
+                let rNext = optimizeRedLuck();
                 let rEffect = rNext.getStat("rLuck") / rLuckRLuck;
                 let bNext = optimizeLuckWithVouchers(tableCache.tableLuckAdd, tableCache.tableLuck4);
                 let bEffect = bNext.luck / luckLuck * fusionGain(rEffect);
@@ -5343,7 +5519,7 @@ export function createHeaterOptimizerEngine(): {
             if (!stats.viscount) {
                 stats.baseLuck += 125;
                 stats.baseRLuck += 25;
-                let rNext = findOpt(tableCache.tableLuckR, tableCache.tableFreeRLuck, "rLuck");
+                let rNext = optimizeRedLuck();
                 let rEffect = rNext.getStat("rLuck") / rLuckRLuck;
                 let bNext = optimizeLuckWithVouchers(tableCache.tableLuckAdd, tableCache.tableLuck4);
                 let bEffect = bNext.luck / luckLuck * fusionGain(rEffect);
@@ -5351,8 +5527,9 @@ export function createHeaterOptimizerEngine(): {
                 stats.baseLuck -= 125;
                 stats.baseRLuck -= 25;
             }
-            recordCubeExperimentStage("amb-red-luck-and-effects", redLuckStartedAt)
+            recordCubeExperimentStage("amb-red-upgrade-effects", redUpgradeStartedAt)
         }
+        if (options.calculateAmb) recordCubeExperimentStage("amb-red-luck", redLuckStartedAt)
 
         let loadoutAllAmb: Loadout | undefined;
         let optLoadoutAllAmb: Loadout | undefined;
@@ -5464,7 +5641,7 @@ export function createHeaterOptimizerEngine(): {
                 candidates: tableCache.tableAllAmb.length * tableBrickOfLead.length,
               })
             }
-            const legacyAllAmb = findOpt(tableCache.tableAllAmb, tableBrickOfLead, "allAmb");
+            const legacyAllAmb = fillTalismanPower(findOpt(tableCache.tableAllAmb, tableBrickOfLead, "allAmb"), "allAmb");
             loadoutAllAmb = legacyAllAmb;
             // Vouchers have secondary Jack/Panthema effects; add them after
             // the primary bar-and-luck allocation, as requested.
@@ -5489,6 +5666,24 @@ export function createHeaterOptimizerEngine(): {
             recordCubeExperimentStage("all-amb", allAmbStartedAt, {
               frontier: tableCache.tableAllAmb.length,
             })
+        }
+
+        if (loadoutLuck) {
+            if (stats.reactor && !barIncomeHighBudget && loadoutAllAmb) {
+                const blueRefineStartedAt = experimentNow()
+                const candidate = optimizeBarIncomeWithVouchers(loadoutAllAmb, 'incomeBlue')
+                const score = candidate.getStat('incomeBlue')
+                const previousScore = loadoutLuck.getStat('incomeBlue')
+                if (score > previousScore || (score === previousScore && candidate.cost < loadoutLuck.cost))
+                    loadoutLuck = candidate
+                recordCubeExperimentStage('amb-blue-refine', blueRefineStartedAt)
+            }
+            const maxBlueLoadout = new Loadout(maxLoadout)
+            maxBlueLoadout.upgradeLevels.ambrosiaBrickOfLead = 0
+            const blueOutput = loadoutLuck.generateOutput(stats.reactor ? 'incomeBlue' : 'luck', maxBlueLoadout)
+            if (stats.reactor) blueOutput.isMaxed = Boolean(barIncomeHighBudget)
+            output.luck = [blueOutput]
+            calculateRedAmbUpgradeEffects(loadoutLuck.luck)
         }
 
         if (calculatePurple) { // Purple Honey and Purple Ambrosia calculation
@@ -5594,6 +5789,7 @@ export function createHeaterOptimizerEngine(): {
                  // 3 chain and has no feedback into those effects.
                  let quarkSubstageStartedAt = experimentNow()
                  let tableQuark1   = generateDependentChainTable(["ambrosiaQuarks1", "ambrosiaQuarks2", "ambrosiaQuarks3"], "quark");
+                 tableQuark1 = trimTable([...tableQuark1, ...generateTable(["ambrosiaTutorial"], "quark")], "quark");
                  tableQuark1 = mergeTables(tableQuark1, generateTable(["ambrosiaQuarks4"], "quark"), "quark");
                  recordCubeExperimentStage("quarks-chain", quarkSubstageStartedAt, { frontier: tableQuark1.length })
                  quarkSubstageStartedAt = experimentNow()
@@ -5601,7 +5797,7 @@ export function createHeaterOptimizerEngine(): {
                  let tableQuark3   = mergeTables(tableQuark1, tableQuark2, "quark");
                  recordCubeExperimentStage("quarks-extra", quarkSubstageStartedAt, { frontier: tableQuark3.length })
                  quarkSubstageStartedAt = experimentNow()
-                 let tableQuarkR   = mergeIndependentTables(tableQuark3, tableCache.tableRune, "quark");
+                 let tableQuarkR   = mergeIndependentTables(tableQuark3, tableCache.tableQuarkRune, "quark", true);
                  recordCubeExperimentStage("quarks-rune", quarkSubstageStartedAt, { frontier: tableQuarkR.length })
                  quarkSubstageStartedAt = experimentNow()
                  let tableLuckQuark1 = generateTable(["ambrosiaLuckQuark1"], "quark");
@@ -5611,6 +5807,7 @@ export function createHeaterOptimizerEngine(): {
                  let loadoutQuark  = cubeExperimentConfig?.useLegacyQuarkSearch
                    ? findOpt(tableQuarkR, tableLuckQuark, "quark")
                    : findQuarkLuckOpt(tableQuarkR, tableLuckQuark)
+                 loadoutQuark = fillTalismanPower(loadoutQuark, "quark")
                  // Vouchers are a weak quark source, so add them only after the
                  // direct quark/luck optimum has been selected.
                  loadoutQuark = findOpt([loadoutQuark], tableCache.tableVoucher, "quark");
@@ -5621,7 +5818,7 @@ export function createHeaterOptimizerEngine(): {
                  if (!loadoutQuark) HSLogger.error('[HeaterDiag] calculateQuarks - findOpt returned undefined', 'HSHeaterOptimizer');
                  output.quarks = [loadoutQuark.generateOutput("quark", withBestBrickOfLead(maxLoadout, "quark"))];
                  recordCubeExperimentStage("quarks", quarksStartedAt, {
-                   rune: tableCache.tableRune.length,
+                   rune: tableCache.tableQuarkRune.length,
                    luck: tableCache.tableLuck.length,
                  })
     }
@@ -5633,13 +5830,14 @@ export function createHeaterOptimizerEngine(): {
         redAmbUpgradeEffects: HeaterRedAmbUpgradeEffects,
     ): void {
         const octStartedAt = experimentNow()
-        const loadoutOct = findCubeLuckOpt(tableCache.tableOctV, tableCache.tableLuckOct, "oct");
+        const optimizeOct = () => fillTalismanPower(findCubeLuckOpt(tableCache.tableOctV, tableCache.tableLuckOct, "oct"), "oct");
+        const loadoutOct = optimizeOct();
         if (!loadoutOct) HSLogger.error('[HeaterDiag] calculateOct - findOpt returned undefined', 'HSHeaterOptimizer');
         output.oct = [loadoutOct.generateOutput("oct", withBestBrickOfLead(maxLoadout, "oct"))];
 
         if (stats.ossifiedTactics < redUpgrades.regularLuck.maxLevel || stats.ossifiedTactics2 < redUpgrades.regularLuck2.maxLevel) {
             stats.baseLuck += 2;
-            let loadoutNext = findCubeLuckOpt(tableCache.tableOctV, tableCache.tableLuckOct, "oct");
+            let loadoutNext = optimizeOct();
             let effect = loadoutNext.getStat("oct") / loadoutOct.getStat("oct");
             redAmbUpgradeEffects.ossifiedTactics = {
                 ...(redAmbUpgradeEffects.ossifiedTactics ?? {}),
@@ -5650,7 +5848,7 @@ export function createHeaterOptimizerEngine(): {
 
         if (stats.redberries < redUpgrades.blueberries.maxLevel) {
             stats.blueberries++;
-            let loadoutNext = findCubeLuckOpt(tableCache.tableOctV, tableCache.tableLuckOct, "oct");
+            let loadoutNext = optimizeOct();
             let effect = loadoutNext.getStat("oct") / loadoutOct.getStat("oct");
             redAmbUpgradeEffects.blueberries = {
                 ...(redAmbUpgradeEffects.blueberries ?? {}),
@@ -5661,7 +5859,7 @@ export function createHeaterOptimizerEngine(): {
 
         if (stats.bonus[1] < 5) {
             stats.bonus[1]++;
-            let loadoutNext = findCubeLuckOpt(tableCache.tableOctV, tableCache.tableLuckOct, "oct");
+            let loadoutNext = optimizeOct();
             let effect = loadoutNext.getStat("oct") / loadoutOct.getStat("oct");
             redAmbUpgradeEffects.freeLevelsRow2 = {
                 ...(redAmbUpgradeEffects.freeLevelsRow2 ?? {}),
@@ -5672,7 +5870,7 @@ export function createHeaterOptimizerEngine(): {
 
         if (stats.bonus[2] < 5) {
             stats.bonus[2]++;
-            let loadoutNext = findCubeLuckOpt(tableCache.tableOctV, tableCache.tableLuckOct, "oct");
+            let loadoutNext = optimizeOct();
             let effect = loadoutNext.getStat("oct") / loadoutOct.getStat("oct");
             redAmbUpgradeEffects.freeLevelsRow3 = {
                 ...(redAmbUpgradeEffects.freeLevelsRow3 ?? {}),
@@ -5683,7 +5881,7 @@ export function createHeaterOptimizerEngine(): {
 
         if (stats.bonus[3] < 5) {
             stats.bonus[3]++;
-            let loadoutNext = findCubeLuckOpt(tableCache.tableOctV, tableCache.tableLuckOct, "oct");
+            let loadoutNext = optimizeOct();
             let effect = loadoutNext.getStat("oct") / loadoutOct.getStat("oct");
             redAmbUpgradeEffects.freeLevelsRow4 = {
                 ...(redAmbUpgradeEffects.freeLevelsRow4 ?? {}),
@@ -5694,7 +5892,7 @@ export function createHeaterOptimizerEngine(): {
 
         if (stats.bonus[4] < 5) {
             stats.bonus[4]++;
-            let loadoutNext = findCubeLuckOpt(tableCache.tableOctV, tableCache.tableLuckOct, "oct");
+            let loadoutNext = optimizeOct();
             let effect = loadoutNext.getStat("oct") / loadoutOct.getStat("oct");
             redAmbUpgradeEffects.freeLevelsRow5 = {
                 ...(redAmbUpgradeEffects.freeLevelsRow5 ?? {}),
@@ -5705,7 +5903,7 @@ export function createHeaterOptimizerEngine(): {
 
         if (!stats.viscount) {
             stats.baseLuck += 125;
-            let loadoutNext = findCubeLuckOpt(tableCache.tableOctV, tableCache.tableLuckOct, "oct");
+            let loadoutNext = optimizeOct();
             let effect = loadoutNext.getStat("oct") / loadoutOct.getStat("oct");
             redAmbUpgradeEffects.viscount = {
                 ...(redAmbUpgradeEffects.viscount ?? {}),
@@ -5751,10 +5949,10 @@ export function createHeaterOptimizerEngine(): {
             let tableObt4    = tableObtOff
             offSubstageStartedAt = experimentNow()
             let tableObtSing = mergeTables(tableObt4, tableSing, "obt");
-            let tableObtRune = mergeIndependentTables(tableObtSing, tableCache.tableRune, "obt")
+            let tableObtRune = mergeIndependentTables(tableObtSing, tableCache.tableObtRune, "obt", true)
             recordCubeExperimentStage("obtainium-rune", offSubstageStartedAt, { frontier: tableObtRune.length })
             offSubstageStartedAt = experimentNow()
-            const loadoutObt = findResourceVoucherOpt(tableObtRune, tableCache.tableLuck, tableCache.tableVoucher, "obt");
+            const loadoutObt = fillTalismanPower(findResourceVoucherOpt(tableObtRune, tableCache.tableLuck, tableCache.tableVoucher, "obt"), "obt");
             recordCubeExperimentStage("obtainium-final-search", offSubstageStartedAt, {
               left: tableObtRune.length,
               right: tableCache.tableLuck.length,
@@ -5767,10 +5965,10 @@ export function createHeaterOptimizerEngine(): {
             let tableOff4    = mergeTables(tableObt3, tableOff3, "off")
             offSubstageStartedAt = experimentNow()
             let tableOffSing = mergeTables(tableOff4, tableSing, "off")
-            let tableOffRune = mergeIndependentTables(tableOffSing, tableCache.tableRune, "off")
+            let tableOffRune = mergeIndependentTables(tableOffSing, tableCache.tableOffRune, "off", true)
             recordCubeExperimentStage("offerings-rune", offSubstageStartedAt, { frontier: tableOffRune.length })
             offSubstageStartedAt = experimentNow()
-            const loadoutOff = findResourceVoucherOpt(tableOffRune, tableCache.tableLuck, tableCache.tableVoucher, "off")
+            const loadoutOff = fillTalismanPower(findResourceVoucherOpt(tableOffRune, tableCache.tableLuck, tableCache.tableVoucher, "off"), "off")
             recordCubeExperimentStage("offerings-final-search", offSubstageStartedAt, {
               left: tableOffRune.length,
               right: tableCache.tableLuck.length,
@@ -5785,10 +5983,10 @@ export function createHeaterOptimizerEngine(): {
             offSubstageStartedAt = experimentNow()
             let tableObtAndOff = mergeTables(tableObt3, tableOff3, "obtAndOff")
             let tableObtAndOffSing = mergeTables(tableObtAndOff, tableSing, "obtAndOff")
-            let tableObtAndOffRune = mergeIndependentTables(tableObtAndOffSing, tableCache.tableRune, "obtAndOff")
+            let tableObtAndOffRune = mergeIndependentTables(tableObtAndOffSing, tableCache.tableObtAndOffRune, "obtAndOff", true)
             recordCubeExperimentStage("obt-and-off-rune", offSubstageStartedAt, { frontier: tableObtAndOffRune.length })
             offSubstageStartedAt = experimentNow()
-            const loadoutObtAndOff = findResourceVoucherOpt(tableObtAndOffRune, tableCache.tableLuck, tableCache.tableVoucher, "obtAndOff")
+            const loadoutObtAndOff = fillTalismanPower(findResourceVoucherOpt(tableObtAndOffRune, tableCache.tableLuck, tableCache.tableVoucher, "obtAndOff"), "obtAndOff")
             recordCubeExperimentStage("obt-and-off-final-search", offSubstageStartedAt, {
               left: tableObtAndOffRune.length,
               right: tableCache.tableLuck.length,
@@ -5796,7 +5994,8 @@ export function createHeaterOptimizerEngine(): {
             output.obtAndOff = [loadoutObtAndOff.generateOutput("obtAndOff", withBestBrickOfLead(maxLoadout, "obtAndOff"))];
         }
         recordCubeExperimentStage("obtainium-offerings", obtainiumOfferingStartedAt, {
-          rune: tableCache.tableRune.length,
+          rune: (tableCache.tableObtRune?.length ?? 0) + (tableCache.tableOffRune?.length ?? 0)
+            + (tableCache.tableObtAndOffRune?.length ?? 0),
           luck: tableCache.tableLuck.length,
         })
     }
@@ -5853,7 +6052,7 @@ export function createHeaterOptimizerEngine(): {
             output.sr1 = [unaffordableRow(minimalSR1, true)];
         } else {
             // Inexact but fast search: SR1's level is set, its cubes are a bonus
-            loadoutSR1 = findCubeLuckOpt(tableSR1Cube, tableCache.tableLuckCube, "cube", stats.amb, false, true)
+            loadoutSR1 = fillTalismanPower(findCubeLuckOpt(tableSR1Cube, tableCache.tableLuckCube, "cube", stats.amb, false, true), "cube")
             if (!loadoutSR1) HSLogger.error('[HeaterDiag] calculateSR: sr1 - findOpt returned undefined', 'HSHeaterOptimizer');
             output.sr1 = [withPenaltyReliefTitle(loadoutSR1.generateOutput("singReduction", maxLoadout, null, "cube"),
               loadoutSR1.upgradeLevels.ambrosiaSingReduction1 ?? 0)];
@@ -5876,7 +6075,7 @@ export function createHeaterOptimizerEngine(): {
             output.sr2 = [unaffordableRow(minimalSR2, true)];
         } else {
             // Inexact but fast search, as for SR1
-            loadoutSR2 = findCubeLuckOpt(tableSR2Cube, tableCache.tableLuckCube, "cube", stats.amb, false, true)
+            loadoutSR2 = fillTalismanPower(findCubeLuckOpt(tableSR2Cube, tableCache.tableLuckCube, "cube", stats.amb, false, true), "cube")
             if (!loadoutSR2) HSLogger.error('[HeaterDiag] calculateSR: sr2 - findOpt returned undefined', 'HSHeaterOptimizer');
             output.sr2 = [withPenaltyReliefTitle(loadoutSR2.generateOutput("singReduction", maxLoadout, null, "cube"),
               loadoutSR2.upgradeLevels.ambrosiaSingReduction2 ?? 0)];
@@ -6037,10 +6236,11 @@ export function createHeaterOptimizerEngine(): {
             // Purple Leo), and tables carry different Hyperflux levels:
             // re-score every candidate at the row's level, on full costs.
             const level = requests[index].level
-            const candidate = new Loadout(results[index])
-            candidate.upgradeLevels.ambrosiaHyperflux = level
-            if (!affordable(candidate))
+            const withHyperflux = new Loadout(results[index])
+            withHyperflux.upgradeLevels.ambrosiaHyperflux = level
+            if (!affordable(withHyperflux))
               continue
+            const candidate = fillTalismanPower(withHyperflux, "cube")
             const previous = loadoutsH[level]
             if (previous === undefined
               || candidate.getStat("cube") > previous.getStat("cube")
@@ -6217,6 +6417,9 @@ export function createHeaterOptimizerEngine(): {
           tableCache.tableLuck1      = generateTable(["ambrosiaFreeLuckUpgrades", "ambrosiaLuck3"], "luck");
           tableCache.tableLuckHybrid = generateTable(["ambrosiaQuarkLuck1", "ambrosiaCubeLuck1"], "luck");
           tableCache.tableLuck4      = generateTable(["ambrosiaLuck4"], "mLuck");
+          const talismanHasEffect = Upgrade.horseShoeLevelDeltaAtMax() > 0;
+          const talismanLuck = talismanHasEffect
+            ? generateTable(["ambrosiaTalismanBonusRuneLevel"], "luck") : undefined;
 
           // Purple Honey needs reactor routing and Purple data, and Bar
           // Dependence turns extractions into bar fills instead of Honey.
@@ -6230,6 +6433,8 @@ export function createHeaterOptimizerEngine(): {
               let tableLuck = generateDependentChainTable(["ambrosiaLuck1", "ambrosiaLuck2"], "luck");
               tableLuck = mergeTables(tableLuck, tableCache.tableLuck1, "luck");
               tableCache.tableLuckAdd = mergeTables(tableLuck, tableCache.tableLuckHybrid, "luck");
+              if (talismanLuck)
+                tableCache.tableLuckAdd = mergeTables(tableCache.tableLuckAdd, talismanLuck, "luck");
           }
 
           // Keep voucher levels out of the main luck frontier: they are a
@@ -6260,11 +6465,20 @@ export function createHeaterOptimizerEngine(): {
               tableCache.tableLuckAdd1 = mergeTables(tableLuck2, tableCache.tableLuckHybrid, "luck");
               let tableLuckMult = generateTable(["ambrosiaBrickOfLead", "ambrosiaLuck4"], "mLuck");
               tableCache.tableLuck = mergeTables(tableCache.tableLuckAdd1, tableLuckMult, "luck");
-              // Local optima for cubes match local optima for quarks
-              tableCache.tableRune = generateDependentChainTable(["ambrosiaTalismanBonusRuneLevel", "ambrosiaRuneOOMBonus"], "cube");
+              const runeUpgrades = ["ambrosiaTalismanBonusRuneLevel", "ambrosiaRuneOOMBonus"];
+              if (options.calculateCubes || options.calculateHyperflux || options.calculateSR)
+                tableCache.tableRune = generateDependentChainTable(runeUpgrades, "cube");
+              if (options.calculateQuarks)
+                tableCache.tableQuarkRune = generateDependentChainTable(runeUpgrades, "quark");
+              if (options.calculateOff) {
+                tableCache.tableObtRune = generateDependentChainTable(runeUpgrades, "obt");
+                tableCache.tableOffRune = generateDependentChainTable(runeUpgrades, "off");
+              }
+              if (options.calculateObtAndOff)
+                tableCache.tableObtAndOffRune = generateDependentChainTable(runeUpgrades, "obtAndOff");
               recordCubeExperimentStage("shared-luck-rune", sharedLuckStartedAt, {
                 luck: tableCache.tableLuck.length,
-                rune: tableCache.tableRune.length,
+                rune: tableCache.tableRune?.length ?? 0,
               })
           }
 
@@ -6287,6 +6501,7 @@ export function createHeaterOptimizerEngine(): {
             // the exact Pareto frontier while avoiding a 50x expansion of
             // the recursive Cubes 1–3 table.
             let tableCube1 = generateDependentChainTable(["ambrosiaCubes1", "ambrosiaCubes2", "ambrosiaCubes3"], "cube")
+            tableCube1 = trimTable([...tableCube1, ...generateTable(["ambrosiaTutorial"], "cube")], "cube")
             tableCube1 = mergeTables(tableCube1, generateTable(["ambrosiaCubes4"], "cube"), "cube")
             const tableFreeCube = generateTable(["ambrosiaFreeCubeUpgrades"], "cube")
             let tableQuarkCube = generateTable(["ambrosiaQuarkCube1"], "cube")
@@ -6302,7 +6517,7 @@ export function createHeaterOptimizerEngine(): {
               // Cubes I-IV have identical variable effects, so their frontier
               // can be reused. Recompute Oct scores: the Cube score also
               // contains fixed rune/shop factors that do not apply to Oct.
-              const tableOctCube1 = tableCube1.map(loadout => new Loadout(loadout))
+              const tableOctCube1 = trimTable(tableCube1.map(loadout => new Loadout(loadout)), "oct")
               const tableOctFreeCube = generateTable(["ambrosiaFreeCubeUpgrades"], "oct")
               const tableOctQuarkCube = generateTable(["ambrosiaQuarkCube1"], "oct")
               tableCache.tableOctCube = mergeTables(mergeTables(tableOctCube1, tableOctFreeCube, "oct"), tableOctQuarkCube, "oct")
@@ -6311,7 +6526,7 @@ export function createHeaterOptimizerEngine(): {
 
           if (options.calculateCubes || options.calculateSR || options.calculateHyperflux) {
             const cubeRuneStartedAt = experimentNow()
-            tableCache.tableCubeR = mergeIndependentTables(tableCache.tableCube, tableCache.tableRune, "cube")
+            tableCache.tableCubeR = mergeIndependentTables(tableCache.tableCube, tableCache.tableRune, "cube", true)
             recordCubeExperimentStage("cube-rune", cubeRuneStartedAt, { cubeRune: tableCache.tableCubeR.length })
           }
 
@@ -6344,10 +6559,11 @@ export function createHeaterOptimizerEngine(): {
             }
             if (options.calculateOct) {
               const luckOctStartedAt = experimentNow()
-              let tableBrick = generateTable(["ambrosiaLuckCube1", "ambrosiaBrickOfLead"], "oct")
-              tableCache.tableLuckOct = mergeLuckCubeTable(tableLuck, tableBrick, "oct")
+              const tableBrick = generateTable(["ambrosiaLuckCube1", "ambrosiaBrickOfLead"], "oct")
+              const octLuck = talismanLuck ? mergeTables(tableLuck, talismanLuck, "luck") : tableLuck
+              tableCache.tableLuckOct = mergeLuckCubeTable(octLuck, tableBrick, "oct")
               recordCubeExperimentStage("luck-oct", luckOctStartedAt, {
-                luck: tableLuck.length,
+                luck: octLuck.length,
                 brick: tableBrick.length,
                 luckOct: tableCache.tableLuckOct.length,
               })
@@ -6390,7 +6606,7 @@ export function createHeaterOptimizerEngine(): {
 
           if (options.calculateCubes) {
             const cubeSearchStartedAt = experimentNow()
-            const loadoutCube = findCubeLuckOpt(tableCache.tableCubeVoucher, tableCache.tableLuckCube, "cube")
+            const loadoutCube = fillTalismanPower(findCubeLuckOpt(tableCache.tableCubeVoucher, tableCache.tableLuckCube, "cube"), "cube")
             recordCubeExperimentStage("cube-final-search", cubeSearchStartedAt, {
               cubeVoucher: tableCache.tableCubeVoucher.length,
               luckCube: tableCache.tableLuckCube.length,
@@ -6411,7 +6627,12 @@ export function createHeaterOptimizerEngine(): {
           // --- Shared oct table ---
           if (options.calculateOct || options.calculateAmbOct) {
               const octVoucherStartedAt = experimentNow()
-              tableCache.tableOctV = mergeVoucherTable(tableCache.tableOctCube, tableCache.tableVoucher, "oct");
+              const tableOct = stats.postAoAG ? tableCache.tableOctCube : mergeTables(
+                tableCache.tableOctCube,
+                generateTable([stats.exalt > 0 ? "ambrosiaSingReduction2" : "ambrosiaSingReduction1"], "oct"),
+                "oct",
+              );
+              tableCache.tableOctV = mergeVoucherTable(tableOct, tableCache.tableVoucher, "oct");
               recordCubeExperimentStage("oct-voucher", octVoucherStartedAt, { octVoucher: tableCache.tableOctV.length })
           }
 

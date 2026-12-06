@@ -35,7 +35,7 @@ A stopped chain sleeping past a restart would otherwise wake up, see the shared 
 - **A save load stops autosing** (`docs/features/gds.md`, "Every save load"): notification "Auto-Sing stopped: a save was loaded". A game reset (delete save) during autosing is left alone (same `reset = true` as a singularity). No login path loads a save (account forms, Discord / Patreon, account linking), so logging in never stops autosing.
 - **The timer window's footer shows the patch state** (`#showPatchState`, right of "Module Version"): "Patched", "Patch incomplete", "Patch incomplete · slow" or "Not patched · slow", the parts found as its tooltip (set once per start).
   - Each fast path only needs what it reads (`#hasStageFunc`, `#hasLivePlayer`, `#hasMaxChallenges`); "slow" means one of them falls back to the DOM, shown bold orange.
-  - A missing dialog hook, tack hook or export output is "incomplete" without "slow" (`docs/features/dialogs.md`).
+  - A missing dialog hook or tack hook is "incomplete" without "slow" (`docs/features/dialogs.md`).
   - To see that state: a temporary `|| true` in the dialog hook's `if (!allFoundOnce)` in `patcher.js`, never committed.
 
 ## Exalt entry and exit in one go
@@ -105,7 +105,7 @@ Test: `npm run test:autosing`.
 
 ## "Don't switch ambrosia loadouts" (`autosingNoAmbrosiaSwitch`)
 - Why: every ambrosia loadout load resets the ambrosia bars (the game's `createBlueberryTree` → `resetBlueberryTree` → `resetAmbrosiaBarProgress`: blueberry, red ambrosia and purple honey progress), even reloading the tree already in place (only the game's Auto Ascension rules skip a loaded tree).
-- With the setting on, `#setAmbrosiaLoadout` does nothing: no switch after the singularity, at the start, before the quark export, in the push, nor for steps 301–306. Every switch must go through `#setAmbrosiaLoadout`.
+- With the setting on, `#setAmbrosiaLoadout` skips swaps after a singularity, for the starting ADD code, for the final Quark payout, in the push, and for steps 301–306.
 - Read at the start in `HSAutosingDom.cacheAmbrosiaLoadoutButtons`, which then skips looking up the 6 slots (a slot at "None" no longer stops the start). The run panel's footer says "no switch".
 - Changing it during a run applies from the next step, and the footer follows. Turning it off looks up the 6 slots at that moment; a slot at "None" refuses the change: the switch goes back on, a notification says why, and the run goes on without switches. The slot settings themselves are still only read at those two moments.
 - A global switch was chosen over "None = skip that one switch" (an unset slot would silently switch nothing).
@@ -120,12 +120,10 @@ Test: `npm run test:autosing`.
 - The current step in the run panel was refused (changes too often; the logs cover it).
 
 ## Run panel: quarks
-- **The normal loop ends by opening one Platonic Cube** after the quark-loadout export and spending available offerings on Infinite Ascent. A single opening collects catch-up quarks while the bank still boosts the Ambrosia cube-quark multiplier. Finish & Stop still ascends before the final push.
+- **The normal loop ends in the Quark loadout.** Auto-Sing spends available Offerings on Infinite Ascent, settles the Quark Ledger at the current cube balance, and opens one Platonic Cube. The game also settles the ledger during the reset. Finish & Stop ascends before the final push.
+- **Auto-Sing uses ADD at the start.** The daily Export and TIME rewards are available for the player to claim.
 - **"Gained" is the balance's rise** (`worlds`, read after the Exalt), so spending lowers it. Autosing is meant for players who completed Limited Time once: without it the game resets the balance at each singularity and "Gained" stays at `-`, which is expected.
-- **`(12.34% ants)` after "Gained":** the run's total of `ants.quarksGainedFromAnts` over its total of `quarksThisSingularity`, in grey, shown with or without details; that total of ant quarks in its tooltip. Not over "Gained": spending would then raise the share with the ants earning the same.
-- **A quark export at the start too** (`#exportInQuarkLoadout`, before the Add and Time codes and before the panel reads its starting balances): the game's export pays all the real time since the last export (up to 25 h + 5 h per level of research 8x20), so without it the run's first export put that backlog in the first counted singularity (+4% quarks and GQ on it for a 10.6 h backlog at S282). Paid at the start, its quarks land before "Gained" starts and its golden quarks in the start singularity, which isn't counted. Not a loss for the player: they usually start autosing at the end of a long farmed singularity, with a higher C15 score and quark multiplier than autosing's singularities reach (measured on an S282 save with Demon King (rus) v2.1: the 10.6 h backlog paid about twice the golden quarks at the start that it paid in the first singularity).
-- **One game tick after the quark loadout** (`#exportInQuarkLoadout`, before each export; none with loadout switches off): the ants pay their total at the current quark multiplier minus what they already paid (`calculate-quarks.ts`), so that tick pays the difference. Without the after-tack hook (bookmarklet players) it sleeps two ticks (10 ms): the game runs a tack only once more than 5 ms have passed, so one 5 ms sleep can miss it. Without it nothing gave the game a tick before the singularity: measured on an S282 save with Demon King (rus) v2.1, the ants gave 0.01% of the quarks instead of 2.7%, and the run 2.6% fewer quarks per hour; a tick costs 1–8 ms.
-- Both are read at the top of `#performSingularity`, before the Exalt click: the singularity resets both. The first singularity at the start isn't counted, like every other figure. A singularity crossing the real-life day change under-reports its ant quarks (the game resets the counter then too); negligible over a run.
+- **`(12.34% ants)` after "Gained"** divides the Ant row's awarded Quarks by `quarksThisSingularity` across counted runs. The patcher reads both after the native settlement and before the primary ledger clears. It adds the Ant awards recorded at midnight to the same run. The first reset establishes the starting point and its rewards are outside the counted runs. Without that hook, Auto-Sing reads the current saved counters before the reset. A midnight clear can lower the displayed Ant total on that path.
 
 ## Step timings (`autosingStepTimings`)
 For players tuning a strategy. `HSAutosingRecorder` records, `hs-autosingStepTable.ts` turns that into the table (pure, `test-autosing-step-table.cjs`), `ui/hs-autosing-step-timings-window.ts` shows it.

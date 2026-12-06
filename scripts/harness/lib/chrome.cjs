@@ -9,7 +9,7 @@ const BLOCKED_HOSTS = '--host-resolver-rules=MAP synergism.cc ~NOTFOUND, MAP *.s
 
 async function launchChrome({ port, profile, width = 1600, height = 1000, args = [], fresh = false }) {
     // A leftover Chrome on the debug port would be driven instead of this one
-    if (await fetch(`http://127.0.0.1:${port}/json`).then(() => true, () => false)) {
+    if (port && await fetch(`http://127.0.0.1:${port}/json`).then(() => true, () => false)) {
         throw new Error(`port ${port} already in use: a leftover Chrome? Stop it by its PID`)
     }
     // An old profile holds the last run's save: the game would run its offline progress at load, before any import

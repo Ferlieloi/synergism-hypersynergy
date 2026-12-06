@@ -44,6 +44,7 @@ Sometimes Tampermonkey runs the userscript late (its own content script fetches 
 
 - **Manual ascension** (`manualAscension` in the report) wraps the confirmed reset in `resetConfirmation`. The mod uses this hook for the [Ascension loadout](ascension-loadout.md), including Shift+A. The game still runs its normal reset when the mod is absent.
 - **Ascension payout** (`ascensionPayout` in the report) exposes the game's read-only reward calculation for the [corruption predictor](corruption-predictor.md).
+- **Quark ledger** (`quarkLedger` in the report) exposes the game's settlement for the final Auto-Sing loadout and lets Auto-Sing read the Ant row immediately before a primary ledger reset.
 
 ## Bookmarklet notice
 

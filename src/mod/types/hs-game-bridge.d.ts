@@ -12,6 +12,12 @@ export type ReadAntETAInputs = (tiers: number[]) => {
     logProduction: number[];
 };
 
+export type PlatonicUpgradeResource = 'obtainium' | 'offerings' | 'cubes' | 'tesseracts' | 'hypercubes' | 'platonics' | 'abyssals';
+export type PlatonicUpgradeQuote = {
+    costs: Record<PlatonicUpgradeResource, number>;
+    affordable: Record<PlatonicUpgradeResource, boolean>;
+};
+
 /** Hooks supplied by the shared patcher. Optional for bookmarklets and older loaders. */
 declare global {
     interface Window {
@@ -32,6 +38,7 @@ declare global {
         __HS_synergismStage?: (mode: number) => string;
         __HS_getMaxChallenges?: (challenge: number) => number;
         __HS_calculateAscensionPayout?: () => AscensionPayout;
+        __HS_getPlatonicUpgradeQuote?: (upgradeId: number) => PlatonicUpgradeQuote;
         __HS_validateBlueberryTree?: (tree: unknown) => boolean;
         __HS_exportSynergism?: () => Promise<void>;
         __HS_tackHooks?: Array<() => void>;
@@ -39,6 +46,8 @@ declare global {
         __HS_dialogOrigin?: (kind: HSDialogKind, firstArg?: unknown) => unknown;
         __HS_onDialog?: (kind: HSDialogKind, origin: unknown) => { value: unknown } | undefined;
         __HS_onSaveImport?: (reset: unknown) => void;
+        __HS_onPrimaryQuarkReset?: () => void;
+        __HS_settleQuarks?: () => void;
         __HS_runManualAscension?: (reset: () => void) => void;
         __HS_headerModuleUnlocks?: Record<string, () => boolean>;
         __HS_beforeHeaderRender?: () => void;

@@ -1,5 +1,6 @@
 import Decimal from "break_infinity.js";
 import { getRuneEXP, parseGameDataDecimal } from "./hs-gamedata-utils";
+import { horseShoeRuneEffects } from "./hs-horseshoe-effects";
 import { AntUpgrades } from "../../../types/data-types/hs-gamedata-api-types";
 import { RUNE_KEYS } from "./hs-gamedata-tables";
 import type { GameData } from "../../../types/data-types/hs-player-savedata";
@@ -274,16 +275,7 @@ export class RuneHelper {
             costCoefficient: new Decimal('1e500'),
             levelsPerOOM: 1 / 20,
             levelsPerOOMIncrease: () => this.#api.purple.getPurpleAmbrosiaUpgradeEffects('sagittarius', 'horseShoeRuneCoefficient'),
-            effects: (level: number) => {
-                const ambrosiaLuck = 2 * level
-                const redLuck = 2 * level / 5
-                const purpleHoneyLuck = level / 5
-                return {
-                    ambrosiaLuck,
-                    redLuck,
-                    purpleHoneyLuck,
-                }
-            },
+            effects: horseShoeRuneEffects,
             effectiveLevelMult: () => 1,
             freeLevels: () => this.#api.getRuneBonusLevels('horseShoe'),
             runeEXPPerOffering: (purchasedLevels: number) => this.universalRuneEXPMult(purchasedLevels),
@@ -328,6 +320,15 @@ export class RuneHelper {
             runeEXPPerOffering: (purchasedLevels: number) => this.universalRuneEXPMult(purchasedLevels),
             isUnlocked: () => Boolean(this.#api.getSingularityChallengeEffect('noQuarkUpgrades', 'topHatUnlock')),
         },
+    }
+
+    getHorseShoeRuneLevel(mode: CalculationMode = 'normal'): number {
+        if (mode === 'normal') return this.getRuneEffectiveLevel('horseShoe');
+        const data = this.#api.getGameData();
+        if (!data || !this.runes.horseShoe.isUnlocked(data)) return 0;
+        return this.getRuneLevelFromEXP('horseShoe', getRuneEXP(data, 'horseShoe'))
+            + this.#api.talisman.getRuneBonusFromAllTalismans('horseShoe', mode)
+            + Number(this.#api.quarkShop.getShopUpgradeEffects('shopHorseShoe', 'bonusHorseLevels', mode));
     }
 
     public getRuneEffects = <T extends RuneKeys>(rune: T): RuneTypeMap[T] => {

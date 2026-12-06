@@ -310,9 +310,9 @@ export const HSCalculationDefinitions: HSCalculationDefinition[] = [
         toolingSupport: true
     },
     {
-        calculationName: "Corruption Level: Platonic Scaling",
+        calculationName: "Corruption Level: Penalty Scaling",
         group: "Ascension & Cubes",
-        fnName: "getPlatonicCorruptionScaling",
+        fnName: "getCorruptionScaling",
         fnParams: [],
         supportsReduce: false,
         toolingSupport: true

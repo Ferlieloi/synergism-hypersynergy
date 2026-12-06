@@ -14,6 +14,7 @@ import { HSUI } from "../hs-ui";
 import { HSHeaderKeepOnImport } from "../header/hs-header-keep-on-import";
 import { HSPlatform } from "../hs-platform";
 import { ConsumableGameEvents } from "../../../types/data-types/hs-event-data";
+import { readAutosingQuarkStats } from "../../hs-modules/hs-autosing/hs-autosing-quarks";
 
 /**
  * Class: HSGameData
@@ -693,9 +694,7 @@ export class HSGameData extends HSModule {
                 const parsed = JSON.parse(this.#mitm_gamedata);
                 const quarks = typeof parsed.worlds === 'number' ? parsed.worlds : 0;
                 const goldenQuarks = typeof parsed.goldenQuarks === 'number' ? parsed.goldenQuarks : 0;
-                const quarksFromAnts = typeof parsed.ants?.quarksGainedFromAnts === 'number' ? parsed.ants.quarksGainedFromAnts : 0;
-                const quarksThisSingularity = typeof parsed.quarksThisSingularity === 'number' ? parsed.quarksThisSingularity : 0;
-                return { quarks, goldenQuarks, quarksFromAnts, quarksThisSingularity };
+                return { quarks, goldenQuarks, ...readAutosingQuarkStats(parsed) };
             } catch (e) {
                 HSLogger.error(`Failed to parse mitm_gamedata for autosing: ${e}`, this.context);
                 return null;

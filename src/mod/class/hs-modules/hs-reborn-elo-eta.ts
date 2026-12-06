@@ -27,8 +27,11 @@ const SAMPLE_WINDOW_MS = 60_000;
 const MIN_SAMPLE_SPAN_MS = 10_000;
 const MAX_SAMPLE_GAP_MS = 8_000;
 const FORECAST_INTERVAL_MS = 5_000;
+const FORECAST_HISTORY_SIZE = 5;
+const MIN_FORECAST_DISAGREEMENT_MS = 60_000;
+const RELATIVE_FORECAST_DISAGREEMENT = 0.02;
 const FORECAST_HALF_LIFE_MS = 15_000;
-const MAX_FORECAST_ADJUSTMENT_PER_SECOND = 20;
+const MAX_FORECAST_ADJUSTMENT_PER_SECOND = 2;
 const MAX_PROJECTION_SECONDS = 10 * 365.25 * 24 * 60 * 60;
 const secondsFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 
@@ -265,7 +268,8 @@ export class HSRebornELOETA extends HSModule {
     #nextSampleAt = 0;
     #nextForecastAt = 0;
     #lastRebornELO?: number;
-    #forecast?: { finishesAt: number; source: string };
+    #finishTimes: number[] = [];
+    #forecast?: { latestFinish: number; medianFinish: number; recalculating: boolean; source: string };
     #displayedForecast?: { at: number; finishesAt: number };
     #row?: HTMLParagraphElement;
 
@@ -279,6 +283,7 @@ export class HSRebornELOETA extends HSModule {
         this.#samples = [];
         this.#nextForecastAt = 0;
         this.#lastRebornELO = undefined;
+        this.#finishTimes = [];
         this.#forecast = undefined;
         this.#displayedForecast = undefined;
     }
@@ -302,19 +307,44 @@ export class HSRebornELOETA extends HSModule {
 
     #showCountdown(nativeRow: HTMLElement, now: number): void {
         if (!this.#forecast) return;
+        const { latestFinish, medianFinish, recalculating, source } = this.#forecast;
+        const latestSeconds = Math.max(1, Math.ceil((latestFinish - now) / 1_000));
+        const latestTitle = `${source}\nLatest forecast: ${secondsFormat.format(latestSeconds)} seconds.`;
+        if (recalculating) {
+            this.#show(nativeRow, '[HS] Recalculating time until max…', latestTitle);
+            return;
+        }
         const previous = this.#displayedForecast;
         const finishesAt = previous
-            ? adjustDisplayedRebornFinish(previous.finishesAt, this.#forecast.finishesAt, now - previous.at)
-            : this.#forecast.finishesAt;
+            ? adjustDisplayedRebornFinish(previous.finishesAt, medianFinish, now - previous.at)
+            : medianFinish;
         // Revise the shared finish time gradually while ordinary countdown time passes at its usual rate.
         this.#displayedForecast = { at: now, finishesAt };
         // The game confirms zero in #update once Reborn ELO actually reaches the target.
         const seconds = Math.max(1, Math.ceil((finishesAt - now) / 1_000));
-        const latestSeconds = Math.max(1, Math.ceil((this.#forecast.finishesAt - now) / 1_000));
-        const title = Math.abs(latestSeconds - seconds) >= 60
-            ? `${this.#forecast.source}\nLatest forecast: ${secondsFormat.format(latestSeconds)} seconds.`
-            : this.#forecast.source;
+        const title = Math.abs(latestSeconds - seconds) >= 60 ? latestTitle : source;
         this.#show(nativeRow, `[HS] Estimated time until max: ${secondsFormat.format(seconds)} seconds`, title);
+    }
+
+    #recordForecast(latestFinish: number, source: string, now: number): void {
+        this.#finishTimes.push(latestFinish);
+        if (this.#finishTimes.length > FORECAST_HISTORY_SIZE) this.#finishTimes.shift();
+
+        const sorted = [...this.#finishTimes].sort((a, b) => a - b);
+        const middle = Math.floor(sorted.length / 2);
+        // Keep the first finish time until a third forecast can break a tie.
+        const medianFinish = sorted.length < 3 ? this.#finishTimes[0]
+            : (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[middle]) / 2;
+        const tolerance = Math.max(MIN_FORECAST_DISAGREEMENT_MS, (medianFinish - now) * RELATIVE_FORECAST_DISAGREEMENT);
+        const outliers = sorted.filter(finish => Math.abs(finish - medianFinish) > tolerance).length;
+        const previous = this.#displayedForecast;
+        const largeRevision = previous !== undefined && Math.abs(medianFinish - previous.finishesAt) > tolerance;
+        const wasRecalculating = this.#forecast?.recalculating ?? false;
+        const recalculating = outliers >= 2
+            || (wasRecalculating ? sorted.length < FORECAST_HISTORY_SIZE : largeRevision);
+        // Once the forecasts agree again, resume at their median instead of easing from a stale finish time.
+        if (wasRecalculating && !recalculating) this.#displayedForecast = undefined;
+        this.#forecast = { latestFinish, medianFinish, recalculating, source };
     }
 
     #update(gameEstimateSeconds: number | undefined, readAntInputs?: ReadAntETAInputs): void {
@@ -324,7 +354,8 @@ export class HSRebornELOETA extends HSModule {
         }
 
         const now = performance.now();
-        if (now < this.#nextSampleAt) return;
+        const mayHaveReachedMax = gameEstimateSeconds <= 0 && this.#samples.length > 0;
+        if (now < this.#nextSampleAt && !mayHaveReachedMax) return;
         this.#nextSampleAt = now + SAMPLE_INTERVAL_MS;
 
         // The hook runs from the Altar renderer. Also check the overview is actually displayed.
@@ -391,7 +422,7 @@ export class HSRebornELOETA extends HSModule {
         const source = productionForecast === undefined
             ? 'Projected from recent Immortal ELO gains.'
             : 'Projected from ant production, worker purchases, and Reborn ELO stages.';
-        this.#forecast = { finishesAt: now + seconds * 1_000, source };
+        this.#recordForecast(now + seconds * 1_000, source, now);
         this.#showCountdown(nativeRow, now);
     }
 }

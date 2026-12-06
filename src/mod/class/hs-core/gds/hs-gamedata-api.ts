@@ -29,7 +29,8 @@ import { checkCalculationCache, updateCalculationCache, clearCalculationCache, d
 import { CorruptionHelper, type CorruptionCubeType } from "./hs-gamedata-api-corruption";
 import { BuildingHelper } from "./hs-gamedata-api-building";
 import { octeractUpgradeMaxLevels, goldenQuarkUpgradeMaxLevels, c15Functions, challenge15Rewards, hepteractEffectiveValues, synergismLevelMilestones, SINGULARITY_CHALLENGE_DATA, FAVORITE_UPGRADE_GQ_DEPENDENCIES, FAVORITE_UPGRADE_OCTERACT_DEPENDENCIES, FAVORITE_UPGRADE_RED_AMBROSIA_DEPENDENCIES, offeringPotionThresholds, obtainiumPotionThresholds } from "./hs-gamedata-tables";
-import { parseGameDataDecimal, findInsertionIndex, floorLog10OfOnePlus, getRuneEXP } from "./hs-gamedata-utils";
+import { parseGameDataDecimal, findInsertionIndex, digitCount, getRuneEXP } from "./hs-gamedata-utils";
+import { horseShoeSingularityPenalty } from "./hs-horseshoe-effects";
 import { buildHeaterExport } from "./hs-heater-export";
 import Decimal from "break_infinity.js";
 
@@ -563,18 +564,16 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
     // ======= General Utils =======
     // =============================
 
-    private totalWowLog10(): number {
-        if (!this.gameData) return 6;
+    private totalWowDigits(): number {
+        if (!this.gameData) return 0;
         const data = this.gameData;
-        return (
-            floorLog10OfOnePlus(data.wowCubes)
-            + floorLog10OfOnePlus(data.wowTesseracts)
-            + floorLog10OfOnePlus(data.wowHypercubes)
-            + floorLog10OfOnePlus(data.wowPlatonicCubes)
-            + floorLog10OfOnePlus(data.wowAbyssals)
-            + floorLog10OfOnePlus(data.wowOcteracts)
-            + 6
-        );
+        const amounts = [
+            data.wowCubes, data.wowTesseracts, data.wowHypercubes,
+            data.wowPlatonicCubes, data.wowAbyssals, data.wowOcteracts,
+        ];
+        return data.quarkLedger
+            ? amounts.reduce<number>((sum, amount) => sum + digitCount(amount), 0)
+            : amounts.reduce<number>((sum, amount) => sum + Math.floor(Math.log10(Number(amount ?? 0) + 1)) + 1, 0);
     }
 
     public getCalculationFunction(fnName: string): ((...args: unknown[]) => unknown) | undefined {
@@ -714,6 +713,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
         const cacheName = 'CubesExpTotal' as keyof CalculationCache;
 
         const calculationVars: number[] = [
+            Number(Boolean(data.quarkLedger)),
             Number(data.wowCubes),
             Number(data.wowTesseracts),
             Number(data.wowHypercubes),
@@ -722,7 +722,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
             data.wowOcteracts
         ]
 
-        return this.memoizeCalculation(cacheName, calculationVars, () => this.totalWowLog10());
+        return this.memoizeCalculation(cacheName, calculationVars, () => this.totalWowDigits());
     }
 
     calculateHepteractEffective = (heptType: HepteractType) => {
@@ -825,26 +825,30 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
     #horseShoePenaltyWithTalismanUpgrade(talismanUpgradeLevel: number): number {
         const shopLevel = this.quarkShop.getShopLevel('shopHorseShoe');
         let runeLevel = this.rune.getRuneEffectiveLevel('horseShoe');
-        // 0: the rune is locked, and stays at 0 whatever the talismans give
-        if (runeLevel > 0) {
+        if (this.rune.runes.horseShoe.isUnlocked(this.gameData)) {
             const talismanMultiplier = this.talisman.allTalismanRuneBonusStatsSum();
             const fromTalismans = this.talisman.getRuneBonusFromAllTalismans('horseShoe');
             const current = this.ambrosia.getAmbrosiaUpgradeEffects('ambrosiaTalismanBonusRuneLevel').talismanBonusRuneLevel;
             const wanted = this.ambrosia.getAmbrosiaUpgradeEffectsAtLevel('ambrosiaTalismanBonusRuneLevel', talismanUpgradeLevel).talismanBonusRuneLevel;
             if (talismanMultiplier > 0) runeLevel += fromTalismans / talismanMultiplier * (wanted - current);
         }
-        return 1 - Math.min(300, runeLevel * shopLevel) / 1000;
+        return horseShoeSingularityPenalty(runeLevel, shopLevel);
     }
 
     /**
      * @param talismanUpgradeLevel the debuff as if the ambrosia upgrade "Talisman Power" had this many bought
      * levels (#horseShoePenaltyWithTalismanUpgrade). Left out: the save's own level.
      */
-    calculateSingularityDebuff(debuff: SingularityDebuffs, singularityCount: number = -1, talismanUpgradeLevel?: number) {
+    calculateSingularityDebuff(
+        debuff: SingularityDebuffs,
+        singularityCount: number = -1,
+        talismanUpgradeLevel?: number,
+        mode: CalculationMode = 'normal',
+    ) {
         if (!this.gameData) return 1;
         const data = this.gameData;
         const resolvedSingularityCount = singularityCount === -1 ? data.singularityCount : singularityCount;
-        const reduction = this.calculateSingularityReductions(true, false) as number;
+        const reduction = this.calculateSingularityReductions(true, mode !== 'normal') as number;
         const debuffIndex = [
             'Offering',
             'Obtainium',
@@ -858,9 +862,11 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
             'Platonic Costs',
             'Hepteract Costs',
         ].indexOf(debuff);
-        const shopPenalty = talismanUpgradeLevel === undefined
-            ? this.quarkShop.getShopUpgradeEffects('shopHorseShoe', 'singularityPenaltyMult') as number
-            : this.#horseShoePenaltyWithTalismanUpgrade(talismanUpgradeLevel);
+        const horseShoeShopLevel = this.quarkShop.getShopLevel('shopHorseShoe', mode);
+        const shopPenalty = horseShoeShopLevel <= 0 ? 1
+            : talismanUpgradeLevel === undefined
+                ? horseShoeSingularityPenalty(this.rune.getHorseShoeRuneLevel(mode), horseShoeShopLevel)
+                : this.#horseShoePenaltyWithTalismanUpgrade(talismanUpgradeLevel);
         const antiquitiesLevel = this.rune.getRuneLevelFromEXP('antiquities', getRuneEXP(data, 'antiquities'));
         const cacheName = 'SingularityDebuff' as keyof CalculationCache;
         const calculationVars = [
@@ -932,7 +938,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
                 val = baseDebuffMultiplier * Math.cbrt(effectiveSingularities + 1)
             }
 
-            return val;
+            return debuff === 'Salvage' || debuff === 'Ant ELO' ? val : Math.max(1, val);
         });
     }
 
@@ -1213,6 +1219,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
         const cacheName = (`RawAscensionSpeedMult${mode === 'true_base' ? '_TRUE_BASE' : mode === 'non_ambrosia' ? '_NO_AMB' : ''}`) as keyof CalculationCache;
 
         const cube59 = data.cubeUpgrades[59] ?? 0;
+        const singularityDebuff = this.calculateSingularityDebuff('Ascension Speed', -1, undefined, mode);
 
         const calculationVars: number[] = [
             data.shopUpgrades.chronometer,
@@ -1233,6 +1240,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
             data.ambrosiaUpgrades.ambrosiaBrickOfLead.purpleAmbrosiaInvested ?? 0,
             data.purpleReactorUpgrades?.lifetimeHoneyAscensionSpeed ?? 0,
             data.purpleReactor?.lifetimePurpleHoney ?? 0,
+            singularityDebuff,
             mode === 'true_base' ? 1 : mode === 'non_ambrosia' ? 2 : 0,
         ];
 
@@ -1261,7 +1269,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
                 'Chronometer S Quark Upgrade': this.quarkShop.getShopUpgradeEffects('shopChronometerS', 'ascensionSpeedMult') as number,
                 'Limited Ascensions - Too Many Ascensions': 1 / this.calculateLimitedAscensionsDebuff(),
                 'Ambrosia - The Brick of Lead': this.ambrosia.getAmbrosiaUpgradeEffects('ambrosiaBrickOfLead', mode).ascensionSpeedMult,
-                'Singularity Debuff': 1 / this.calculateSingularityDebuff('Ascension Speed'),
+                'Singularity Debuff': 1 / singularityDebuff,
                 'Event Bonus': 1 + this.calculateEventSourceBuff(EventBuffType.AscensionSpeed),
                 'Lifetime Purple Honey Power': this.purple.getPurpleReactorUpgradeEffects('lifetimeHoneyAscensionSpeed', 'ascensionSpeedMultiplier'),
             }
@@ -1370,12 +1378,14 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
         if (!this.gameData) return 0;
         const data = this.gameData;
         const cacheName = (`AllShopTablets${mode === 'true_base' ? '_TRUE_BASE' : mode === 'non_ambrosia' ? '_NO_AMB' : ''}`) as keyof CalculationCache;
+        const whiteVouchers = this.quarkShop.getShopUpgradeEffects('shopInfiniteShopUpgrades2', 'infiniteVouchers');
 
         const calculationVars: number[] = [
             data.highestSingularityCount,
             data.goldenQuarkUpgrades.singInfiniteShopUpgrades.goldenQuarksInvested,
             data.octUpgrades.octeractInfiniteShopUpgrades.octeractsInvested,
             data.shopUpgrades.shopInfiniteShopUpgrades,
+            whiteVouchers,
             data.redAmbrosiaUpgrades.infiniteShopUpgrades,
             data.singularityChallenges.sadisticPrequel.enabled ? 1 : 0,
             data.singularityChallenges.noQuarkUpgrades.enabled ? 1 : 0,
@@ -1412,6 +1422,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
                 'Yellow Vouchers [Golden Quarks]': this.goldenQuark.getGQUpgradeEffect('singInfiniteShopUpgrades', 'infinityVouchers'),
                 'Green Vouchers [Octeracts]': this.octeract.getOcteractUpgradeEffect('octeractInfiniteShopUpgrades', 'infinityVouchers'),
                 'Blue Vouchers [Quarks]': this.quarkShop.getShopUpgradeEffects('shopInfiniteShopUpgrades', 'infiniteVouchers') as number,
+                'White Vouchers [Quarks]': whiteVouchers,
                 ...(data.singularityChallenges.noAmbrosiaUpgrades.enabled
                     ? {}
                     : {

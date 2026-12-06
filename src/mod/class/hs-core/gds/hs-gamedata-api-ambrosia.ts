@@ -6,6 +6,7 @@ import type { AmbrosiaUpgradeNames, AmbrosiaUpgradeRewards, AmbrosiaUpgradeCalcu
 import { calculateAmbrosiaBarIncome } from "./hs-ambrosia-bar-income";
 import type { AmbrosiaBarIncome, AmbrosiaBarIncomeInput } from "../../../types/data-types/hs-ambrosia-income-types";
 import type { HSGameDataAPI } from "./hs-gamedata-api";
+import { digitCount } from './hs-gamedata-utils';
 
 type PurpleAmbrosiaEnchantmentConfig = {
     type: 'freeLevels' | 'blueberryCostReduction';
@@ -85,41 +86,25 @@ export class AmbrosiaHelper {
         this.#api = api;
     }
 
-    static #floorLog10PlusOne(value: number): number {
-        return Math.floor(Math.log10(value + 1));
-    }
-
-    static #ceilLog10PlusOne(value: number): number {
-        return Math.ceil(Math.log10(value + 1));
-    }
-
-    #getWorldsLog10Squared(): number {
-        const worlds = Number(this.#api.getGameData()?.worlds ?? 0);
-        return Math.floor(Math.pow(Math.log10(worlds + 1) + 1, 2));
-    }
-
-    #getWowResourceLogSum(): number {
+    #getWorldsDigitCountSquared(): number {
         const data = this.#api.getGameData();
-        if (!data) return 6;
-
-        return (
-            AmbrosiaHelper.#floorLog10PlusOne(Number(data.wowCubes))
-            + AmbrosiaHelper.#floorLog10PlusOne(Number(data.wowTesseracts))
-            + AmbrosiaHelper.#floorLog10PlusOne(Number(data.wowHypercubes))
-            + AmbrosiaHelper.#floorLog10PlusOne(Number(data.wowPlatonicCubes))
-            + AmbrosiaHelper.#floorLog10PlusOne(Number(data.wowAbyssals ?? 0))
-            + AmbrosiaHelper.#floorLog10PlusOne(Number(data.wowOcteracts ?? 0))
-            + 6
-        );
+        const worlds = Number(data?.worlds ?? 0);
+        return data && !data.quarkLedger
+            ? Math.floor((Math.log10(worlds + 1) + 1) ** 2)
+            : digitCount(worlds) ** 2;
     }
 
     #getLifetimeAmbrosiaLogSum(): number {
         const data = this.#api.getGameData();
         if (!data) return 0;
+        if (!data.quarkLedger) {
+            return Math.ceil(Math.log10(Number(data.lifetimeRedAmbrosia ?? 0) + 1))
+                + Math.ceil(Math.log10(Number(data.lifetimeAmbrosia ?? 0) + 1));
+        }
 
         return (
-            AmbrosiaHelper.#ceilLog10PlusOne(Number(data.lifetimeRedAmbrosia ?? 0))
-            + AmbrosiaHelper.#ceilLog10PlusOne(Number(data.lifetimeAmbrosia ?? 0))
+            digitCount(data.lifetimeRedAmbrosia ?? 0)
+            + digitCount(data.lifetimeAmbrosia ?? 0)
         );
     }
 
@@ -293,7 +278,7 @@ export class AmbrosiaHelper {
                 cpl * ((n + 1) ** 3 - n ** 3),
             effects: (n: number) => {
                 const baseVal = 0.001 * n;
-                const val = 1 + baseVal * this.#getWorldsLog10Squared();
+                const val = 1 + baseVal * this.#getWorldsDigitCountSquared();
                 return {
                     cubes: val,
                 };
@@ -334,7 +319,7 @@ export class AmbrosiaHelper {
                 cpl * ((n + 1) ** 3 - n ** 3),
             effects: (n: number) => {
                 const baseVal = 0.0001 * n;
-                const val = 1 + baseVal * this.#getWowResourceLogSum();
+                const val = 1 + baseVal * this.#api.calculateTotalCubesExp();
                 return {
                     quarks: val,
                 };
@@ -376,7 +361,7 @@ export class AmbrosiaHelper {
                 cpl * ((n + 1) ** 3 - n ** 3),
             effects: (n: number) => {
                 const baseVal = 0.02 * n;
-                const val = baseVal * this.#getWowResourceLogSum();
+                const val = baseVal * this.#api.calculateTotalCubesExp();
                 return {
                     ambrosiaLuck: val,
                 };
@@ -396,7 +381,7 @@ export class AmbrosiaHelper {
                 cpl * ((n + 1) ** 3 - n ** 3),
             effects: (n: number) => {
                 const baseVal = 0.02 * n;
-                const val = baseVal * this.#getWorldsLog10Squared();
+                const val = baseVal * this.#getWorldsDigitCountSquared();
                 return {
                     ambrosiaLuck: val,
                 };

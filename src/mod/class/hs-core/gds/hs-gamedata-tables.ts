@@ -78,9 +78,14 @@ export const SHOP_UPGRADE_TYPE_KEYS: Record<ShopUpgradeGroups, string[]> = {
     'improveQuarkHept5',
     'chronometerInfinity',
     'seasonPassInfinity',
+    'shopImprovedDaily5',
+    'shopAmbrosiaLuck5',
+    'shopPurpleHoneyLuck',
     'shopPanthema'
   ],
+  [ShopUpgradeGroups.PurpleHoneyLuck]: ['shopPurpleHoneyLuck'],
   [ShopUpgradeGroups.Utility]: [
+    'shopFreeQuarkUpgrades',
     'instantChallenge',
     'instantChallenge2',
     'shopTalisman',
@@ -1031,7 +1036,7 @@ export const goldenQuarkUpgradeMaxLevels: Record<GoldenQuarkUpgradeKey, GoldenQu
   cookies2: { maxLevel: 1, qualityOfLife: true, costPerLevel: 500, specialCostForm: 'Default' },
   cookies3: { maxLevel: 1, qualityOfLife: true, costPerLevel: 24_999, specialCostForm: 'Default' },
   cookies4: { maxLevel: 1, qualityOfLife: true, costPerLevel: 499_999, specialCostForm: 'Default' },
-  cookies5: { maxLevel: 1, qualityOfLife: true, costPerLevel: 1.66e15, specialCostForm: 'Default' },
+  cookies5: { maxLevel: 1, qualityOfLife: true, costPerLevel: 3.32e17, legacyCostPerLevel: 1.66e15, specialCostForm: 'Default' },
   ascensions: { maxLevel: MAX_PURCHASED_UPGRADE_LEVEL, costPerLevel: 5, specialCostForm: 'Default' },
   corruptionFourteen: {
     maxLevel: 1, costPerLevel: 1000, specialCostForm: 'Default',
@@ -1049,8 +1054,8 @@ export const goldenQuarkUpgradeMaxLevels: Record<GoldenQuarkUpgradeKey, GoldenQu
   singCubes1: { maxLevel: MAX_PURCHASED_UPGRADE_LEVEL, costPerLevel: 1, specialCostForm: 'Default' },
   singCubes2: { maxLevel: 25, canExceedCap: true, costPerLevel: 25, specialCostForm: 'Default' },
   singCubes3: { maxLevel: 40, canExceedCap: true, costPerLevel: 500, specialCostForm: 'Default' },
-  singCitadel: { maxLevel: MAX_PURCHASED_UPGRADE_LEVEL, costPerLevel: 500_000, specialCostForm: 'Default' },
-  singCitadel2: { maxLevel: 100, costPerLevel: 1e14, specialCostForm: 'Quadratic' },
+  singCitadel: { maxLevel: MAX_PURCHASED_UPGRADE_LEVEL, costPerLevel: 2.5e7, legacyCostPerLevel: 500_000, specialCostForm: 'Default' },
+  singCitadel2: { maxLevel: 100, costPerLevel: 2e16, legacyCostPerLevel: 1e14, specialCostForm: 'Quadratic' },
   octeractUnlock: { maxLevel: 1, qualityOfLife: true, costPerLevel: 8888, specialCostForm: 'Default' },
   singOcteractPatreonBonus: { maxLevel: 1, costPerLevel: 9999, specialCostForm: 'Default' },
   offeringAutomatic: { maxLevel: MAX_PURCHASED_UPGRADE_LEVEL, costPerLevel: 1e14, specialCostForm: 'Default' },
@@ -1078,12 +1083,12 @@ export const goldenQuarkUpgradeMaxLevels: Record<GoldenQuarkUpgradeKey, GoldenQu
   wowPass2: { maxLevel: 1, qualityOfLife: true, costPerLevel: 12_500, specialCostForm: 'Default' },
   wowPass3: { maxLevel: 1, qualityOfLife: true, costPerLevel: 3e7 - 1, specialCostForm: 'Default' },
   potionBuff: { maxLevel: 10, canExceedCap: true, costPerLevel: 999, specialCostForm: 'Default' },
-  potionBuff2: { maxLevel: 10, canExceedCap: true, costPerLevel: 1e8, specialCostForm: 'Default' },
-  potionBuff3: { maxLevel: 10, canExceedCap: true, costPerLevel: 1e12, specialCostForm: 'Default' },
+  potionBuff2: { maxLevel: 10, canExceedCap: true, costPerLevel: 5e9, legacyCostPerLevel: 1e8, specialCostForm: 'Default' },
+  potionBuff3: { maxLevel: 10, canExceedCap: true, costPerLevel: 2e14, legacyCostPerLevel: 1e12, specialCostForm: 'Default' },
   singChallengeExtension: { maxLevel: 4, costPerLevel: 999, specialCostForm: 'Default', effect: (n, key) => key === 'ascensionCapIncrease' ? n : 2 * n },
   singChallengeExtension2: { maxLevel: 3, costPerLevel: 29_999, specialCostForm: 'Default', effect: (n, key) => key === 'ascensionCapIncrease' ? n : 2 * n },
   singChallengeExtension3: { maxLevel: 3, costPerLevel: 749_999, specialCostForm: 'Default', effect: (n, key) => key === 'ascensionCapIncrease' ? n : 2 * n },
-  singQuarkImprover1: { maxLevel: 30, canExceedCap: true, qualityOfLife: true, costPerLevel: 1, specialCostForm: 'Exponential2' },
+  singQuarkImprover1: { maxLevel: 30, canExceedCap: true, qualityOfLife: true, costPerLevel: 100, legacyCostPerLevel: 1, specialCostForm: 'Exponential2' },
   singQuarkHepteract: { maxLevel: 10, qualityOfLife: true, costPerLevel: 14_999, specialCostForm: 'Quadratic', effect: (n) => n / 100 },
   singQuarkHepteract2: { maxLevel: 10, qualityOfLife: true, costPerLevel: 449_999, specialCostForm: 'Cubic', effect: (n) => n / 100 },
   singQuarkHepteract3: { maxLevel: 10, canExceedCap: true, qualityOfLife: true, costPerLevel: 13_370_000, specialCostForm: 'Exponential2', effect: (n) => n / 200 },
@@ -1091,7 +1096,7 @@ export const goldenQuarkUpgradeMaxLevels: Record<GoldenQuarkUpgradeKey, GoldenQu
   singOcteractGain2: { maxLevel: 25, canExceedCap: true, costPerLevel: 40_000, specialCostForm: 'Default' },
   singOcteractGain3: { maxLevel: 50, canExceedCap: true, costPerLevel: 250_000, specialCostForm: 'Default' },
   singOcteractGain4: { maxLevel: 100, canExceedCap: true, costPerLevel: 750_000, specialCostForm: 'Default' },
-  singOcteractGain5: { maxLevel: 200, canExceedCap: true, costPerLevel: 7_777_777, specialCostForm: 'Default' },
+  singOcteractGain5: { maxLevel: 200, canExceedCap: true, costPerLevel: 388888850, legacyCostPerLevel: 7_777_777, specialCostForm: 'Default' },
   platonicTau: {
     maxLevel: 1, costPerLevel: 100_000, specialCostForm: 'Default',
     qualityOfLife: true,
@@ -1100,32 +1105,32 @@ export const goldenQuarkUpgradeMaxLevels: Record<GoldenQuarkUpgradeKey, GoldenQu
     },
   },
   platonicAlpha: { maxLevel: 1, qualityOfLife: true, costPerLevel: 2e7, specialCostForm: 'Default' },
-  platonicDelta: { maxLevel: 1, costPerLevel: 5e9, specialCostForm: 'Default' },
-  platonicPhi: { maxLevel: 1, qualityOfLife: true, costPerLevel: 2e11, specialCostForm: 'Default' },
+  platonicDelta: { maxLevel: 1, costPerLevel: 2.5e11, legacyCostPerLevel: 5e9, specialCostForm: 'Default', effect: (n) => n > 0 ? 10 : 1 },
+  platonicPhi: { maxLevel: 1, qualityOfLife: true, costPerLevel: 2e13, legacyCostPerLevel: 2e11, specialCostForm: 'Default', effect: (n) => n > 0 ? 50 : 0 },
   singFastForward: { maxLevel: 1, qualityOfLife: true, costPerLevel: 7e6 - 1, specialCostForm: 'Default' },
-  singFastForward2: { maxLevel: 1, qualityOfLife: true, costPerLevel: 1e11 - 1, specialCostForm: 'Default' },
-  singAscensionSpeed: { maxLevel: 1, costPerLevel: 1e10, specialCostForm: 'Default', effect: (n) => n > 0 ? 0.03 : 0 },
-  singAscensionSpeed2: { maxLevel: 30, costPerLevel: 1e12, specialCostForm: 'Exponential2', effect: (n) => 0.001 * n },
-  ultimatePen: { maxLevel: 1, costPerLevel: 2.22e26, specialCostForm: 'Default' },
-  halfMind: { maxLevel: 1, qualityOfLife: true, costPerLevel: 1.66e12, specialCostForm: 'Default', effect: (n) => +(n > 0) },
-  oneMind: { maxLevel: 1, qualityOfLife: true, costPerLevel: 1.66e13, specialCostForm: 'Default', effect: (n) => +(n > 0) },
-  wowPass4: { maxLevel: 1, qualityOfLife: true, costPerLevel: 66_666_666_666, specialCostForm: 'Default' },
-  wowPass5: { maxLevel: 1, qualityOfLife: true, costPerLevel: 4e27, specialCostForm: 'Default' },
-  blueberries: { maxLevel: 10, qualityOfLife: true, costPerLevel: 1e16, specialCostForm: 'Exponential2', effect: (n) => n },
-  singAmbrosiaLuck: { maxLevel: 75, qualityOfLife: true, costPerLevel: 1e9, specialCostForm: 'Exponential2', effect: (n) => 4 * n },
+  singFastForward2: { maxLevel: 1, qualityOfLife: true, costPerLevel: 1e13 - 100, legacyCostPerLevel: 1e11 - 1, specialCostForm: 'Default' },
+  singAscensionSpeed: { maxLevel: 1, costPerLevel: 5e11, legacyCostPerLevel: 1e10, specialCostForm: 'Default', effect: (n) => n > 0 ? 0.03 : 0 },
+  singAscensionSpeed2: { maxLevel: 30, costPerLevel: 1e14, legacyCostPerLevel: 1e12, specialCostForm: 'Exponential2', effect: (n) => 0.001 * n },
+  ultimatePen: { maxLevel: 1, costPerLevel: 2.22e33, legacyCostPerLevel: 2.22e26, specialCostForm: 'Default' },
+  halfMind: { maxLevel: 1, qualityOfLife: true, costPerLevel: 1.66e14, legacyCostPerLevel: 1.66e12, specialCostForm: 'Default', effect: (n) => +(n > 0) },
+  oneMind: { maxLevel: 1, qualityOfLife: true, costPerLevel: 1.66e15, legacyCostPerLevel: 1.66e13, specialCostForm: 'Default', effect: (n) => +(n > 0) },
+  wowPass4: { maxLevel: 1, qualityOfLife: true, costPerLevel: 6666666666600, legacyCostPerLevel: 66_666_666_666, specialCostForm: 'Default' },
+  wowPass5: { maxLevel: 1, qualityOfLife: true, costPerLevel: 2e31, legacyCostPerLevel: 4e27, specialCostForm: 'Default' },
+  blueberries: { maxLevel: 10, qualityOfLife: true, costPerLevel: 2e18, legacyCostPerLevel: 1e16, specialCostForm: 'Exponential2', effect: (n) => n },
+  singAmbrosiaLuck: { maxLevel: 75, qualityOfLife: true, costPerLevel: 2e11, legacyCostPerLevel: 1e9, specialCostForm: 'Exponential2', effect: (n) => 4 * n },
   singAmbrosiaLuck2: { maxLevel: 30, qualityOfLife: true, costPerLevel: 4e5, specialCostForm: 'Default', effect: (n) => 2 * n },
-  singAmbrosiaLuck3: { maxLevel: 30, qualityOfLife: true, costPerLevel: 2e8, specialCostForm: 'Default', effect: (n) => 3 * n },
-  singAmbrosiaLuck4: { maxLevel: 50, qualityOfLife: true, costPerLevel: 1e19, specialCostForm: 'Default', effect: (n) => 5 * n },
-  singAmbrosiaGeneration: { maxLevel: 75, qualityOfLife: true, costPerLevel: 1e9, specialCostForm: 'Exponential2', effect: (n) => 1 + n / 100 },
+  singAmbrosiaLuck3: { maxLevel: 30, qualityOfLife: true, costPerLevel: 1e10, legacyCostPerLevel: 2e8, specialCostForm: 'Default', effect: (n) => 3 * n },
+  singAmbrosiaLuck4: { maxLevel: 50, qualityOfLife: true, costPerLevel: 1e22, legacyCostPerLevel: 1e19, specialCostForm: 'Default', effect: (n) => 5 * n },
+  singAmbrosiaGeneration: { maxLevel: 75, qualityOfLife: true, costPerLevel: 2e11, legacyCostPerLevel: 1e9, specialCostForm: 'Exponential2', effect: (n) => 1 + n / 100 },
   singAmbrosiaGeneration2: { maxLevel: 20, qualityOfLife: true, costPerLevel: 8e5, specialCostForm: 'Default', effect: (n) => 1 + n / 100 },
-  singAmbrosiaGeneration3: { maxLevel: 35, qualityOfLife: true, costPerLevel: 3e8, specialCostForm: 'Default', effect: (n) => 1 + n / 100 },
-  singAmbrosiaGeneration4: { maxLevel: 50, qualityOfLife: true, costPerLevel: 1e19, specialCostForm: 'Default', effect: (n) => 1 + 2 * n / 100 },
+  singAmbrosiaGeneration3: { maxLevel: 35, qualityOfLife: true, costPerLevel: 1.5e10, legacyCostPerLevel: 3e8, specialCostForm: 'Default', effect: (n) => 1 + n / 100 },
+  singAmbrosiaGeneration4: { maxLevel: 50, qualityOfLife: true, costPerLevel: 2e22, legacyCostPerLevel: 1e19, specialCostForm: 'Default', effect: (n) => 1 + 2 * n / 100 },
   // Effects copied from SynergismOfficial/src/singularity.ts.
   singBonusTokens1: { maxLevel: 2, costPerLevel: 25, specialCostForm: 'Exponential2', effect: (n) => n },
   singBonusTokens2: { maxLevel: 5, costPerLevel: 10_000, specialCostForm: 'Exponential2', effect: (n) => 1 + n / 100 },
-  singBonusTokens3: { maxLevel: 2, costPerLevel: 1e8, specialCostForm: 'Exponential2', effect: (n) => n },
-  singBonusTokens4: { maxLevel: 25, costPerLevel: 1e13, specialCostForm: 'Exponential2', effect: (n) => 2 * n },
-  singInfiniteShopUpgrades: { maxLevel: 80, costPerLevel: 1e18, specialCostForm: 'Default', effect: (n) => n },
+  singBonusTokens3: { maxLevel: 2, costPerLevel: 5e9, legacyCostPerLevel: 1e8, specialCostForm: 'Exponential2', effect: (n) => n },
+  singBonusTokens4: { maxLevel: 25, costPerLevel: 1e15, legacyCostPerLevel: 1e13, specialCostForm: 'Exponential2', effect: (n) => 2 * n },
+  singInfiniteShopUpgrades: { maxLevel: 80, costPerLevel: 1e21, legacyCostPerLevel: 1e18, specialCostForm: 'Default', effect: (n) => n },
   singTalismanBonusRunes1: {
     maxLevel: 5, costPerLevel: 25, specialCostForm: 'Default',
     effect: (n: number) => {
@@ -1139,13 +1144,13 @@ export const goldenQuarkUpgradeMaxLevels: Record<GoldenQuarkUpgradeKey, GoldenQu
     },
   },
   singTalismanBonusRunes3: {
-    maxLevel: 5, costPerLevel: 1e8, specialCostForm: 'Default',
+    maxLevel: 5, costPerLevel: 5e9, legacyCostPerLevel: 1e8, specialCostForm: 'Default',
     effect: (n: number) => {
       return n / 100
     },
   },
   singTalismanBonusRunes4: {
-    maxLevel: 10, costPerLevel: 3e15, specialCostForm: 'Default',
+    maxLevel: 10, costPerLevel: 6e17, legacyCostPerLevel: 3e15, specialCostForm: 'Default',
     effect: (n: number) => {
       return n / 100
     },
@@ -1244,6 +1249,7 @@ export type GoldenQuarkCostForm = 'Default' | 'Quadratic' | 'Cubic' | 'Exponenti
 
 type GoldenQuarkUpgradeDef = {
   maxLevel: number
+  legacyCostPerLevel?: number
   canExceedCap?: boolean
   effect?: (n: number, key?: string) => number
   qualityOfLife?: boolean

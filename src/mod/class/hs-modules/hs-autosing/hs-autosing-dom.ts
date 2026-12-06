@@ -82,7 +82,6 @@ export class HSAutosingDom {
     // shows while the rune is locked (revealStuff), as antiquitiesRuneLockedContainer
     runeElements = new Map<BuyableRuneKey, { sacrifice: HTMLButtonElement; locked: HTMLElement }>();
     addCodeAllBtn!: HTMLButtonElement;
-    timeCodeBtn!: HTMLButtonElement;
 
     // DOM Elements - Antiquities
     antiquitiesRuneLockedContainer!: HTMLDivElement;
@@ -220,14 +219,12 @@ export class HSAutosingDom {
     #cacheCorruptionElements(): boolean {
         const elements = {
             addCodeAllBtn: document.getElementById("addCodeAll") as HTMLButtonElement | null,
-            timeCodeBtn: document.getElementById("timeCode") as HTMLButtonElement | null,
             corruptionLevelInput: document.getElementById("corruptionLevelInput") as HTMLInputElement | null,
             corruptionLevelMax: document.getElementById("corruptionLevelMax") as HTMLButtonElement | null,
         };
         if (!this.#ensureElements(elements)) return false;
 
         this.addCodeAllBtn = elements.addCodeAllBtn;
-        this.timeCodeBtn = elements.timeCodeBtn;
         return true;
     }
 

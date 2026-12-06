@@ -400,7 +400,7 @@ export const HSGlobal: IHSGlobal = class {
 
     // HSGameState
     static HSGameState = {
-        // The main tabs with subtabs (Upgrades, Research, Shop and Event have none) and their subtab view key
+        // The main tabs with subtabs and their subtab view key
         viewProperties: new Map<MAIN_VIEW, HSViewProperties>(([
             [MAIN_VIEW.BUILDINGS, 'BUILDING_VIEW'],
             [MAIN_VIEW.ACHIEVEMENTS, 'ACHIEVEMENT_VIEW'],
@@ -409,6 +409,7 @@ export const HSGlobal: IHSGlobal = class {
             [MAIN_VIEW.ANTS, 'ANT_VIEW'],
             [MAIN_VIEW.CUBES, 'CUBE_VIEW'],
             [MAIN_VIEW.TRAITS, 'TRAITS_VIEW'],
+            [MAIN_VIEW.SHOP, 'SHOP_VIEW'],
             [MAIN_VIEW.SINGULARITY, 'SINGULARITY_VIEW'],
             [MAIN_VIEW.SETTINGS, 'SETTINGS_VIEW'],
             [MAIN_VIEW.PSEUDOCOINS, 'PSEUDOCOIN_VIEW'],

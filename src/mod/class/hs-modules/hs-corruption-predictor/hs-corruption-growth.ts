@@ -152,8 +152,6 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
         + 0.1 * Math.min(source.cubeBlessings.antSpeed ?? 0, 1)) + log(1 + (source.tesseractBlessings.antSpeed ?? 0) / 1000)
         + log(1 + hyperTribute * tribute(source.hypercubeBlessings.antSpeed ?? 0, 0.5));
     const tokens = before.getCampaignData()?.tokens ?? 0;
-    const campaignOffering = 1 + 0.004 * Math.min(tokens, 25) - 0.4 * Math.expm1(-Math.max(tokens - 25, 0) / 500)
-        - 0.5 * Math.expm1(-Math.max(tokens - 2500, 0) / 5000);
     const offeringKeys = ['offeringEX', 'cashGrab', 'shopPanthema', 'cashGrab2', 'offeringEX2', 'offeringEX3', 'shopEXUltra'] as const;
     const gqOffering = ['starterPack', 'singOfferings1', 'singOfferings2', 'singOfferings3', 'singCitadel', 'singCitadel2'] as const;
     const offeringGQLevels = gqOffering.map(key => before.goldenQuark.actualGQUpgradeTotalLevels(key));
@@ -175,7 +173,7 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
     const offeringFixedLog = offeringCubeLog + levelReward * log(1.01) + Math.max(0, levelReward - 100) * log(1.02)
         + taxmanOfferingLog - parseGameDataDecimal(before.corruption.getCorruptionEffect(level, 'drought')).log10()
         + logProduct([1 + r(119) / 200, 1 + 0.02 * (source.constantUpgrades[3] ?? 0), tokens > 0 ? 1.2 : 1,
-            campaignOffering, 1 + 0.12 * source.challengecompletions[12], 1 + r(200) / 10000,
+            1 + 0.12 * source.challengecompletions[12], 1 + r(200) / 10000,
             1 + 0.05 * cube(46), 1 + 0.0002 * cube(50), 1 + plat(5), 1 + 2.5 * plat(10), 1 + 5 * plat(15),
             before.calculateChallenge15Reward('offering'), 1 / before.calculateSingularityDebuff('Offering'),
             1 + cube(54) / 100, 1 + 0.01 * before.octeract.actualOcteractUpgradeTotalLevels('octeractOfferings1'),
@@ -216,7 +214,8 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
     const eloMultPerk = [3, 11, 27, 51, 83, 123, 171, 198, 227, 258, 291].filter(n => source.singularityCount >= n).length;
     const eloBase = (levelReward >= 60 ? 25 * Math.min(71, levelReward - 59) + 50 * Math.max(0, Math.min(100, levelReward - 100))
         + 100 * Math.max(0, levelReward - 200) : 0) + before.quarkShop.getShopUpgradeEffects('antSpeed', 'antELO')
-        + 25 * (r(108) + r(109)) + 2 * r(120) + 50 * r(123) + 0.02 * r(169) + 666 * r(178);
+        + 25 * (r(108) + r(109)) + 2 * r(120) + 50 * r(123) + 0.02 * r(169) + 666 * r(178)
+        + Math.min(tokens, 25000);
     const eloMult = 1 + before.calculateSingularityDebuff('Ant ELO') + (eloMultPerk > 0 ? 0.001 + 0.0009 * (eloMultPerk - 1) : 0)
         - before.corruption.getCorruptionEffectNumber(level, 'blunders')
         + (purpleELO > 0 ? (0.0001 + 0.00001 * purpleELO) * Math.log1p(honey) : 0);

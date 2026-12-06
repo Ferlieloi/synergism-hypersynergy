@@ -138,7 +138,8 @@ interface Ants {
         elo: number;
         sacrificeId: number;
     }>;
-    quarksGainedFromAnts: number;
+    /** Removed from current saves; kept optional for older game/save data and the autosing fallback. */
+    quarksGainedFromAnts?: number;
     antSacrificeCount: number;
     currentSacrificeId: number;
     toggles: {
@@ -243,6 +244,20 @@ export interface ShopUpgrades {
     shopRedLuck3: number;
     shopRedLuck4: number;
     shopInfiniteShopUpgrades: number;
+    shopInfiniteShopUpgrades2?: number;
+    shopFreeQuarkUpgrades?: number;
+    shopCorruptionScalingReduction?: number;
+    shopImprovedDaily5?: number;
+    shopAmbrosiaLuck5?: number;
+    shopPurpleHoneyLuck?: number;
+    shopPurpleHoneyLuckFreeLevels?: number;
+    shopPrimaryQuarkClock?: number;
+    shopRootsOfUnity?: number;
+    shopPrestigeCount?: number;
+    shopTranscensionCount?: number;
+    shopReincarnationCount?: number;
+    shopAntSacrificeCount?: number;
+    shopResetUpgradesImprover?: number;
     shopHorseShoe: number;
     shopPurpleBarRebate?: number;
 }
@@ -844,18 +859,23 @@ export type DeepReadonly<T> =
     : T extends object ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
     : T
 
+export type QuarkSourceKey = 'cubes' | 'tesseracts' | 'hypercubes' | 'platonics' | 'ants' | 'export' | 'dailyCode' | 'addCode' | 'timeCode' | 'promoCodes' | 'challenges' | 'synthesis' | 'purpleReactor';
+export type QuarkCategoryKey = 'primary' | 'miscellaneous';
+export interface QuarkLedger {
+    base: Record<QuarkSourceKey, number>;
+    awarded: Record<QuarkSourceKey, number>;
+    credited: Record<QuarkCategoryKey, number>;
+    challengeCompletions: number[];
+}
+export type GoldenQuarkSourceKey = 'export' | 'dailyCode' | 'timeCode' | 'purchases';
+export interface GoldenQuarkLedger {
+    base: Record<GoldenQuarkSourceKey, number>;
+    awarded: Record<GoldenQuarkSourceKey, number>;
+}
+
 /**
- * The fields of vanilla's Player (src/types/Synergism.ts) the mod reads. Compared on 2026-11-13 with vanilla's master
- * (commit 0a0b943d, 2026-11-12): the only fields here missing from vanilla are the optional ones of the shape before
- * the rune rework (runes, runeBlessings, runeSpirits, firstPaidCoin...), and these vanilla fields aren't
- * declared, as no feature reads them through this type (add one when a feature needs it):
- * - diamondBuildings, mythosBuildings, particleBuildings, accelerators, multipliers, acceleratorBoosts
- * - blessingLevels, spiritLevels (GDS derives the levels from the EXP), autoSacrificeRune
- * - coinsThisAscension, coinsThisSingularity, ascensionAttemptCounter
- * - autoAscendRules
- * - headerLayouts (the header files read it through their own casts)
- * - spentPurpleHoney, purpleUpdateQuarkRefundAwarded
- * - synthesisUpgrades, synthesisAutomationUnlocked, synthesisAutomationEnabled
+ * The fields of vanilla's Player (src/types/Synergism.ts) the mod reads. Older snapshots may
+ * contain fields from before the rune and Quark updates. Add other fields as features need them.
  */
 interface GameDataFields {
     firstPlayed: string; // ISO Date string
@@ -1010,8 +1030,9 @@ interface GameDataFields {
     shopConfirmationToggle: boolean;
     shopBuyMaxToggle: boolean | 'TEN' | 'ANY';
     shopHideToggle: boolean;
-    autoPotionTimer: number;
-    autoPotionTimerObtainium: number;
+    /** Removed timers remain optional to describe older save snapshots. */
+    autoPotionTimer?: number;
+    autoPotionTimerObtainium?: number;
 
     autoSacrificeToggle: boolean;
     autoBuyFragment: boolean;
@@ -1021,8 +1042,8 @@ interface GameDataFields {
     autoResearchMode: 'cheapest' | 'manual';
     autoResearch: number;
     sacrificeTimer: number;
-    quarkstimer: number;
-    goldenQuarksTimer: number;
+    quarkstimer?: number;
+    goldenQuarksTimer?: number;
 
     antSacrificeTimer: number;
     antSacrificeTimerReal: number;
@@ -1098,15 +1119,15 @@ interface GameDataFields {
     exporttest: string | boolean; // The game refuses to import a save without 'YES!' or true (outside its test builds)
 
     dayCheck: unknown; // ISO date string (a Date on the live player before game commit 075dfeaa); not read by the mod
-    dayTimer: number;
+    dayTimer?: number;
     cubeOpenedDaily: number;
-    cubeQuarkDaily: number;
+    cubeQuarkDaily?: number;
     tesseractOpenedDaily: number;
-    tesseractQuarkDaily: number;
+    tesseractQuarkDaily?: number;
     hypercubeOpenedDaily: number;
-    hypercubeQuarkDaily: number;
+    hypercubeQuarkDaily?: number;
     platonicCubeOpenedDaily: number;
-    platonicCubeQuarkDaily: number;
+    platonicCubeQuarkDaily?: number;
     
     version: string
 
@@ -1119,7 +1140,7 @@ interface GameDataFields {
     overfluxOrbs: number;
     overfluxOrbsAutoBuy: boolean;
     overfluxPowder: number;
-    dailyPowderResetUses: number;
+    dailyPowderResetUses?: number;
     autoWarpCheck: boolean;
 
     singularityCount: number;
@@ -1129,6 +1150,8 @@ interface GameDataFields {
     singularityElevatorSlowClimb: boolean;
     singularityElevatorLocked: boolean;
     goldenQuarks: number;
+    quarkLedger?: QuarkLedger;
+    goldenQuarkLedger?: GoldenQuarkLedger;
     quarksThisSingularity: number;
     totalQuarksEver: number;
     hotkeys: Record<string, any>; // Structure depends on defined hotkeys
@@ -1140,6 +1163,10 @@ interface GameDataFields {
     ambrosiaUpgrades: AmbrosiaUpgrades;
 
     dailyCodeUsed: boolean;
+    dailyExportClaimed?: boolean;
+    dailyTimeCodeUsed?: boolean;
+    dailyExportAddCodeMult?: number;
+    dailyWarpActive?: boolean;
     hepteractAutoCraftPercentage: number;
     octeractTimer: number;
 

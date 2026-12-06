@@ -4,6 +4,7 @@ import { HSModuleRegistry } from "../../hs-core/module/hs-module-registry";
 import { HSUtils } from "../../hs-utils/hs-utils";
 import { HSNumberParser } from "../../hs-utils/hs-number-parser";
 
+import type { PlatonicUpgradeQuote } from "../../../types/hs-game-bridge";
 import { parseGameDataNumber } from "../../hs-core/gds/hs-gamedata-utils";
 import { HEPTERACT_DATA, hepteractCapacities, hepteractUnitsToReach } from "./hs-hepteract-state";
 import { AscensionIncomeSnapshot, formatDuration, HSAscensionIncome } from "./hs-ascension-income";
@@ -16,10 +17,9 @@ type PlatonicResourceEstimate = {
 };
 
 type PlatonicRequirement = {
-    // As displayed: cut to 3 digits, up to 1% below the real cost
     amount: number;
-    // The game's own check (lime cost colour)
-    affordable: boolean;
+    // Older loaders can only read the rounded display and the game's cost colour.
+    roundedAndUnaffordable: boolean;
 };
 
 /**
@@ -30,7 +30,7 @@ type PlatonicRequirement = {
  *     Platonic upgrade's description: the cube costs (with the Wow! Cubes and Hepteracts the Abyss hepteracts
  *     still to craft cost) against the owned amounts and the ascension income. Offerings and Obtainium are only
  *     reported as short, and Abyss hepteracts still to craft are reminded once nothing else is waited for.
- *     The game's cost colours correct the 3-digit displayed costs.
+ *     Uses the game's unrounded prices when the loader exposes them.
  *     Warns when Exalt 7 is past its time limit.
  * Author: XxMolkxX, Shewchou
  */
@@ -85,11 +85,20 @@ export class HSPlatonicUpgradeTime {
         this.#platonicUpgradeDescriptions?.querySelector('#hs-platonic-upgrade-estimate')?.remove();
     }
 
-    #readPlatonicRequirement(elementId: string): PlatonicRequirement | null {
+    #readPlatonicRequirement(elementId: string, exactCost?: number): PlatonicRequirement | null {
+        if (exactCost !== undefined) return { amount: exactCost, roundedAndUnaffordable: false };
         const element = document.querySelector<HTMLElement>(`#${elementId}`);
         const text = element?.textContent ?? '';
         const parsed = HSNumberParser.parse(text.slice(text.lastIndexOf('/') + 1));
-        return Number.isNaN(parsed) ? null : { amount: parsed, affordable: this.#isShownAffordable(element) };
+        return Number.isNaN(parsed) ? null : { amount: parsed, roundedAndUnaffordable: !this.#isShownAffordable(element) };
+    }
+
+    #readPlatonicQuote(upgradeId: number): PlatonicUpgradeQuote | undefined {
+        try {
+            return window.__HS_getPlatonicUpgradeQuote?.(upgradeId);
+        } catch (error) {
+            HSLogger.debug(() => `Could not read the exact Platonic upgrade quote: ${error}`, this.#context);
+        }
     }
 
     // The game's own check, only shown as the cost's colour: var(--lime-color), plain lime in older builds.
@@ -102,7 +111,7 @@ export class HSPlatonicUpgradeTime {
     // at most 1% above the displayed amount.
     #requiredAmount(requirement: PlatonicRequirement | null, owned: number): number {
         if (!requirement) return 0;
-        return !requirement.affordable && requirement.amount <= owned
+        return requirement.roundedAndUnaffordable && requirement.amount <= owned
             ? requirement.amount * 1.01
             : requirement.amount;
     }
@@ -148,19 +157,6 @@ export class HSPlatonicUpgradeTime {
             return;
         }
 
-        const requirements = {
-            cubes: this.#readPlatonicRequirement('platonicCubeCost'),
-            tesseracts: this.#readPlatonicRequirement('platonicTesseractCost'),
-            hypercubes: this.#readPlatonicRequirement('platonicHypercubeCost'),
-            platonics: this.#readPlatonicRequirement('platonicPlatonicCost'),
-            abyssals: this.#readPlatonicRequirement('platonicHepteractCost')
-        };
-
-        if (Object.values(requirements).some(value => value === null)) {
-            this.#showPlatonicUpgradeEstimate('Upgrade time unavailable: could not read every requirement.');
-            return;
-        }
-
         const startTime = performance.now();
         const income = await this.#income.readAllAscensionIncome();
         const incomeTime = performance.now();
@@ -181,16 +177,28 @@ export class HSPlatonicUpgradeTime {
             return;
         }
 
+        const quote = this.#readPlatonicQuote(upgradeId);
+        const requirements = {
+            cubes: this.#readPlatonicRequirement('platonicCubeCost', quote?.costs.cubes),
+            tesseracts: this.#readPlatonicRequirement('platonicTesseractCost', quote?.costs.tesseracts),
+            hypercubes: this.#readPlatonicRequirement('platonicHypercubeCost', quote?.costs.hypercubes),
+            platonics: this.#readPlatonicRequirement('platonicPlatonicCost', quote?.costs.platonics),
+            abyssals: this.#readPlatonicRequirement('platonicHepteractCost', quote?.costs.abyssals)
+        };
+        if (Object.values(requirements).some(value => value === null)) {
+            this.#showPlatonicUpgradeEstimate('Upgrade time unavailable: could not read every requirement.');
+            return;
+        }
+
         const abyssHepteract = gameData.hepteracts?.abyss;
         const ownedAbyssals = parseGameDataNumber(abyssHepteract?.BAL ?? 0);
         const requiredAbyssals = this.#requiredAmount(requirements.abyssals, ownedAbyssals);
         const hasDoubleCapacity = Boolean(
             gameDataAPI.getSingularityChallengeEffect('limitedAscensions', 'hepteractCap')
         );
-        const abyssalsToCraft = hepteractUnitsToReach(
-            { balance: ownedAbyssals, ...hepteractCapacities('abyss', abyssHepteract?.TIMES_CAP_EXTENDED ?? 0, hasDoubleCapacity) },
-            requiredAbyssals
-        );
+        const abyssCapacities = hepteractCapacities('abyss', abyssHepteract?.TIMES_CAP_EXTENDED ?? 0, hasDoubleCapacity);
+        const abyssalsToCraft = hepteractUnitsToReach({ balance: ownedAbyssals, ...abyssCapacities }, requiredAbyssals);
+        const mustExpandAbyss = abyssalsToCraft > 0 && requiredAbyssals > abyssCapacities.finalCapacity;
         const hepteractCostMultiplier = gameDataAPI.calculateSingularityDebuff('Hepteract Costs');
         const rawHepteractsNeeded = abyssalsToCraft * HEPTERACT_DATA.abyss.conversion * hepteractCostMultiplier;
         const abyssCraftCubeCost = abyssalsToCraft * 69 * hepteractCostMultiplier;
@@ -218,33 +226,39 @@ export class HSPlatonicUpgradeTime {
         ];
 
         const bottleneck = estimates.reduce((longest, current) => current.seconds > longest.seconds ? current : longest);
-        // Offerings and Obtainium have no rate to estimate from: the game's own
-        // check (its red/lime cost colour, set on hover) only tells whether they are short.
+        // The game can tell whether Offerings and Obtainium are short.
         const notEstimated = [
-            { resource: 'Offerings', elementId: 'platonicOfferingCost' },
-            { resource: 'Obtainium', elementId: 'platonicObtainiumCost' }
-        ].filter(({ elementId }) => !this.#isShownAffordable(document.querySelector<HTMLElement>(`#${elementId}`)))
+            { resource: 'Offerings', key: 'offerings', elementId: 'platonicOfferingCost' },
+            { resource: 'Obtainium', key: 'obtainium', elementId: 'platonicObtainiumCost' }
+        ] as const;
+        const untimedShortfalls = notEstimated
+            .filter(({ key, elementId }) => !(quote?.affordable[key]
+                ?? this.#isShownAffordable(document.querySelector<HTMLElement>(`#${elementId}`))))
             .map(({ resource }) => resource);
-        HSLogger.debug(() => `Platonic upgrade ${upgradeId}: short and not estimated: ${notEstimated.join(', ') || 'none'}`, this.#context);
+        HSLogger.debug(() => `Platonic upgrade ${upgradeId}: short and not estimated: ${untimedShortfalls.join(', ') || 'none'}`, this.#context);
 
         // The time follows the cubes; Offerings / Obtainium only matter once the
         // cubes are already owned (nothing left to wait for but them).
         let time: string;
         let longestRequirement = 'none';
+        const needsAscension = estimates.some(estimate => estimate.needsAscension);
+        const abyssAction = mustExpandAbyss ? 'Expand and craft Abyss Hepteracts first' : 'Craft Abyss Hepteracts first';
         if (bottleneck.seconds > 0) {
             time = formatDuration(bottleneck.seconds);
             longestRequirement = bottleneck.resource;
-        } else if (estimates.some(estimate => estimate.needsAscension)) {
+        } else if (needsAscension) {
             time = 'ready after ascending';
-        } else if (notEstimated.length > 0) {
+        } else if (untimedShortfalls.length > 0) {
             time = 'unknown';
-            longestRequirement = `${notEstimated.join(' and ')} (not estimated)`;
+            longestRequirement = `${untimedShortfalls.join(' and ')} (not estimated)`;
+        } else if (abyssalsToCraft > 0) {
+            time = mustExpandAbyss ? 'ready after expanding and crafting Abyss Hepteracts'
+                : 'ready after crafting Abyss Hepteracts';
         } else {
             time = 'ready now';
         }
-        // Nothing left to wait for on the cubes: the game still shows the Abyss
-        // cost red until the hepteracts counted above are crafted.
-        const craftAbyssFirst = abyssalsToCraft > 0 && bottleneck.seconds === 0;
+        const showAbyssAction = abyssalsToCraft > 0 && bottleneck.seconds === 0
+            && (needsAscension || untimedShortfalls.length > 0);
         // Past Exalt 7's time limit, cube gains shrink every second, so a
         // duration (current rates kept) is too short.
         const limitedTime = gameData.singularityChallenges?.limitedTime;
@@ -254,7 +268,7 @@ export class HSPlatonicUpgradeTime {
 
         this.#showPlatonicUpgradeEstimate(
             `Time until next level: ${time}${exalt7Overtime ? ' (Exalt 7 overtime: will take longer)' : ''}`
-            + `\nLongest requirement: ${longestRequirement}${craftAbyssFirst ? '; craft the Abyss Hepteracts first' : ''}`
+            + `\nLongest requirement: ${longestRequirement}${showAbyssAction ? `\n${abyssAction}` : ''}`
         );
     }
 

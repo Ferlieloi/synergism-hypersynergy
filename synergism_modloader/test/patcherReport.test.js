@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { patchBundle } = require('../lib/patcher.js')
 
-const BROWSER_PATCHES = ['export', 'exportOutput', 'stage', 'rebornELOETA', 'player', 'talismans', 'getMaxChallenges', 'ascensionPayout', 'tack', 'dialogHook',
+const BROWSER_PATCHES = ['export', 'exportOutput', 'quarkLedger', 'stage', 'rebornELOETA', 'player', 'talismans', 'getMaxChallenges', 'ascensionPayout', 'platonicUpgradeQuote', 'tack', 'dialogHook',
     'validateBlueberryTree', 'saveImportHook', 'manualAscension', 'consumables', 'pcoinLevels', 'quarkBonus', 'globalEvent', 'headerModules', 'saveSeedCap', 'headerChallengeSize', 'headerButtons', 'headerLongPress']
 
 const patch = (code, options = {}) => {
@@ -45,6 +45,53 @@ test('ascension payout is available from the reward function at definition time'
     assert.deepEqual(window.__HS_calculateAscensionPayout(), Object.fromEntries(fields.map(field => [field, 12])))
     assert.equal(window.__HS_PATCH_REPORT.ascensionPayout, true)
 })
+
+test('Platonic upgrade quote exposes the native cost and affordability at definition time', () => {
+    const window = {}
+    const { patched } = patch(`
+        const player = { maxPlatToggle: false, balance: 2401599577912084 };
+        const $quote = level => {
+            const costs = { abyssals: Math.floor(level * 2409682507535485) };
+            const affordable = Object.fromEntries(Object.entries(costs).map(([name, value]) => [name, value <= player.balance]));
+            return { levels: player.maxPlatToggle ? 2 : 1, costs, affordable };
+        };
+        return $quote;
+    `)
+    assert.equal(new Function('window', patched)(window), window.__HS_getPlatonicUpgradeQuote)
+    assert.deepEqual(window.__HS_getPlatonicUpgradeQuote(1), {
+        levels: 1, costs: { abyssals: 2409682507535485 }, affordable: { abyssals: false }
+    })
+    assert.equal(window.__HS_PATCH_REPORT.platonicUpgradeQuote, true)
+})
+
+test('quark ledger exposes settlement and reports Ant awards before the primary reset', () => {
+    const window = {};
+    const { patched } = patch(`
+        const player = { quarkLedger: { awarded: { ants: 4 }, credited: { primary: 4 } }, quarksThisSingularity: 4 };
+        let $reset = () => {
+            player.quarkLedger.awarded.ants = 0;
+            player.quarkLedger.challengeCompletions = Array(15).fill(0);
+            player.cubeOpenedDaily = player.platonicCubeOpenedDaily = 0;
+        }, $settle = () => {
+            player.quarkLedger.awarded.ants += 6;
+            player.quarksThisSingularity += 6;
+            player.quarkLedger.credited['primary'] += 6;
+        };
+        return { player, reset: $reset, settle: $settle };
+    `);
+    const game = new Function('window', patched)(window);
+    const resets = [];
+    window.__HS_onPrimaryQuarkReset = () => {
+        resets.push([game.player.quarkLedger.awarded.ants, game.player.quarksThisSingularity]);
+        throw Error('A mod error must leave the game reset working');
+    };
+    assert.equal(window.__HS_PATCH_REPORT.quarkLedger, true);
+    assert.equal(window.__HS_settleQuarks, game.settle);
+    window.__HS_settleQuarks();
+    game.reset();
+    assert.deepEqual(resets, [[10, 10]]);
+    assert.equal(game.player.quarkLedger.awarded.ants, 0);
+});
 
 test('report: the bundle\'s "use strict" directive stays first, so the game still runs in strict mode', () => {
     // In strict mode, a plain call gets no `this`. eventCheck: the global event patch adds its flag at the top

@@ -112,9 +112,10 @@ export const getBlessingEXP = (data: GameData, rune: BlessingRuneKeys): Decimal 
 export const getSpiritEXP = (data: GameData, rune: BlessingRuneKeys): Decimal =>
     readRuneArrayOrRecord(data.spiritEXP, data.runeSpirits, rune);
 
-// floor(log10(value + 1)): 0 for 0
-export const floorLog10OfOnePlus = (value: number | Decimal | GameCount): number =>
-    Math.floor(Math.log10(Number(value ?? 0) + 1));
+export const digitCount = (value: number | Decimal | GameCount): number => {
+    const log = value instanceof Decimal ? value.log10() : Math.log10(Number(value ?? 0));
+    return log >= 0 ? Math.floor(log) + 1 : 0;
+};
 
 export const calculateSigmoidExponential = (constant: number, coefficient: number): number =>
     1 + (constant - 1) * (1 - Math.exp(-coefficient));

@@ -8,13 +8,15 @@ header modules patch. This file holds the Automation Quickbar's button rules (`h
 
 Each button drives one or more of the game's automation toggles (its targets), configured in `AUTOMATION_QUICKBAR_CONFIG`.
 
-- **A target counts only while the game shows it.** The game hides a locked toggle through its CSS: a class on the
-  toggle and a flag on `<html>` (`data-*`, set by its `revealStuff()`), e.g. `.autoOpenCubes` and
-  `data-auto-open-cubes`. The quickbar reads the toggle's computed `display`, never its inline style (the game no longer
-  hides these inline). `display` isn't inherited, so a toggle in a closed tab still counts. A button without targets is
+- **A target counts only while the game shows it.** The quickbar reads the toggle's computed `display`, which
+  reflects both inline unlocks and CSS rules such as `data-auto-open-cubes`. `display` isn't inherited, so a toggle
+  in a closed tab still counts. A button without targets is
   hidden. Reading every target before writing any button keeps a refresh to one style recompute.
 - **`lockedAncestor`**: the game hides a block around the toggle instead of the toggle itself (ant auto-sacrifice:
   `#autoSacrifice`).
+- **Runes** groups the Rune, Blessing, and Spirit autobuy switches with Fragment Auto Buy and Auto Fortify.
+  Mind Altar hides the three purchase switches through their wrappers, and the Spirit switch also requires
+  Spirits unlocked. The quickbar skips those hidden controls and keeps each rune's individual target setting.
 - **`unlockAttribute`**: a game flag on `<html>` decides instead of the targets (Auto Ascend: `data-auto-ascend-unlock`,
   the game's `isAutoAscendUnlocked`, Singularity 1 or cube upgrade 10).
 - **A watcher on `<html>`'s `data-*` attributes** refreshes the bar as soon as the game unlocks something. Otherwise it

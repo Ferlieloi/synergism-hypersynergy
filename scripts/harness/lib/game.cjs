@@ -2,6 +2,7 @@
 // plus the steps every in-game harness needs: load, import a save, restore the mod's data, inject the mod.
 const fs = require('node:fs')
 const http = require('node:http')
+const { once } = require('node:events')
 const path = require('node:path')
 const { paths, mustExist } = require('./env.cjs')
 const { sleep } = require('./cdp.cjs')
@@ -16,12 +17,15 @@ const TYPES = {
 }
 
 // patch: false serves the game's bundle as it is (an unpatched player, like a bookmarklet one)
-function startGameServer({ port, patch = true }) {
-    mustExist(paths.gameDir, 'run node scripts/tools/update-game.cjs')
-    const original = fs.readFileSync(mustExist(paths.gameBundle, 'run node scripts/tools/update-game.cjs'), 'utf8')
-    const bundle = patch
-        ? require(paths.patcher).patchBundle(original, { log() { }, warn: (...a) => console.log('PATCHER WARN', ...a) })
-        : original
+function startGameServer({ port, patch = true, gameDir = paths.gameDir, bundle: suppliedBundle, host }) {
+    mustExist(gameDir, 'run node scripts/tools/update-game.cjs')
+    let bundle = suppliedBundle
+    if (bundle === undefined) {
+        const original = fs.readFileSync(mustExist(paths.gameBundle, 'run node scripts/tools/update-game.cjs'), 'utf8')
+        bundle = patch
+            ? require(paths.patcher).patchBundle(original, { log() { }, warn: (...a) => console.log('PATCHER WARN', ...a) })
+            : original
+    }
     const server = http.createServer((req, res) => {
         const url = decodeURIComponent(req.url.split('?')[0])
         const name = url === '/' ? '/index.html' : url
@@ -29,38 +33,60 @@ function startGameServer({ port, patch = true }) {
         try {
             if (url === '/dist/out.js') body = bundle
             else if (url === '/mod.js') body = fs.readFileSync(mustExist(paths.modBuild, 'run npm run build'))
-            else body = fs.readFileSync(path.join(paths.gameDir, name))
+            else body = fs.readFileSync(path.join(gameDir, name))
         } catch { res.writeHead(404); return res.end() }
         // A wrong type matters: the root served as octet-stream makes Chrome download it
         res.writeHead(200, { 'Content-Type': TYPES[path.extname(name)] || 'application/octet-stream' })
         res.end(body)
-    }).listen(port)
-    return { origin: `http://127.0.0.1:${port}`, close: () => server.close() }
+    })
+    server.listen(port, host)
+    return {
+        get origin() { return `http://127.0.0.1:${server.address()?.port ?? port}` },
+        get ready() { return server.listening ? Promise.resolve() : once(server, 'listening') },
+        close: () => server.close()
+    }
 }
 
 // Every request to synergism.cc stops in Chrome. The 3 account requests are answered from paths.accountDir when its
 // files exist (the game then has the real PseudoCoin levels and quark bonus), every other one fails.
 // Returns the count of intercepted requests by method and URL.
-async function interceptGameServer(cdp, origin) {
+async function interceptGameServer(cdp, origin, { fallbacks = {}, blockExternal = false } = {}) {
     const replies = [
         [/\/stripe\/upgrades/, 'stripe-upgrades.json'],
         [/\/api\/v1\/quark-bonus/, 'quark-bonus.json'],
         [/\/api\/v1\/users\/me/, 'users-me.json'],
-    ].map(([re, file]) => [re, path.join(paths.accountDir, file)]).filter(([, file]) => fs.existsSync(file))
+    ].flatMap(([re, name]) => {
+        const file = path.join(paths.accountDir, name)
+        if (fs.existsSync(file)) return [[re, fs.readFileSync(file).toString('base64')]]
+        if (Object.hasOwn(fallbacks, name)) return [[re, Buffer.from(JSON.stringify(fallbacks[name])).toString('base64')]]
+        return []
+    })
     const counts = {}
     const cors = [
         { name: 'Access-Control-Allow-Origin', value: origin }, { name: 'Access-Control-Allow-Credentials', value: 'true' },
         { name: 'Access-Control-Allow-Headers', value: '*' }, { name: 'Access-Control-Allow-Methods', value: 'GET, POST, OPTIONS' },
     ]
     cdp.on('Fetch.requestPaused', ({ requestId, request }) => {
+        const url = new URL(request.url)
+        if (blockExternal && url.origin === origin) {
+            cdp.send('Fetch.continueRequest', { requestId })
+            return
+        }
         const key = request.method + ' ' + request.url.replace(/\?.*/, '')
         counts[key] = (counts[key] || 0) + 1
+        if (blockExternal && url.hostname !== 'synergism.cc' && !url.hostname.endsWith('.synergism.cc')) {
+            cdp.send('Fetch.failRequest', { requestId, errorReason: 'NameNotResolved' })
+            return
+        }
         const hit = replies.find(([re]) => re.test(request.url))
         if (request.method === 'OPTIONS') cdp.send('Fetch.fulfillRequest', { requestId, responseCode: 204, responseHeaders: cors })
-        else if (hit && request.method === 'GET') cdp.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [...cors, { name: 'Content-Type', value: 'application/json' }], body: fs.readFileSync(hit[1]).toString('base64') })
+        else if (hit && request.method === 'GET') cdp.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [...cors, { name: 'Content-Type', value: 'application/json' }], body: hit[1] })
         else cdp.send('Fetch.failRequest', { requestId, errorReason: 'NameNotResolved' })
     })
-    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*synergism.cc*', requestStage: 'Request' }] })
+    const patterns = (blockExternal ? ['http://*', 'https://*'] : ['*synergism.cc*'])
+        .map(urlPattern => ({ urlPattern, requestStage: 'Request' }))
+    const enabled = await cdp.send('Fetch.enable', { patterns })
+    if (enabled.error) throw new Error(`Could not intercept browser requests: ${enabled.error.message}`)
     return { counts, answered: replies.length }
 }
 

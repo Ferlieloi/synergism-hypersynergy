@@ -23,6 +23,7 @@ import { HSGameDialogs } from "../../hs-core/dialogs/hs-game-dialogs";
 import { HSSubtabMemory } from "../hs-subtab-memory";
 import { escapeLogText } from "../../hs-utils/hs-escape";
 import { formatMeasuredNumber, formatStrategyNumber } from "./hs-autosingFormatUtils";
+import { readAutosingQuarkStats } from './hs-autosing-quarks';
 
 import { HSAutosingDom } from "./hs-autosing-dom";
 import { EXALT_STATE_ATTRIBUTE, HSAutosingDomWaits, HSAutosingTextWaitSupersededError } from "./hs-autosing-dom-waits";
@@ -74,6 +75,8 @@ export class HSAutosing extends HSModule {
     #settingsRestore?: Promise<void>;
     #previousQuarkAmount: number = 0;
     #previousGoldenQuarkAmount: number = 0;
+    #antQuarksBeforePrimaryResets = 0;
+    #settledQuarksThisSingularity?: number;
 
     #recordTimings = false;
     readonly #dom = new HSAutosingDom(this.context, () => {
@@ -99,7 +102,6 @@ export class HSAutosing extends HSModule {
     #hasStageFunc: boolean = false;
     #hasLivePlayer: boolean = false;
     #hasMaxChallenges: boolean = false;
-    #hasAfterTackHook: boolean = false;
     // The game internals found or not at the last start (shown in the timer's footer)
     #exposureParts: HSAutosingExposureParts = { fastPaths: {}, other: {} };
     #gamestate!: HSGameState;
@@ -120,6 +122,12 @@ export class HSAutosing extends HSModule {
     // ============================================================================
 
     init(): Promise<void> {
+        window.__HS_onPrimaryQuarkReset = () => {
+            if (!this.#autosingEnabled || !this.#exposedPlayer || this.#exaltStep === 'leaving') return;
+            const { quarksFromAnts, quarksThisSingularity } = readAutosingQuarkStats(this.#exposedPlayer);
+            this.#antQuarksBeforePrimaryResets += quarksFromAnts;
+            if (this.#exaltStep === 'entering') this.#settledQuarksThisSingularity = quarksThisSingularity;
+        };
         this.isInitialized = true;
         return Promise.resolve();
     }
@@ -158,11 +166,9 @@ export class HSAutosing extends HSModule {
 
         // Not needed by the fast paths. Without the after-tack hook, waiting for a tack sleeps 5 ms instead.
         // Without the dialog hook, HSGameDialogs' watcher clicks the dialogs as they show, before autosing's
-        // next step runs. Without the export output, only the quark export at each singularity's end is skipped.
+        // next step runs.
         const isAfterTackHooked = HSUtils.cacheAfterTackHook();
-        this.#hasAfterTackHook = isAfterTackHooked;
         const isDialogHookPatched = HSGameDialogs.isHookPatched();
-        const isExportOutputPatched = !!window.__HS_EXPORT_OUTPUT_PATCHED;
 
         this.#exposureParts = {
             fastPaths: {
@@ -173,7 +179,6 @@ export class HSAutosing extends HSModule {
             other: {
                 'After-tack hook': isAfterTackHooked,
                 'Dialog hook': isDialogHookPatched,
-                'Export output': isExportOutputPatched,
             },
         };
         const isComplete = [...Object.values(this.#exposureParts.fastPaths), ...Object.values(this.#exposureParts.other)].every(Boolean);
@@ -182,8 +187,7 @@ export class HSAutosing extends HSModule {
             exposedPlayer: ${this.#hasLivePlayer},
             getMaxChallengesFunc: ${!!this.#getMaxChallengesFunc},
             onAfterTackHook: ${isAfterTackHooked},
-            dialogHook: ${isDialogHookPatched},
-            exportOutputPatched: ${isExportOutputPatched})`;
+            dialogHook: ${isDialogHookPatched})`;
         if (isComplete) HSLogger.debug(() => exposureMsg, this.context);
         else HSLogger.warn(exposureMsg, this.context);
     }
@@ -328,6 +332,7 @@ export class HSAutosing extends HSModule {
         this.#cacheExposedFunctions();
 
         this.#autosingEnabled = true;
+        this.#antQuarksBeforePrimaryResets = 0;
         if (HSSettings.getSetting("autosingKeepAwake").isEnabled()) this.#wakeLock.start();
         this.#stopAtSingularitysEnd = false;
         this.#endStageDone = false;
@@ -618,9 +623,7 @@ export class HSAutosing extends HSModule {
 
     async #performAutosingLogic(): Promise<void> {
         try {
-            // Before the panel reads its starting balances: the time since the player's last export isn't the run's
-            await this.#exportInQuarkLoadout();
-            await this.#useAddAndTimeCodes();
+            await this.#useAddCode();
             if (!this.#autosingEnabled) return;
 
             this.#recordTimings = HSSettings.getSetting("autosingStepTimings").isEnabled();
@@ -1459,13 +1462,13 @@ export class HSAutosing extends HSModule {
 
         let q = 0;
         let gq = 0;
-        // Read before the Exalt click: the singularity it runs resets both
+        // Fallback when the loader cannot read the settled ledger just before a primary reset.
         let quarksFromAnts = 0;
         let quarksThisSingularity = 0;
         let c15ScoreBeforeSinging: Decimal;
         if (this.#hasLivePlayer) {
-            quarksFromAnts = this.#exposedPlayer!.ants.quarksGainedFromAnts;
-            quarksThisSingularity = this.#exposedPlayer!.quarksThisSingularity;
+            ({ quarksFromAnts, quarksThisSingularity } = readAutosingQuarkStats(this.#exposedPlayer!));
+            quarksFromAnts += this.#antQuarksBeforePrimaryResets;
             c15ScoreBeforeSinging = new Decimal(this.#exposedPlayer!.challenge15Exponent);
         } else {
             // A GDS fetch right after a singularity lags, so the amounts are read before it for bookmarklet:
@@ -1481,6 +1484,7 @@ export class HSAutosing extends HSModule {
 
         const happyHourStackAmount = this.#gameDataAPI?.getEventData()?.HAPPY_HOUR_BELL.amount ?? 0;
 
+        this.#settledQuarksThisSingularity = undefined;
         this.#notePlayerTab();
         if (!await this.#enterAndLeaveExalt()) {
             if (this.#autosingEnabled) {
@@ -1492,6 +1496,12 @@ export class HSAutosing extends HSModule {
         // Stopped while leaving the Exalt: don't record the singularity or switch the loadout
         // (its Alert would be shown, autosing's answering has stopped)
         if (!this.#autosingEnabled) return;
+
+        if (this.#settledQuarksThisSingularity !== undefined) {
+            quarksFromAnts = this.#antQuarksBeforePrimaryResets;
+            quarksThisSingularity = this.#settledQuarksThisSingularity;
+        }
+        this.#antQuarksBeforePrimaryResets = 0;
 
         // The Exalt left the player on Buildings: back to their tab before anything else is awaited
         this.#showPlayerTab();
@@ -1637,10 +1647,11 @@ export class HSAutosing extends HSModule {
         await this.#executePhase(finalPhase, { ignoreObserverActivated: true });
         if (!this.#autosingEnabled) return; // If the user stopped during the very last step
 
-        await this.#exportInQuarkLoadout();
+        await this.#setAmbrosiaLoadout(this.#dom.ambrosia_quark);
         if (!this.#autosingEnabled) return;
 
         if (this.#stopAtSingularitysEnd) {
+            window.__HS_settleQuarks?.();
             this.#clickResetButton(this.#dom.ascendBtn);
             HSUI.Notify("Standard strategy exited: Auto-Sing will now push this sing before stopping.");
             await this.#pushSingularityBeforeStop();
@@ -1652,36 +1663,13 @@ export class HSAutosing extends HSModule {
         }
 
         this.#buyRune("infiniteAscent", () => "Final quark payout");
-        // Pay catch-up quarks while the bank still boosts the Ambrosia cube-quark multiplier.
+        // Settle the ledger at the current cube balance before opening a cube can lower its digit count.
+        window.__HS_settleQuarks?.();
         this.#dom.openOnePlatonicCube.click();
 
         this.#endStagePromiseResolve?.();
         this.#endStagePromise = undefined;
         this.#endStagePromiseResolve = undefined;
-    }
-
-    /** Exports the save (no file) in the quark loadout for the export's quarks. At the start too: the export pays
-     *  all the time since the last one, so it lands before the run's stats, at the player's own (usually stronger) state. */
-    async #exportInQuarkLoadout(): Promise<void> {
-        await this.#setAmbrosiaLoadout(this.#dom.ambrosia_quark);
-        // The ants pay all their quarks again at the current quark multiplier, minus what they paid: one game tick in
-        // the quark loadout pays them the difference (nothing else gives the game a tick before the singularity).
-        // Loadout switches off: the multiplier didn't change, nothing to pay.
-        // Without the after-tack hook the wait is a 5 ms sleep, and the game runs a tack only once more than 5 ms
-        // have passed since the last one: two sleeps make sure one ran.
-        if (!this.#dom.ambrosiaSwitchesOff) await HSUtils.waitForNextTack(this.#hasAfterTackHook ? 1 : 2);
-        const exportSynergism = window.__HS_exportSynergism;
-        if (typeof exportSynergism === 'function' && window.__HS_EXPORT_OUTPUT_PATCHED) {
-            window.__HS_SUPPRESS_EXPORT_ONCE = true;
-            try {
-                await exportSynergism();
-            } finally {
-                // Clear a stale guard if exportSynergism returned before reaching exportData.
-                window.__HS_SUPPRESS_EXPORT_ONCE = false;
-            }
-        } else {
-            HSLogger.warn('Quark-only export unavailable: the game export-output hook was not patched.', this.context);
-        }
     }
 
     // ============================================================================
@@ -1802,11 +1790,10 @@ export class HSAutosing extends HSModule {
     // MISC - UTILITY & HELPERS
     // ============================================================================
 
-    async #useAddAndTimeCodes(): Promise<void> {
+    async #useAddCode(): Promise<void> {
         await this.#setAmbrosiaLoadout(this.#dom.ambrosia_luck);
         if (!this.#autosingEnabled) return;
         if (this.#dom.addCodeAllBtn) this.#dom.addCodeAllBtn.click();
-        if (this.#dom.timeCodeBtn) this.#dom.timeCodeBtn.click();
         await HSUtils.waitForNextTack();
     }
 

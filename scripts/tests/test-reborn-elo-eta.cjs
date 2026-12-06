@@ -10,7 +10,7 @@ new Function('module', transformSync(source, { loader: 'ts', format: 'cjs' }).co
 const { projectAntProductionETA } = projection.exports;
 const Decimal = require('break_infinity.js');
 
-function loadAntAltar() {
+function loadAntAltar(project = projectAntProductionETA) {
     const etaSource = fs.readFileSync(path.join(__dirname, '../../src/mod/class/hs-modules/hs-reborn-elo-eta.ts'), 'utf8');
     const runtime = { exports: {} };
     const window = {};
@@ -44,7 +44,7 @@ function loadAntAltar() {
         '../hs-core/hs-logger': { HSLogger: { log() {} } },
         '../hs-core/module/hs-module': { HSModule: class {} },
         './hs-corruption-predictor/hs-corruption-ant-mastery': { ANT_MASTERY: [] },
-        './hs-reborn-elo-production': { projectAntProductionETA }
+        './hs-reborn-elo-production': { projectAntProductionETA: project }
     };
     const load = new Function('module', 'require', 'window', 'document', 'performance',
         transformSync(etaSource, { loader: 'ts', format: 'cjs' }).code);
@@ -61,6 +61,7 @@ function loadAntAltar() {
             visible = displayed;
             window.__HS_updateRebornELOETA(gameEstimateSeconds, withNativeModel ? readAntInputs : undefined);
         },
+        get player() { return player; },
         get row() { return row; },
         get nativeReads() { return nativeReads; }
     };
@@ -87,10 +88,10 @@ test('the Ant Altar counts down every second and forecasts only every five secon
     const beforeRevision = displayedSeconds();
     altar.render(6, true, true, 1_000);
     assert.equal(altar.nativeReads, 2);
-    assert.equal(displayedSeconds(), beforeRevision + 19);
+    assert.equal(displayedSeconds(), beforeRevision - 1);
     assert.match(altar.row.title, /Latest forecast:/);
     altar.render(7, true, true, 1_000);
-    assert.equal(displayedSeconds(), beforeRevision + 38);
+    assert.equal(displayedSeconds(), beforeRevision - 2);
     assert.equal(altar.nativeReads, 2);
     altar.render(8, true, false);
     assert.equal(altar.row.hidden, true);
@@ -98,6 +99,56 @@ test('the Ant Altar counts down every second and forecasts only every five secon
     altar.render(9);
     assert.equal(altar.row.hidden, false);
     assert.equal(altar.nativeReads, 3);
+});
+
+test('a single forecast outlier leaves the countdown on the median finish time', async () => {
+    const altar = loadAntAltar(input => input.gameEstimateSeconds);
+    await altar.init();
+    for (let second = 0; second <= 51; second++) {
+        const estimate = (second === 25 ? 2_000 : 300) - second;
+        altar.render(second, true, true, estimate);
+        assert.equal(altar.row.textContent, `[HS] Estimated time until max: ${300 - second} seconds`);
+        if (second === 25) assert.match(altar.row.title, /Latest forecast:/);
+    }
+});
+
+test('conflicting forecasts show their latest value and resume at the agreed finish time', async () => {
+    const altar = loadAntAltar(input => input.gameEstimateSeconds);
+    await altar.init();
+    const finishes = [400, 800, 1_250, 800, 800, 800];
+    for (let second = 0; second <= 25; second++) {
+        const latest = finishes[Math.floor(second / 5)] - second;
+        altar.render(second, true, true, latest);
+        if (second >= 10 && second < 25) {
+            assert.equal(altar.row.textContent, '[HS] Recalculating time until max…');
+            assert.ok(altar.row.title.includes(`Latest forecast: ${new Intl.NumberFormat().format(latest)} seconds.`));
+        }
+    }
+    assert.equal(altar.row.textContent, '[HS] Estimated time until max: 775 seconds');
+});
+
+test('an agreed smaller revision adjusts the displayed countdown gradually', async () => {
+    const altar = loadAntAltar(input => input.gameEstimateSeconds);
+    await altar.init();
+    for (let second = 0; second <= 24; second++) {
+        altar.render(second, true, true, (second < 15 ? 300 : 350) - second);
+    }
+    assert.equal(altar.row.textContent, '[HS] Estimated time until max: 276 seconds');
+    altar.render(25, true, true, 350 - 25);
+    assert.equal(altar.row.textContent, '[HS] Estimated time until max: 277 seconds');
+});
+
+test('the game confirming max replaces a provisional estimate even between samples', async () => {
+    const altar = loadAntAltar(input => input.gameEstimateSeconds);
+    await altar.init();
+    for (let second = 0; second <= 10; second++) {
+        altar.render(second, true, true, 100 + 500 * Math.floor(second / 5));
+    }
+    assert.equal(altar.row.textContent, '[HS] Recalculating time until max…');
+    altar.player.ants.rebornELO = altar.player.ants.immortalELO;
+    altar.render(10.2, true, true, 0);
+    assert.equal(altar.row.textContent, '[HS] Estimated time until max: 0 seconds');
+    assert.equal(altar.row.title, '');
 });
 
 test('the fallback waits for live Immortal ELO samples when save-state forecasting is unavailable', async () => {

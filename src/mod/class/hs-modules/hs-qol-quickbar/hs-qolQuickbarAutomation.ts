@@ -20,6 +20,7 @@ type AutomationSelectorSpec = string | {
     expected?: AutomationSelectorExpectation;
     expectedTranslationKey?: string;
     isOnForPlayer?: (player: PlayerData) => boolean;
+    lockedAncestors?: readonly string[];
 };
 type AutomationQuickbarRenderKey =
     | 'AutoChallenge'
@@ -153,15 +154,15 @@ export class HSQOLAutomationQuickbar extends HSQOLQuickbarBase {
     ] as const satisfies readonly AutomationSelectorSpec[];
 
     static readonly #automationRuneSelectors = [
-        { selector: '#toggleautosacrifice', isOnForPlayer: (player) => !!player.autoSacrificeToggle },
+        { selector: '#toggle44', lockedAncestors: ['#buyamountoffering'] },
         // Its border is white when ON and orange when OFF, so match its text instead
         {
             selector: '#toggleautoBuyFragments', expected: 'Auto Buy: ON', expectedTranslationKey: 'runes.talismans.autoBuyOn',
             isOnForPlayer: (player) => !!player.autoBuyFragment
         },
         { selector: '#toggleautofortify', isOnForPlayer: (player) => !!player.autoFortifyToggle },
-        '#toggle36',
-        '#toggle37'
+        { selector: '#toggle36', lockedAncestors: ['.runeBlessingPurchaseSettings'] },
+        { selector: '#toggle37', lockedAncestors: ['.runeBlessingPurchaseSettings', '.spiritUnlock'] }
     ] as const satisfies readonly AutomationSelectorSpec[];
 
     static readonly #automationResearchSelectors = [
@@ -501,11 +502,18 @@ export class HSQOLAutomationQuickbar extends HSQOLQuickbarBase {
         return highestSingularityCount >= minSingularity;
     }
 
-    /** Return the automation element if it exists and the game shows it (see `lockedAncestor`). */
+    /** Return the automation element if the game shows the control and its unlock wrappers. */
     #getVisibleAutomationElement(selectorSpec: AutomationSelectorSpec, config: AutomationQuickbarToggleConfig): HTMLElement | null {
         const el = this.#getCachedAutomationElement(selectorSpec);
         if (!el) return null;
         if (!this.#shouldApplyAutomationSelectorVisibility(config)) return el;
+
+        if (typeof selectorSpec !== 'string') {
+            for (const selector of selectorSpec.lockedAncestors ?? []) {
+                const ancestor = el.closest(selector);
+                if (!ancestor || getComputedStyle(ancestor).display === 'none') return null;
+            }
+        }
 
         const visibilityTarget = config.lockedAncestor ? el.closest<HTMLElement>(config.lockedAncestor) : el;
         // Computed, not inline: the game hides locked toggles through its CSS. Callers read every target before

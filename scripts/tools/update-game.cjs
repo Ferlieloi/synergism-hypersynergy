@@ -1,7 +1,7 @@
 // Updates the local copies of the game in local/game/ (git-ignored): the official source clone (cloned on the first
 // run), and the live browser bundle in out.js (the replaced one is kept as out.prev.js), then runs patcher.js on it to
 // see whether a game update broke a patch. The clone is read-only reference: never edit it.
-// Usage: node scripts/tools/update-game.cjs
+// Usage: node scripts/tools/update-game.cjs [--replay-assets]
 const { execFileSync } = require('node:child_process')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
@@ -15,6 +15,7 @@ const BUNDLE_URL = 'https://synergism.cc/dist/out.js'
 const BUNDLE_PATH = path.join(GAME_DIR, 'out.js')
 const PREV_BUNDLE_PATH = path.join(GAME_DIR, 'out.prev.js')
 const PATCHER_PATH = path.join(REPO, 'synergism_modloader', 'lib', 'patcher.js')
+const versionHeader = { 'X-HyperSynergism-Version': require('../../package.json').version }
 
 const git = (...args) => execFileSync('git', ['-C', CLONE_DIR, ...args], { encoding: 'utf8' }).trim()
 const sha256 = text => crypto.createHash('sha256').update(text).digest('hex')
@@ -47,11 +48,15 @@ function updateSource() {
     console.log(`Full diff: git -C "${CLONE_DIR}" diff ${before.slice(0, 8)} HEAD -- src/`)
 }
 
+async function fetchGameText(url) {
+    const res = await fetch(url, { cache: 'no-store', headers: versionHeader })
+    if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`)
+    return res.text()
+}
+
 async function updateBundle() {
     console.log('── Game bundle')
-    const res = await fetch(BUNDLE_URL, { cache: 'no-store' })
-    if (!res.ok) throw new Error(`${BUNDLE_URL} returned HTTP ${res.status}`)
-    const code = await res.text()
+    const code = await fetchGameText(BUNDLE_URL)
     const old = fs.existsSync(BUNDLE_PATH) ? fs.readFileSync(BUNDLE_PATH, 'utf8') : null
     if (old !== null && sha256(old) === sha256(code)) {
         console.log(`out.js unchanged (${kb(code)})`)
@@ -61,6 +66,42 @@ async function updateBundle() {
     fs.writeFileSync(BUNDLE_PATH, code)
     console.log(old === null ? `out.js written (${kb(code)})` : `out.js updated: ${kb(old)} → ${kb(code)}, the old one is out.prev.js`)
     return code
+}
+
+async function prepareReplayAssets(code) {
+    const root = path.join(GAME_DIR, 'replay-assets')
+    const destination = path.join(root, sha256(code))
+    if (fs.existsSync(destination)) {
+        console.log('Replay assets ready at ' + destination)
+        return
+    }
+    const [page, css, en] = await Promise.all(['/', '/Synergism.css', '/translations/en.json']
+        .map(resource => fetchGameText(new URL(resource, BUNDLE_URL))))
+    JSON.parse(en)
+    // The offline page loads only its local game bundle. The live HTML also contains CDN startup and analytics scripts.
+    let gameScripts = 0
+    const html = page.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, script => {
+        if (!/\bsrc\s*=\s*["'](?:\.?\/)?dist\/out\.js(?:\?[^"']*)?["']/i.test(script)) return ''
+        gameScripts++
+        return '<script defer src="./dist/out.js"></script>'
+    })
+    if (gameScripts !== 1) throw new Error('The deployed HTML changed its game script. Check the replay page before using it.')
+    fs.mkdirSync(root, { recursive: true })
+    const staging = fs.mkdtempSync(path.join(root, '.prepare-'))
+    try {
+        fs.mkdirSync(path.join(staging, 'translations'))
+        fs.writeFileSync(path.join(staging, 'index.html'), html)
+        fs.writeFileSync(path.join(staging, 'Synergism.css'), css)
+        fs.writeFileSync(path.join(staging, 'translations', 'en.json'), en)
+        try {
+            fs.renameSync(staging, destination)
+        } catch (err) {
+            if (!fs.existsSync(destination)) throw err
+        }
+    } finally {
+        fs.rmSync(staging, { recursive: true, force: true })
+    }
+    console.log('Replay assets ready at ' + destination)
 }
 
 function checkPatches(code) {
@@ -75,6 +116,11 @@ function checkPatches(code) {
 }
 
 async function main() {
+    if (process.argv[2] === '--replay-assets') {
+        fs.mkdirSync(GAME_DIR, { recursive: true })
+        await prepareReplayAssets(await updateBundle())
+        return
+    }
     updateSource()
     const code = await updateBundle()
     checkPatches(code)

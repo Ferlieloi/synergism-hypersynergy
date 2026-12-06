@@ -1381,7 +1381,7 @@
   "autosingQuarkLoadout": {
     "settingName": "autosingQuarkLoadout",
     "settingDescription": "Quark",
-    "settingHelpText": "This is the ambrosia loadout that gives you the most quarks. Note: this loadout is automatically selected right before the autosing presses the singularity button, the ascension button is also clicked so you gain the extra quarks.",
+    "settingHelpText": "Auto-Sing uses this Ambrosia loadout for the final Quark payout before each Singularity.",
     "settingType": "selectstring",
     "enabled": true,
     "settingValue": "",

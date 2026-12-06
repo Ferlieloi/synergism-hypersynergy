@@ -45,11 +45,49 @@ with your own browser. The game-server harnesses also stop every synergism.cc re
 | `node/gds-on-save.ts <save> [overrides]` | `HSGameDataAPI` on a save: ambrosia per hour, luck. Copy it to check another figure. |
 | `node/heater-bench.ts <backup> <branch[+branch]>` | One heat in node on a backup's heater data, with per-stage times and peak memory. `SWAP=hs-heater-optimizer-engine.ts=<copy>` compares a modified engine on the same input. |
 | `hepteract-distributor.cjs <save>` | Presses the real Hepteract Distributor on the real game, on states set through the dev tools: an expansion paid back to the unit, a partial step ending the plan, a normal run. Prints each check, exits 1 if one fails. The save needs Chronos, Hyperrealism, Challenge and Abyss unlocked, outside Exalts 3 and 7. |
+| `c15-push.cjs <save> <seconds> [candidates.json]` | Replays a timed C15 push and compares the hold baseline with forge purchases. See [Comparing C15 pushes](#comparing-c15-pushes). |
 | `gds-player-keys.cjs` | After a game update: vanilla `Player` keys against the mod's `GameDataFields`. |
 | `gds-vs-game.cjs <save> [--write]` | The real game's Stats for nerds at full precision on about 50 states of a save, for `scripts/tests/test-gds-formulas.cjs`. Rewrites the served bundle to report raw values, here only. 3 minutes. How to use it: `docs/game/updating.md`. |
 
 Typical times: a game load with a save and the mod, 25 s; one autosing singularity on a S260 save, about 7 s; a full
 heat on a S260 save in node, about 100 s.
+
+## Comparing C15 pushes
+
+Run `node scripts/tools/update-game.cjs --replay-assets` once to cache the deployed game bundle, its HTML, CSS and English translation. After a game update, run the command again. The replay itself runs offline in an isolated Chrome profile and accepts a game export or HS backup. For account bonuses, use the matching `HS_ACCOUNT_DIR` described under Setup.
+
+```sh
+node scripts/harness/c15-push.cjs save.txt 30
+node scripts/harness/c15-push.cjs save.txt 30 plans.json
+node scripts/harness/c15-push.cjs save.txt 30 plans.json --strategy=saved-auto
+node scripts/harness/c15-push.cjs save.txt 30 plans.json --no-final-sac
+node scripts/harness/c15-push.cjs save.txt 30 plans.json --tick-ms=25
+```
+
+Each entry in `plans.json` assigns raw hepteracts to native forge Auto Craft at the start of the comparison. Its name identifies it in the JSON output. The baseline holds the same stock. Each branch starts from a fresh copy of the same save, with the same randomness seed and real-time budget. Use a save from before C15 to compare buying and entering. A save already in C15 resumes its current visit, so a changed forge is a what-if for that state. Time spent arranging or funding the purchases is outside the push window. For example, this file compares two ways to spend a trillion raw hepteracts.
+
+```json
+[
+  {"name":"Accelerator","spend":{"accelerator":1e12}},
+  {"name":"Accelerator plus Challenge","spend":{"accelerator":5e11,"challenge":5e11}}
+]
+```
+
+The forge keys are `chronos`, `hyperrealism`, `challenge`, `abyss`, `accelerator`, `acceleratorBoost` and `multiplier`. Check `spent`, `remaining` and the resulting forge balances because native crafting rounds down and can expand a forge. The optional `balances` field sets hypothetical unit balances for sensitivity checks. Use `spend` for a purchase comparison.
+
+The default `staged` strategy starts with C10 through C6, then C1 through C5, because reincarnation challenges can reset the lower tier. It gives this pass up to 30% of the visit. If challenges still have room for completions, it schedules up to two warm-up sacrifices in the first half, executing a due sacrifice on the next eligible game update. When a sacrifice yields resources or raises Immortal ELO, the strategy revisits unfinished challenges up to 65% of the visit. The remaining time is for coin production. With Antiquities rune level zero, it also attempts a score sacrifice at 10-second intervals, leaving at least 250 ms for recovery. It checks the rune each time. These timings are heuristics. The Node API accepts `policyOptions` with `lowerChallengeMilliseconds`, `warmupSacrificeMilliseconds` and `scoreSacrificeMilliseconds` to try other timings for the same push.
+
+Use `--no-final-sac` to measure the contribution of those later sacrifices with the same preparation. Use `--strategy=saved-auto` to compare against the save's own challenge and sacrifice settings. The simulator pauses auto-ascension and automatic forge/orb spending so each visit runs for the requested time and uses only the specified budget. The `push` result lists each challenge attempt, starting and ending completions, and the time of each successful sacrifice.
+
+Read `end.score` for the score produced in this visit and `exit.recordedScore` for the record the game credits. A better push can still fall below the save's previous record. Use `exit.hepteractRewardMultiplier` for the direct C15 hepteract reward after leaving the challenge. `exit.hepteractsEarned` is the native payout calculated on exit. The ending wallet in `exit.stock` may round away a small payout. Estimating total future hepteracts also requires the subsequent farming duration and ascension income.
+
+The default clock simulates a game tick every 5 ms. A loaded browser can take larger ticks and complete fewer challenges during a short push. The score and even the order of two purchases can change. To use the same observed timing for each candidate, capture a visit from the save, then replay its trace. Compare the capture with the replay baseline using the same strategy. Their lower challenge attempts, sacrifices, ending score and exit reward should agree.
+
+```sh
+node scripts/harness/c15-capture.cjs save.txt 30 --strategy=staged > timing.json
+node scripts/harness/c15-push.cjs save.txt 30 plans.json --trace=timing.json
+node scripts/harness/c15-push.cjs save.txt 30 plans.json --trace=timing.json --no-final-sac
+```
 
 ## Pitfalls
 

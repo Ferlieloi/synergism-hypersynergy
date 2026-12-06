@@ -23,7 +23,7 @@ const MINUTE_MS = 60_000;
  *     The clock is the game's lastExportedSave: an export by hand restarts it, a reload doesn't.
  *     An ambrosia loadout can be loaded for the export, the player's tree is put back right after
  *     (the rewards are computed inside the click).
- *     Skipped while Auto-Sing is active (it exports for its quarks, with its own loadout), and until the game
+ *     Paused during Auto-Sing to leave the daily Export reward available, and until the game
  *     runs normally (save loaded, offline catch-up over, popup closed).
  *     Export folder (File System Access API, not in Firefox): the player picks a folder once, and the mod
  *     writes the file there itself, in place of the game's download. It is the only way on Steam, where
