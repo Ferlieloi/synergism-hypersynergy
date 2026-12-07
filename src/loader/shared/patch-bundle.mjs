@@ -196,6 +196,7 @@ export function patchBundle(code, options = {}) {
     // Let Auto-Sing capture the final Ant total before each clear and settle its final loadout directly.
     report.quarkLedger = false;
     report.quarkLedgerQuote = false;
+    report.quarkLedgerNoEventQuote = false;
     try {
         const settlement = findEnclosingFunction(code, /\.quarkLedger\.credited\s*\[[^\]]+\]\s*\+=/g,
             ['.quarkLedger.awarded', '.quarksThisSingularity'], 'quark settlement');
@@ -207,22 +208,33 @@ export function patchBundle(code, options = {}) {
             ['allTimeLeaderboard', 'subatomicShavings', 'cubeToQuark'], 'quark source definitions');
         const ambrosia = sources && findAssignedObjectLiteral(code, /(?<![\w$.])["']?ambrosiaTutorial["']?\s*:\s*\{/g,
             ['ambrosiaQuarks1', 'ambrosiaFreeQuarkUpgrades', 'purpleAmbrosiaEnchantment'], 'blueberry upgrade definitions');
+        // syncEventState removes expired event-page buffs and checks whether the game's event flag changed.
+        const syncEvent = ambrosia && findEnclosingFunction(code, /\.isEvent\s*!==/g,
+            ['.end', '.delete('], 'event state for Quark Ledger quote');
+        const eventState = syncEvent && /(?<flag>[\w$]+\.isEvent)\s*!==/
+            .exec(code.slice(syncEvent.bodyStart, syncEvent.bodyEnd))?.groups?.flag;
 
         if (settlement && quote && sources && ambrosia) {
             // Reuse the game's per-source calculation without raising the recorded highs or paying Quarks.
-            // Only the purchased module levels are overridden during the synchronous quote.
+            // The synchronous debt quote also clears the game's event flag, which gates bell and event multipliers.
             const { global, key, keys, ledger, raw } = quote;
-            const preview = `\nwindow.__HS_getQuarkLedgerQuote??=(__hsTree)=>{\n` +
-                `const __hsChanges=[];\ntry{\n` +
+            const preview = `\nwindow.__HS_getQuarkLedgerQuote??=(__hsTree,__hsIgnoreEvents)=>{\n` +
+                `const __hsChanges=[];\n` +
+                (eventState ? `const __hsWasEvent=__hsIgnoreEvents&&${eventState};\n` : '') +
+                `try{\n` +
+                (eventState ? `if(__hsIgnoreEvents)${eventState}=false;\n` : '') +
                 `if(__hsTree)for(const [__hsKey,__hsUpgrade] of Object.entries(${ambrosia.name})){\n` +
                 `const __hsLevel=Math.min(__hsTree[__hsKey]??0,__hsUpgrade.maxLevel);\n` +
                 `if(__hsLevel!==__hsUpgrade.level){__hsChanges.push([__hsUpgrade,__hsUpgrade.level]);__hsUpgrade.level=__hsLevel;}\n}\n` +
                 `${global}\nconst __hsRows=[];\nfor(const ${key} of ${keys}) __hsRows.push({key:${key},category:${sources.name}[${key}].category,` +
                 `awarded:${ledger}.awarded[${key}],projected:${raw}});\nreturn {rows:__hsRows,credited:{...${ledger}.credited}};\n` +
-                `}finally{for(const [__hsUpgrade,__hsLevel] of __hsChanges)__hsUpgrade.level=__hsLevel;}\n};\n`;
+                `}finally{` +
+                (eventState ? `if(__hsIgnoreEvents)${eventState}=__hsWasEvent;\n` : '') +
+                `for(const [__hsUpgrade,__hsLevel] of __hsChanges)__hsUpgrade.level=__hsLevel;}\n};\n`;
             code = code.slice(0, settlement.bodyStart) + preview + code.slice(settlement.bodyStart);
             if (primaryReset && primaryReset.bodyStart > settlement.bodyStart) primaryReset.bodyStart += preview.length;
             report.quarkLedgerQuote = true;
+            report.quarkLedgerNoEventQuote = Boolean(eventState);
             log('Patched native Quark Ledger quote');
         }
         if (settlement && primaryReset) {

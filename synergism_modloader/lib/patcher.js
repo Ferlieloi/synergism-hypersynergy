@@ -442,6 +442,7 @@ if(!window.__HS_EXPORT_EXPOSED){window.__HS_exportSynergism=${exportFn};` + (exp
   }
   report.quarkLedger = false;
   report.quarkLedgerQuote = false;
+  report.quarkLedgerNoEventQuote = false;
   try {
     const settlement = findEnclosingFunction(
       code,
@@ -468,13 +469,22 @@ if(!window.__HS_EXPORT_EXPOSED){window.__HS_exportSynergism=${exportFn};` + (exp
       ["ambrosiaQuarks1", "ambrosiaFreeQuarkUpgrades", "purpleAmbrosiaEnchantment"],
       "blueberry upgrade definitions"
     );
+    const syncEvent = ambrosia && findEnclosingFunction(
+      code,
+      /\.isEvent\s*!==/g,
+      [".end", ".delete("],
+      "event state for Quark Ledger quote"
+    );
+    const eventState = syncEvent && /(?<flag>[\w$]+\.isEvent)\s*!==/.exec(code.slice(syncEvent.bodyStart, syncEvent.bodyEnd))?.groups?.flag;
     if (settlement && quote && sources && ambrosia) {
       const { global, key, keys, ledger, raw } = quote;
       const preview = `
-window.__HS_getQuarkLedgerQuote??=(__hsTree)=>{
+window.__HS_getQuarkLedgerQuote??=(__hsTree,__hsIgnoreEvents)=>{
 const __hsChanges=[];
-try{
-if(__hsTree)for(const [__hsKey,__hsUpgrade] of Object.entries(${ambrosia.name})){
+` + (eventState ? `const __hsWasEvent=__hsIgnoreEvents&&${eventState};
+` : "") + `try{
+` + (eventState ? `if(__hsIgnoreEvents)${eventState}=false;
+` : "") + `if(__hsTree)for(const [__hsKey,__hsUpgrade] of Object.entries(${ambrosia.name})){
 const __hsLevel=Math.min(__hsTree[__hsKey]??0,__hsUpgrade.maxLevel);
 if(__hsLevel!==__hsUpgrade.level){__hsChanges.push([__hsUpgrade,__hsUpgrade.level]);__hsUpgrade.level=__hsLevel;}
 }
@@ -482,12 +492,14 @@ ${global}
 const __hsRows=[];
 for(const ${key} of ${keys}) __hsRows.push({key:${key},category:${sources.name}[${key}].category,awarded:${ledger}.awarded[${key}],projected:${raw}});
 return {rows:__hsRows,credited:{...${ledger}.credited}};
-}finally{for(const [__hsUpgrade,__hsLevel] of __hsChanges)__hsUpgrade.level=__hsLevel;}
+}finally{` + (eventState ? `if(__hsIgnoreEvents)${eventState}=__hsWasEvent;
+` : "") + `for(const [__hsUpgrade,__hsLevel] of __hsChanges)__hsUpgrade.level=__hsLevel;}
 };
 `;
       code = code.slice(0, settlement.bodyStart) + preview + code.slice(settlement.bodyStart);
       if (primaryReset && primaryReset.bodyStart > settlement.bodyStart) primaryReset.bodyStart += preview.length;
       report.quarkLedgerQuote = true;
+      report.quarkLedgerNoEventQuote = Boolean(eventState);
       log("Patched native Quark Ledger quote");
     }
     if (settlement && primaryReset) {
@@ -1277,7 +1289,7 @@ function startBrowserLoader(options) {
   const { dev = false } = options || {};
   if (window.HS_LOADER_INITIALIZED) return;
   window.HS_LOADER_INITIALIZED = true;
-  const loaderVersion = "4.14";
+  const loaderVersion = "4.15";
   const startTime = performance.now();
   const log = (...a) => console.log(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, "color:#4af", ...a);
   const warn = (...a) => console.warn(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, "color:#fa4", ...a);

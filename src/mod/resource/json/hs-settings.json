@@ -16,7 +16,7 @@
   "showQuarkDebt": {
     "settingName": "showQuarkDebt",
     "settingDescription": "Show Quark debt",
-    "settingHelpText": "Shows how many Quarks each source has already paid ahead of what your Auto-Sing Quark loadout would earn now.",
+    "settingHelpText": "Shows how many Quarks each source has paid above what your Auto-Sing Quark loadout would earn with no events or bells.",
     "settingType": "boolean",
     "enabled": true,
     "platforms": ["steam", "userscript"],

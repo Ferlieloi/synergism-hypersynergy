@@ -54,7 +54,7 @@ declare global {
         __HS_onSaveImport?: (reset: unknown) => void;
         __HS_onPrimaryQuarkReset?: () => void;
         __HS_settleQuarks?: () => void;
-        __HS_getQuarkLedgerQuote?: (tree?: Readonly<Record<string, number>>) => QuarkLedgerQuote;
+        __HS_getQuarkLedgerQuote?: (tree?: Readonly<Record<string, number>>, ignoreEvents?: boolean) => QuarkLedgerQuote;
         __HS_runManualAscension?: (reset: () => void) => void;
         __HS_headerModuleUnlocks?: Record<string, () => boolean>;
         __HS_beforeHeaderRender?: () => void;

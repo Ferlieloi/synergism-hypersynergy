@@ -23,7 +23,7 @@ isn't tied to a version (Quick Import filling missing loadout keys with 0).
 
 ## Steam on an older game
 
-- **Quark Ledger loadout on an older patch.** Without `__HS_getQuarkLedgerQuote`, automatic collections stay idle and the debt row points players to re-patching. The availability check also covers game bundles where the quote anchor fails.
+- **Quark Ledger loadout on an older patch.** Without `__HS_getQuarkLedgerQuote`, automatic collections stay idle. The debt row points players to re-patching if the quote or `quarkLedgerNoEventQuote` support is missing. These checks cover game bundles where a quote anchor fails as well as older patches.
 
 - **Game snapshots before 4.4.2.** A snapshot without `quarkLedger` uses the older Golden Quark prices and Ambrosia Luck formulas. The game migrates invested Golden Quarks when it creates the ledger. Auto-Sing reads the old Ant counter if the ledger is absent. Remove these paths once support for older game builds and captured fixtures ends.
 

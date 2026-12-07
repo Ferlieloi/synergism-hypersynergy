@@ -73,10 +73,15 @@ export class HSQuarkLedger extends HSModule {
                 if (debtVisible) this.#showDebt('Set a valid Quark loadout in Auto-Sing settings.');
                 return;
             }
-            const projected = quote(tree);
-            if (debtVisible) this.#showDebt(formatQuarks(quarkLedgerDebt(projected)));
+            if (debtVisible) {
+                const debt = window.__HS_PATCH_REPORT?.quarkLedgerNoEventQuote
+                    ? formatQuarks(quarkLedgerDebt(quote(tree, true)))
+                    : 'Update your game patch to see Quark debt.';
+                this.#showDebt(debt);
+            }
             if (!canCollect) return;
 
+            const projected = quote(tree);
             const gain = extraQuarksFromLoadout(quote(), projected);
             const credited = projected.credited.primary + projected.credited.miscellaneous;
             if (!shouldCollectQuarks(gain, credited, elapsed, expiring)) return;
@@ -116,7 +121,7 @@ export class HSQuarkLedger extends HSModule {
         if (!this.#debtRow?.isConnected) {
             this.#debtRow = body.insertRow();
             this.#debtRow.style.color = 'var(--grey-color, #aaa)';
-            this.#debtRow.title = 'Quarks already awarded above what the configured Quark loadout would earn at current bonuses.';
+            this.#debtRow.title = 'Quarks already awarded above what your Quark loadout would earn with no events or bells.';
             const label = document.createElement('th');
             label.scope = 'row';
             label.textContent = 'HS Quark debt';
