@@ -34,10 +34,14 @@
       "commit": "74ef9d7c12301f48a13e78d32327f2431a787a9b",
       "previous_commit": "c8d457bbf31044ce1d2b923a5c536e2838f280e0",
       "date": "2026-12-07",
-      "date_kind": "tag",
-      "status": "tagged",
-      "release_url": null,
+      "date_kind": "published",
+      "status": "published",
+      "release_url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.15.1a",
       "sources": [
+        {
+          "label": "Published release",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.15.1a"
+        },
         {
           "label": "Git tag",
           "url": "https://github.com/Ferlieloi/synergism-hypersynergy/tree/v2.15.1a"
