@@ -197,6 +197,7 @@ export function patchBundle(code, options = {}) {
     report.quarkLedger = false;
     report.quarkLedgerQuote = false;
     report.quarkLedgerNoEventQuote = false;
+    report.quarkLedgerLoadoutRunes = false;
     try {
         const settlement = findEnclosingFunction(code, /\.quarkLedger\.credited\s*\[[^\]]+\]\s*\+=/g,
             ['.quarkLedger.awarded', '.quarksThisSingularity'], 'quark settlement');
@@ -213,12 +214,26 @@ export function patchBundle(code, options = {}) {
             ['.end', '.delete('], 'event state for Quark Ledger quote');
         const eventState = syncEvent && /(?<flag>[\w$]+\.isEvent)\s*!==/
             .exec(code.slice(syncEvent.bodyStart, syncEvent.bodyEnd))?.groups?.flag;
+        const runeUpdate = ambrosia && findEnclosingFunction(code, /\.runeLevels\[[\w$]+\]\s*=/g,
+            ['.runeEXP[', '.costCoefficient', '.log10(', '.eq('], 'rune level update for Quark Ledger');
+        const runeState = runeUpdate && /(?<player>[\w$]+)\.runeLevels\[(?<rune>[\w$]+)\]\s*=\s*[\w$]+\s*[;,]\s*(?<dirty>[\w$]+)\s*(?:\|\|=\s*|\|\|\s*\(\s*\k<dirty>\s*=\s*)[\w$]+\s*!==\s*\k<player>\.runeLevels\[\k<rune>\]/
+            .exec(code.slice(runeUpdate.bodyStart, runeUpdate.bodyEnd))?.groups;
 
         if (settlement && quote && sources && ambrosia) {
             // Reuse the game's per-source calculation without raising the recorded highs or paying Quarks.
             // The synchronous debt quote also clears the game's event flag, which gates bell and event multipliers.
             const { global, key, keys, ledger, raw } = quote;
-            const preview = `\nwindow.__HS_getQuarkLedgerQuote??=(__hsTree,__hsIgnoreEvents)=>{\n` +
+            const withRunes = runeState && ledger === `${runeState.player}.quarkLedger`;
+            // Ambrosia changes levels gained from existing rune EXP. Run the native per-rune update, without its
+            // separate achievement pass, and restore the stored levels and achievement dirty flag afterwards.
+            const runeScope = withRunes ?
+                `\nconst __hsWithRuneLevels=(__hsAction)=>{\n` +
+                `const __hsRunes=${runeState.player}.runeLevels,__hsPrevious=__hsRunes.slice(),__hsDirty=${runeState.dirty};\n` +
+                `try{for(const __hsRune of __hsRunes.keys())${runeUpdate.fnName}(__hsRune);return __hsAction();}\n` +
+                `finally{for(const __hsRune of __hsPrevious.keys())__hsRunes[__hsRune]=__hsPrevious[__hsRune];${runeState.dirty}=__hsDirty;}\n};\n` +
+                `window.__HS_settleQuarksInActiveLoadout??=()=>__hsWithRuneLevels(${settlement.fnName});\n` : '';
+            const preview = `\nif(!window.__HS_getQuarkLedgerQuote){\n` + runeScope +
+                `window.__HS_getQuarkLedgerQuote=(__hsTree,__hsIgnoreEvents)=>{\n` +
                 `const __hsChanges=[];\n` +
                 (eventState ? `const __hsWasEvent=__hsIgnoreEvents&&${eventState};\n` : '') +
                 `try{\n` +
@@ -226,15 +241,18 @@ export function patchBundle(code, options = {}) {
                 `if(__hsTree)for(const [__hsKey,__hsUpgrade] of Object.entries(${ambrosia.name})){\n` +
                 `const __hsLevel=Math.min(__hsTree[__hsKey]??0,__hsUpgrade.maxLevel);\n` +
                 `if(__hsLevel!==__hsUpgrade.level){__hsChanges.push([__hsUpgrade,__hsUpgrade.level]);__hsUpgrade.level=__hsLevel;}\n}\n` +
+                (withRunes ? `return __hsWithRuneLevels(()=>{\n` : '') +
                 `${global}\nconst __hsRows=[];\nfor(const ${key} of ${keys}) __hsRows.push({key:${key},category:${sources.name}[${key}].category,` +
                 `awarded:${ledger}.awarded[${key}],projected:${raw}});\nreturn {rows:__hsRows,credited:{...${ledger}.credited}};\n` +
+                (withRunes ? `});\n` : '') +
                 `}finally{` +
                 (eventState ? `if(__hsIgnoreEvents)${eventState}=__hsWasEvent;\n` : '') +
-                `for(const [__hsUpgrade,__hsLevel] of __hsChanges)__hsUpgrade.level=__hsLevel;}\n};\n`;
+                `for(const [__hsUpgrade,__hsLevel] of __hsChanges)__hsUpgrade.level=__hsLevel;}\n};\n}\n`;
             code = code.slice(0, settlement.bodyStart) + preview + code.slice(settlement.bodyStart);
             if (primaryReset && primaryReset.bodyStart > settlement.bodyStart) primaryReset.bodyStart += preview.length;
             report.quarkLedgerQuote = true;
             report.quarkLedgerNoEventQuote = Boolean(eventState);
+            report.quarkLedgerLoadoutRunes = Boolean(withRunes);
             log('Patched native Quark Ledger quote');
         }
         if (settlement && primaryReset) {

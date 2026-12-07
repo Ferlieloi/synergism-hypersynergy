@@ -13,7 +13,7 @@ import { projectCorruptionTributes, type AscensionPayout } from './hs-corruption
 
 export const CORRUPTION_TARGETS = {
     cubes: 'Cubes', tesseracts: 'Tesseracts', hypercubes: 'Hypercubes',
-    platonics: 'Platonic cubes', hepteracts: 'Hepteracts',
+    platonics: 'Platonic cubes', hepteracts: 'Hepteracts', octeracts: 'Octeracts',
 } as const;
 export type CorruptionTarget = keyof typeof CORRUPTION_TARGETS;
 export const CORRUPTION_TARGET_ORDER: readonly CorruptionTarget[] = Object.keys(CORRUPTION_TARGETS) as CorruptionTarget[];
@@ -43,7 +43,8 @@ export function canEarnCorruptionTarget(api: HSGameDataAPI, data: GameData, targ
     return api.corruption.isCorruptionCubeUnlocked(level, target)
         && (target !== 'tesseracts' || data.challengecompletions[11] > 0)
         && (target !== 'hypercubes' || data.highestchallengecompletions[13] > 0)
-        && (target !== 'platonics' || data.highestchallengecompletions[14] > 0);
+        && (target !== 'platonics' || data.highestchallengecompletions[14] > 0)
+        && (target !== 'octeracts' || api.goldenQuark.actualGQUpgradeTotalLevels('octeractUnlock') > 0);
 }
 
 export function corruptionChallengeCaps(api: HSGameDataAPI, data: GameData): number[] {
@@ -116,6 +117,8 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
     const shardLog = shards.plus(1).log10();
     const c10TaxFactor = Math.log(1 + shardLog) / 300;
     const snapshotAPI = api.createCalculationSnapshot(baseline);
+    const hasOcteractCookie = target === 'octeracts' && (data.cubeUpgrades[70] ?? 0) > 0;
+    const hasDivinePack = target === 'octeracts' && api.goldenQuark.actualGQUpgradeTotalLevels('divinePack') > 0;
     const freeCrystalProducers = CRYSTAL_AUTOBUY_MILESTONES.map(milestone => api.getLevelMilestone(milestone));
     const startingCompletions = [0, 0, 0, 0, 0, 0, +(data.highestSingularityCount >= 4), +(data.highestSingularityCount >= 7),
         +(data.highestSingularityCount >= 10) + 4 * +(data.highestSingularityCount >= 15), +(data.highestSingularityCount >= 20), 0];
@@ -168,13 +171,21 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
             snapshotAPI.clearCache();
             const effective = api.corruption.getEffectiveCorruptionLevel(level);
             if (!canEarnCorruptionTarget(api, data, target, level)) return -Infinity;
+            const bankAndRate = Math.log10(snapshotAPI.calculateCubeBank() as number)
+                + Math.log10(api.corruption.getCorruptionCubeRate(target, effective));
+            const tau = api.goldenQuark.getGQUpgradeEffect('platonicTau', 'tauPower');
+            if (target === 'octeracts') {
+                // Vanilla Octeract income uses the active level for Cookie Upgrade 20 and Divine Pack.
+                const cookie = hasOcteractCookie ? Math.log10(1 + 0.2 * effective) : 0;
+                const divinePack = hasDivinePack ? Math.log10(1.3) * Math.min(10, Math.max(0, effective - 35)) : 0;
+                return (bankAndRate + cookie + divinePack) * tau;
+            }
             const platonicIndex = { cubes: 1, tesseracts: 2, hypercubes: 3, platonics: 4, hepteracts: 0 }[target];
             const platonicBonus = platonicIndex ? 1 + 0.01 * platonicIndex * effective * data.platonicUpgrades[platonicIndex] : 1;
             const tesseractBonus = target === 'tesseracts' ? 1 + 0.05 * (data.cubeUpgrades[38] ?? 0) * Math.min(20, effective) : 1;
-            return (Math.log10(snapshotAPI.calculateCubeBank() as number)
-                + Math.log10(api.corruption.getCorruptionCubeRate(target, effective))
+            return (bankAndRate
                 + Math.log10(platonicBonus) + Math.log10(tesseractBonus)
-                + Math.log10(1.01) * data.platonicUpgrades[15] * completions[9]) * api.goldenQuark.getGQUpgradeEffect('platonicTau', 'tauPower');
+                + Math.log10(1.01) * data.platonicUpgrades[15] * completions[9]) * tau;
         },
     };
 }

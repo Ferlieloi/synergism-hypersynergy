@@ -1,31 +1,39 @@
-import type { QuarkLedgerQuote } from '../../../types/hs-game-bridge';
+import type { QuarkLedgerCategory, QuarkLedgerQuote } from '../../../types/hs-game-bridge';
 
 export const QUARK_SWAP_COOLDOWN_MS = 60_000;
 export const QUARK_SWAP_MIN_GAIN = 0.01;
 export const QUARK_EXPIRY_WINDOW_MS = 1_500;
 
-export function quarkLedgerDebt({ rows }: QuarkLedgerQuote): number {
-    return rows.reduce((debt, row) => debt + Math.max(0, row.awarded - row.projected), 0);
+type CategoryTotals = Record<QuarkLedgerCategory, number>;
+
+export function quarkLedgerDebt({ rows }: QuarkLedgerQuote): CategoryTotals {
+    const debt = { primary: 0, miscellaneous: 0 };
+    for (const row of rows) debt[row.category] += Math.max(0, row.awarded - row.projected);
+    return debt;
 }
 
 /** Additional payable whole Quarks over what the active tree can settle. The game floors each category separately. */
-export function extraQuarksFromLoadout(active: QuarkLedgerQuote, loadout: QuarkLedgerQuote): number {
-    const payable = (quote: QuarkLedgerQuote) => {
-        const totals = { primary: 0, miscellaneous: 0 };
-        for (const row of quote.rows) totals[row.category] += Math.max(row.awarded, row.projected);
-        return {
-            primary: Math.max(quote.credited.primary, Math.floor(totals.primary)),
-            miscellaneous: Math.max(quote.credited.miscellaneous, Math.floor(totals.miscellaneous)),
-        };
+export function extraQuarksFromLoadout(active: QuarkLedgerQuote, loadout: QuarkLedgerQuote): CategoryTotals {
+    const current = { primary: 0, miscellaneous: 0 };
+    const projected = { primary: 0, miscellaneous: 0 };
+    const loadoutBySource = new Map(loadout.rows.map(row => [row.key, row.projected]));
+    for (const row of active.rows) {
+        const payable = Math.max(row.awarded, row.projected);
+        current[row.category] += payable;
+        projected[row.category] += Math.max(payable, loadoutBySource.get(row.key) ?? 0);
+    }
+    return {
+        primary: Math.max(active.credited.primary, Math.floor(projected.primary))
+            - Math.max(active.credited.primary, Math.floor(current.primary)),
+        miscellaneous: Math.max(active.credited.miscellaneous, Math.floor(projected.miscellaneous))
+            - Math.max(active.credited.miscellaneous, Math.floor(current.miscellaneous)),
     };
-    const current = payable(active);
-    const projected = payable(loadout);
-    return (projected.primary - current.primary) + (projected.miscellaneous - current.miscellaneous);
 }
 
-export function shouldCollectQuarks(gain: number, credited: number, elapsedMs: number, expiry: boolean): boolean {
-    return Number.isFinite(gain) && gain >= 1 && (expiry
-        || (elapsedMs >= QUARK_SWAP_COOLDOWN_MS && gain >= credited * QUARK_SWAP_MIN_GAIN));
+export function shouldCollectQuarks(gain: CategoryTotals, credited: CategoryTotals, elapsedMs: number, expiry: boolean): boolean {
+    const qualifies = (category: QuarkLedgerCategory) => Number.isFinite(gain[category]) && gain[category] >= 1
+        && (expiry || (elapsedMs >= QUARK_SWAP_COOLDOWN_MS && gain[category] >= credited[category] * QUARK_SWAP_MIN_GAIN));
+    return qualifies('primary') || qualifies('miscellaneous');
 }
 
 /** Each expiry can trigger once. Check only timestamps whose bonus is still active. */

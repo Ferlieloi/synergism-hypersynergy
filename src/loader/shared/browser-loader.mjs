@@ -51,7 +51,7 @@ export function startBrowserLoader(options) {
     if (window.HS_LOADER_INITIALIZED) return;
     window.HS_LOADER_INITIALIZED = true;
 
-    const loaderVersion = '4.15';
+    const loaderVersion = '4.16';
     const startTime = performance.now();
     const log = (...a) => console.log(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, 'color:#4af', ...a);
     const warn = (...a) => console.warn(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, 'color:#fa4', ...a);
@@ -464,6 +464,12 @@ export function startBrowserLoader(options) {
             );
             log('Game is loaded (offlineContainer visible or already closed)');
 
+            const previousTab = document.querySelector('[aria-current="page"]');
+            const restoreGameTab = () => {
+                const tab = document.getElementById('buildingstab') ?? previousTab;
+                if (tab?.isConnected) tab.click();
+            };
+
             // What the bundle patch applied (written by patchBundle). A missing patch only costs what it adds:
             // the mod still loads, with its fallbacks for what's missing (as for bookmarklet players).
             const patchReport = window.__HS_PATCH_REPORT || {};
@@ -532,9 +538,9 @@ export function startBrowserLoader(options) {
             }
 
             if (!stagePatched) {
-                // No stage to wait for: back to Buildings now (behind the popup when it's still open)
+                // No stage to wait for: restore the game tab now, behind the popup if it is still open.
                 if (exportPatched) {
-                    await clickWhenAvailable('buildingstab');
+                    restoreGameTab();
                     await new Promise(r => setTimeout(r, 300));
                 }
             } else if (!isOfflineOpen()) {
@@ -543,17 +549,16 @@ export function startBrowserLoader(options) {
                     log('Exposure complete — stage and export are ready');
                 }
 
-                // Return to Buildings tab so the game looks normal to the player.
-                await clickWhenAvailable('buildingstab');
+                restoreGameTab();
                 await new Promise(r => setTimeout(r, 300));
             } else {
                 // Popup kept open (autoDismissOfflinePopup is off): load the mod now, the stage
-                // gets exposed when the player closes the popup, then go back to Buildings.
+                // gets exposed when the player closes the popup, then restore the game tab.
                 log('Keeping offlineContainer open (autoDismissOfflinePopup is off) — stage will be exposed when it closes');
                 waitFor(() => window.__HS_EXPOSED, 24 * 3600 * 1000, '__HS_EXPOSED')
                     .then(() => {
                         log('Exposure complete — stage and export are ready');
-                        return clickWhenAvailable('buildingstab');
+                        restoreGameTab();
                     })
                     .catch(e => warn('Stage exposure after the offline popup failed:', e));
             }

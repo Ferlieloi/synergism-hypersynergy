@@ -11,30 +11,38 @@ const loaded = { exports: {} };
 new Function('module', outputFiles[0].text)(loaded);
 const { extraQuarksFromLoadout, pendingBonusExpiry, quarkLedgerDebt, shouldCollectQuarks } = loaded.exports;
 
-test('quark debt stays on each source when other sources overtake their records', () => {
-    const rows = [{ awarded: 100, projected: 75 }, { awarded: 150, projected: 200 }, { awarded: 50, projected: 25 }];
-    assert.equal(quarkLedgerDebt({ rows }), 50);
+test('quark debt stays on each source and is reported by category', () => {
+    const rows = [
+        { category: 'primary', awarded: 100, projected: 75 },
+        { category: 'primary', awarded: 150, projected: 200 },
+        { category: 'miscellaneous', awarded: 70, projected: 25 },
+    ];
+    assert.deepEqual(quarkLedgerDebt({ rows }), { primary: 25, miscellaneous: 45 });
 });
 
 test('projected settlement keeps higher records and floors rewards per category', () => {
     const credited = { primary: 121, miscellaneous: 20 };
     const rows = [
-        { category: 'primary', awarded: 100.2 },
-        { category: 'primary', awarded: 21.3 },
-        { category: 'miscellaneous', awarded: 20 },
+        { key: 'ants', category: 'primary', awarded: 100.2 },
+        { key: 'cubes', category: 'primary', awarded: 21.3 },
+        { key: 'export', category: 'miscellaneous', awarded: 20 },
     ];
     const project = values => ({ credited, rows: rows.map((row, i) => ({ ...row, projected: values[i] })) });
-    assert.equal(extraQuarksFromLoadout(project([90, 22.8, 20.7]), project([91, 23.8, 20.9])), 1);
-    assert.equal(extraQuarksFromLoadout(project([100, 25, 30]), project([100, 24, 30])), -1);
+    assert.deepEqual(extraQuarksFromLoadout(project([90, 22.8, 20.7]), project([91, 23.8, 20.9])), { primary: 1, miscellaneous: 0 });
+    assert.deepEqual(extraQuarksFromLoadout(project([100, 100, 20]), project([150, 21, 21])), { primary: 50, miscellaneous: 1 });
 });
 
-test('normal collection requires one percent and a minute, expiring bonus only needs a payable gain', () => {
-    assert.equal(shouldCollectQuarks(99, 10_000, 60_000, false), false);
-    assert.equal(shouldCollectQuarks(100, 10_000, 59_999, false), false);
-    assert.equal(shouldCollectQuarks(100, 10_000, 60_000, false), true);
-    assert.equal(shouldCollectQuarks(1, 10_000, 1_000, true), true);
-    assert.equal(shouldCollectQuarks(0, 10_000, 1_000, true), false);
-    assert.equal(shouldCollectQuarks(Infinity, 10_000, 60_000, true), false);
+test('normal collection requires one percent in either category and a minute', () => {
+    const credited = { primary: 1_000_000, miscellaneous: 10_000 };
+    const qualifies = (primary, miscellaneous, elapsed = 60_000, expiry = false) =>
+        shouldCollectQuarks({ primary, miscellaneous }, credited, elapsed, expiry);
+    assert.equal(qualifies(9_999, 99), false);
+    assert.equal(qualifies(0, 100, 59_999), false);
+    assert.equal(qualifies(0, 100), true);
+    assert.equal(qualifies(10_000, 0), true);
+    assert.equal(qualifies(0, 1, 1_000, true), true);
+    assert.equal(qualifies(0, 0, 1_000, true), false);
+    assert.equal(qualifies(Infinity, NaN, 60_000, true), false);
 });
 
 test('overlapping bells use the earliest pending expiry and skip expired or handled bells', () => {

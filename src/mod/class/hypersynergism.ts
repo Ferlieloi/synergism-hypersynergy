@@ -298,10 +298,9 @@ export class Hypersynergism {
         let attempts = 0;
         // Wait up to 30 seconds
         while (attempts < 300) {
-            // The tab appears before later game controls while the HTML is still
-            // parsing. Starting modules then can make their short element hooks
-            // time out on slower Steam launches.
-            if (document.readyState !== 'loading' && document.getElementById('buildingstab')) {
+            // Wait for parsing to finish so modules can find the later controls.
+            // The game can remove the Buildings button when the player hides it.
+            if (document.readyState !== 'loading' && document.getElementById('settingstab')) {
                 return true;
             }
             await new Promise(r => setTimeout(r, 100));

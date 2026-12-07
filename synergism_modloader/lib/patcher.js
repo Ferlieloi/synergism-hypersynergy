@@ -443,6 +443,7 @@ if(!window.__HS_EXPORT_EXPOSED){window.__HS_exportSynergism=${exportFn};` + (exp
   report.quarkLedger = false;
   report.quarkLedgerQuote = false;
   report.quarkLedgerNoEventQuote = false;
+  report.quarkLedgerLoadoutRunes = false;
   try {
     const settlement = findEnclosingFunction(
       code,
@@ -476,10 +477,27 @@ if(!window.__HS_EXPORT_EXPOSED){window.__HS_exportSynergism=${exportFn};` + (exp
       "event state for Quark Ledger quote"
     );
     const eventState = syncEvent && /(?<flag>[\w$]+\.isEvent)\s*!==/.exec(code.slice(syncEvent.bodyStart, syncEvent.bodyEnd))?.groups?.flag;
+    const runeUpdate = ambrosia && findEnclosingFunction(
+      code,
+      /\.runeLevels\[[\w$]+\]\s*=/g,
+      [".runeEXP[", ".costCoefficient", ".log10(", ".eq("],
+      "rune level update for Quark Ledger"
+    );
+    const runeState = runeUpdate && /(?<player>[\w$]+)\.runeLevels\[(?<rune>[\w$]+)\]\s*=\s*[\w$]+\s*[;,]\s*(?<dirty>[\w$]+)\s*(?:\|\|=\s*|\|\|\s*\(\s*\k<dirty>\s*=\s*)[\w$]+\s*!==\s*\k<player>\.runeLevels\[\k<rune>\]/.exec(code.slice(runeUpdate.bodyStart, runeUpdate.bodyEnd))?.groups;
     if (settlement && quote && sources && ambrosia) {
       const { global, key, keys, ledger, raw } = quote;
+      const withRunes = runeState && ledger === `${runeState.player}.quarkLedger`;
+      const runeScope = withRunes ? `
+const __hsWithRuneLevels=(__hsAction)=>{
+const __hsRunes=${runeState.player}.runeLevels,__hsPrevious=__hsRunes.slice(),__hsDirty=${runeState.dirty};
+try{for(const __hsRune of __hsRunes.keys())${runeUpdate.fnName}(__hsRune);return __hsAction();}
+finally{for(const __hsRune of __hsPrevious.keys())__hsRunes[__hsRune]=__hsPrevious[__hsRune];${runeState.dirty}=__hsDirty;}
+};
+window.__HS_settleQuarksInActiveLoadout??=()=>__hsWithRuneLevels(${settlement.fnName});
+` : "";
       const preview = `
-window.__HS_getQuarkLedgerQuote??=(__hsTree,__hsIgnoreEvents)=>{
+if(!window.__HS_getQuarkLedgerQuote){
+` + runeScope + `window.__HS_getQuarkLedgerQuote=(__hsTree,__hsIgnoreEvents)=>{
 const __hsChanges=[];
 ` + (eventState ? `const __hsWasEvent=__hsIgnoreEvents&&${eventState};
 ` : "") + `try{
@@ -488,18 +506,22 @@ const __hsChanges=[];
 const __hsLevel=Math.min(__hsTree[__hsKey]??0,__hsUpgrade.maxLevel);
 if(__hsLevel!==__hsUpgrade.level){__hsChanges.push([__hsUpgrade,__hsUpgrade.level]);__hsUpgrade.level=__hsLevel;}
 }
-${global}
+` + (withRunes ? `return __hsWithRuneLevels(()=>{
+` : "") + `${global}
 const __hsRows=[];
 for(const ${key} of ${keys}) __hsRows.push({key:${key},category:${sources.name}[${key}].category,awarded:${ledger}.awarded[${key}],projected:${raw}});
 return {rows:__hsRows,credited:{...${ledger}.credited}};
-}finally{` + (eventState ? `if(__hsIgnoreEvents)${eventState}=__hsWasEvent;
+` + (withRunes ? `});
+` : "") + `}finally{` + (eventState ? `if(__hsIgnoreEvents)${eventState}=__hsWasEvent;
 ` : "") + `for(const [__hsUpgrade,__hsLevel] of __hsChanges)__hsUpgrade.level=__hsLevel;}
 };
+}
 `;
       code = code.slice(0, settlement.bodyStart) + preview + code.slice(settlement.bodyStart);
       if (primaryReset && primaryReset.bodyStart > settlement.bodyStart) primaryReset.bodyStart += preview.length;
       report.quarkLedgerQuote = true;
       report.quarkLedgerNoEventQuote = Boolean(eventState);
+      report.quarkLedgerLoadoutRunes = Boolean(withRunes);
       log("Patched native Quark Ledger quote");
     }
     if (settlement && primaryReset) {
@@ -1289,7 +1311,7 @@ function startBrowserLoader(options) {
   const { dev = false } = options || {};
   if (window.HS_LOADER_INITIALIZED) return;
   window.HS_LOADER_INITIALIZED = true;
-  const loaderVersion = "4.15";
+  const loaderVersion = "4.16";
   const startTime = performance.now();
   const log = (...a) => console.log(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, "color:#4af", ...a);
   const warn = (...a) => console.warn(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, "color:#fa4", ...a);
@@ -1584,6 +1606,11 @@ function startBrowserLoader(options) {
         "offlineContainer to become visible"
       );
       log("Game is loaded (offlineContainer visible or already closed)");
+      const previousTab = document.querySelector('[aria-current="page"]');
+      const restoreGameTab = () => {
+        const tab = document.getElementById("buildingstab") ?? previousTab;
+        if (tab?.isConnected) tab.click();
+      };
       const patchReport = window.__HS_PATCH_REPORT || {};
       const stagePatched = patchReport.stage !== false;
       const exportPatched = patchReport.export !== false;
@@ -1635,7 +1662,7 @@ function startBrowserLoader(options) {
       }
       if (!stagePatched) {
         if (exportPatched) {
-          await clickWhenAvailable("buildingstab");
+          restoreGameTab();
           await new Promise((r) => setTimeout(r, 300));
         }
       } else if (!isOfflineOpen()) {
@@ -1643,13 +1670,13 @@ function startBrowserLoader(options) {
         if (await waitOrWarn(() => window.__HS_EXPOSED, "__HS_EXPOSED")) {
           log("Exposure complete — stage and export are ready");
         }
-        await clickWhenAvailable("buildingstab");
+        restoreGameTab();
         await new Promise((r) => setTimeout(r, 300));
       } else {
         log("Keeping offlineContainer open (autoDismissOfflinePopup is off) — stage will be exposed when it closes");
         waitFor(() => window.__HS_EXPOSED, 24 * 3600 * 1e3, "__HS_EXPOSED").then(() => {
           log("Exposure complete — stage and export are ready");
-          return clickWhenAvailable("buildingstab");
+          restoreGameTab();
         }).catch((e) => warn("Stage exposure after the offline popup failed:", e));
       }
       await loadMod();

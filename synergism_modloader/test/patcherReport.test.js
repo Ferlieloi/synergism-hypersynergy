@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { patchBundle } = require('../lib/patcher.js')
 
-const BROWSER_PATCHES = ['export', 'exportOutput', 'quarkLedger', 'quarkLedgerQuote', 'quarkLedgerNoEventQuote', 'stage', 'rebornELOETA', 'player', 'talismans', 'getMaxChallenges', 'ascensionPayout', 'platonicUpgradeQuote', 'projectedPlatonicUpgradeQuote', 'tack', 'dialogHook',
+const BROWSER_PATCHES = ['export', 'exportOutput', 'quarkLedger', 'quarkLedgerQuote', 'quarkLedgerNoEventQuote', 'quarkLedgerLoadoutRunes', 'stage', 'rebornELOETA', 'player', 'talismans', 'getMaxChallenges', 'ascensionPayout', 'platonicUpgradeQuote', 'projectedPlatonicUpgradeQuote', 'tack', 'dialogHook',
     'validateBlueberryTree', 'saveImportHook', 'manualAscension', 'consumables', 'pcoinLevels', 'quarkBonus', 'globalEvent', 'headerModules', 'saveSeedCap', 'headerChallengeSize', 'headerButtons', 'headerLongPress']
 
 const patch = (code, options = {}) => {
@@ -127,7 +127,7 @@ test('quark ledger exposes settlement and reports Ant awards before the primary 
     assert.equal(window.__HS_PATCH_REPORT.quarkLedgerQuote, false);
 });
 
-test('native Quark quote can omit event bonuses and restores the current tree and event state', () => {
+test('native Quark quote and loadout settlement recalculate runes and restore the game state', () => {
     const window = {};
     const { patched } = patch(`
         const $modules = {
@@ -137,7 +137,19 @@ test('native Quark quote can omit event bonuses and restores the current tree an
         const $sources = { ants: { category: 'primary', allTimeLeaderboard: true },
             cubes: { category: 'primary', cubeToQuark: true }, synthesis: { category: 'miscellaneous', subatomicShavings: true } };
         const $keys = ['ants'];
-        const $player = { quarkLedger: { base: { ants: 10 }, awarded: { ants: 200 }, credited: { primary: 200 } } };
+        const $player = {
+            quarkLedger: { base: { ants: 10 }, awarded: { ants: 200 }, credited: { primary: 200 } },
+            runeLevels: [2], runeEXP: [100],
+        };
+        const $rune = { costCoefficient: 1 };
+        const $nextLevel = () => ({ eq: () => false });
+        let $dirty = false;
+        const $updateRuneLevel = $id => {
+            const $previous = $player.runeLevels[$id];
+            const $level = Math.floor($modules.ambrosiaTutorial.level * Math.log10($player.runeEXP[$id] / $rune.costCoefficient) / 2);
+            $nextLevel($id, $level + 1).eq(0) ? $player.runeLevels[$id] = $level + 1 : $player.runeLevels[$id] = $level;
+            $dirty ||= $previous !== $player.runeLevels[$id];
+        };
         const $globals = { isEvent: true };
         const $eventBuffs = new Map();
         const $syncEvent = () => {
@@ -146,7 +158,7 @@ test('native Quark quote can omit event bonuses and restores the current tree an
             if ($globals.isEvent !== previous) return true;
         };
         const $global = () => (1 + $modules.ambrosiaQuarks1.level) * ($globals.isEvent ? 1.5 : 1);
-        const $source = () => 1 + $modules.ambrosiaTutorial.level;
+        const $source = () => 1 + $player.runeLevels[0];
         const $settle = () => {
             const $mult = $global();
             for (const $key of $keys) {
@@ -155,20 +167,34 @@ test('native Quark quote can omit event bonuses and restores the current tree an
             $player.quarksThisSingularity = 0;
             $player.quarkLedger.credited['primary'] += 0;
         };
-        return { $modules, $player, $settle, $globals };
+        return { $modules, $player, $settle, $globals, dirty: () => $dirty };
     `);
     const game = new Function('window', patched)(window);
     game.$settle();
     assert.equal(window.__HS_PATCH_REPORT.quarkLedgerQuote, true);
     assert.equal(window.__HS_PATCH_REPORT.quarkLedgerNoEventQuote, true);
+    assert.equal(window.__HS_PATCH_REPORT.quarkLedgerLoadoutRunes, true);
     const tree = { ambrosiaQuarks1: 5 };
     const quote = window.__HS_getQuarkLedgerQuote(tree, true);
     assert.deepEqual(quote, { rows: [{ key: 'ants', category: 'primary', awarded: 200, projected: 50 }], credited: { primary: 200 } });
     assert.equal(window.__HS_getQuarkLedgerQuote(tree).rows[0].projected, 75);
+    game.$player.runeLevels[0] = 15;
+    assert.deepEqual(window.__HS_getQuarkLedgerQuote(tree, true), quote);
     assert.equal(window.__HS_getQuarkLedgerQuote().rows[0].projected, 180);
     assert.equal(game.$player.quarkLedger.awarded.ants, 200);
+    assert.deepEqual(game.$player.runeLevels, [15]);
+    assert.equal(game.dirty(), false);
+    game.$modules.ambrosiaTutorial.level = 5;
+    window.__HS_settleQuarksInActiveLoadout();
+    assert.equal(game.$player.quarkLedger.awarded.ants, 360);
+    assert.deepEqual(game.$player.runeLevels, [15]);
+    assert.equal(game.dirty(), false);
+    game.$modules.ambrosiaTutorial.level = 2;
     game.$player.quarkLedger.base = null;
     assert.throws(() => window.__HS_getQuarkLedgerQuote(tree, true), TypeError);
+    assert.throws(() => window.__HS_settleQuarksInActiveLoadout(), TypeError);
+    assert.deepEqual(game.$player.runeLevels, [15]);
+    assert.equal(game.dirty(), false);
     assert.equal(game.$globals.isEvent, true);
     assert.equal(game.$modules.ambrosiaTutorial.level, 2);
     assert.equal(game.$modules.ambrosiaQuarks1.level, 3);

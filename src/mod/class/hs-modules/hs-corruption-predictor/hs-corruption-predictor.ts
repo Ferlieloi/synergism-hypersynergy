@@ -22,7 +22,7 @@ const TARGET_PREFERENCE_KEY = 'corruption-predictor-target';
 const ESTIMATE_TITLE = 'Estimate the yield after four C1–C10 sweeps.';
 const ASSUMPTIONS = 'Models automatic purchases, rune XP and ant growth. Research stays fixed.';
 const RESOURCE_SHORT_LABELS: Record<CorruptionTarget, string> = {
-    cubes: 'Cu', tesseracts: 'Te', hypercubes: 'Hy', platonics: 'Pl', hepteracts: 'He',
+    cubes: 'Cu', tesseracts: 'Te', hypercubes: 'Hy', platonics: 'Pl', hepteracts: 'He', octeracts: 'Oc',
 };
 
 interface PredictorControls {
@@ -153,12 +153,16 @@ export class HSCorruptionPredictor extends HSModule {
     }
 
     #target(): CorruptionTarget {
-        return this.#preference === 'auto' ? this.#available.at(-1) ?? 'cubes' : this.#preference;
+        return this.#preference === 'auto' ? this.#autoTarget() ?? 'cubes' : this.#preference;
+    }
+
+    #autoTarget(): CorruptionTarget | undefined {
+        return this.#available.filter(target => target !== 'octeracts').at(-1);
     }
 
     #preferenceLabel(preference: TargetPreference): string {
         if (preference !== 'auto') return CORRUPTION_TARGETS[preference];
-        const highest = this.#available.at(-1);
+        const highest = this.#autoTarget();
         return highest ? `Auto · ${CORRUPTION_TARGETS[highest]}` : 'Auto';
     }
 
@@ -240,10 +244,11 @@ export class HSCorruptionPredictor extends HSModule {
         this.#refreshTargets();
         const target = this.#target();
         const targetName = CORRUPTION_TARGETS[target];
+        const estimate = target === 'octeracts' ? 'octeract income' : `${targetName.toLowerCase()} yield`;
         if (surface === 'page') this.#page?.result.replaceChildren();
         this.#busy = true;
         this.#renderBusy();
-        this.#showStatus(controls.status, `Estimating ${targetName.toLowerCase()} yield…`);
+        this.#showStatus(controls.status, `Estimating ${estimate}…`);
         try {
             if (!HSUtils.isGameLoaded()) throw new Error('Wait for the save to finish loading.');
             const api = HSModuleRegistry.getModule('HSGameDataAPI');
@@ -274,14 +279,14 @@ export class HSCorruptionPredictor extends HSModule {
             };
             const result = await searchCorruption({ data, context: api.getCalculationContext(), target, payout }, surface === 'page');
             assertCurrent();
-            if (!result) throw new Error(`No ${targetName.toLowerCase()} yield is predicted. Check C10 progression.`);
+            if (!result) throw new Error(`No ${estimate} is predicted. Check C10 progression.`);
             const { best, current } = result;
             if (surface === 'quickbar') {
                 const kept = this.#applyLevel(best.level);
                 this.#showStatus(controls.status, `Next ascension set to ${kept}`);
             } else if (current) {
                 this.#showStatus(controls.status, '');
-                this.#showResult(best, current, targetName, assertCurrent);
+                this.#showResult(best, current, target === 'octeracts' ? 'Octeracts/hour' : targetName, assertCurrent);
             }
         } catch (error) {
             this.#reportError(controls.status, error);

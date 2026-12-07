@@ -368,6 +368,38 @@ async function main() {
     targetData.corruptions.highestCleared = 18;
     targetData.challenge15Exponent = 1e15;
     assert.equal(eligibleTargets().at(-1), 'hepteracts', 'hepteracts require the C15 reward and an allowed level of at least 20');
+    const octeractData = structuredClone(targetData);
+    octeractData.corruptions.highestCleared = 60;
+    octeractData.cubeUpgrades[39] = 10;
+    octeractData.cubeUpgrades[70] = 1;
+    octeractData.goldenQuarkUpgrades.octeractUnlock = { goldenQuarksInvested: 0, freeLevel: 0 };
+    const lockedOcteracts = api.createCalculationSnapshot(octeractData);
+    assert.equal(canEarnCorruptionTarget(lockedOcteracts, octeractData, 'octeracts', 60), false);
+    octeractData.goldenQuarkUpgrades.octeractUnlock.goldenQuarksInvested = lockedOcteracts.goldenQuark.getGQUpgradeCumulativeCost('octeractUnlock', 1);
+    octeractData.goldenQuarkUpgrades.divinePack = {
+        goldenQuarksInvested: lockedOcteracts.goldenQuark.getGQUpgradeCumulativeCost('divinePack', 1), freeLevel: 0,
+    };
+    const octeractAPI = api.createCalculationSnapshot(octeractData);
+    assert.equal(canEarnCorruptionTarget(octeractAPI, octeractData, 'octeracts', 34), false);
+    assert.equal(canEarnCorruptionTarget(octeractAPI, octeractData, 'octeracts', 35), true);
+    const octeractModel = buildCorruptionPredictionModel(octeractAPI, octeractData, 'octeracts');
+    const hepteractComparison = buildCorruptionPredictionModel(octeractAPI, octeractData, 'hepteracts');
+    const completions = [0, ...Array(10).fill(20)];
+    const oneFewerC10 = [...completions];
+    oneFewerC10[10]--;
+    const octeractEffectiveLevel = octeractAPI.corruption.getEffectiveCorruptionLevel(60);
+    const octeractTau = octeractAPI.goldenQuark.getGQUpgradeEffect('platonicTau', 'tauPower');
+    const octeractGain = octeractModel.rewardLog10(61, oneFewerC10) - octeractModel.rewardLog10(60, completions);
+    const cookieGain = (1 + 0.2 * (octeractEffectiveLevel + 1)) / (1 + 0.2 * octeractEffectiveLevel);
+    const expectedOcteractGain = octeractTau * Math.log10(1.05 / 1.07 * cookieGain);
+    assert.ok(Math.abs(octeractGain - expectedOcteractGain) < 1e-12 && octeractGain < 0);
+    assert.ok(hepteractComparison.rewardLog10(61, oneFewerC10) > hepteractComparison.rewardLog10(60, completions),
+        'the same increase can favor Hepteracts while hurting Octeract income');
+    const withoutDivine = structuredClone(octeractData);
+    withoutDivine.goldenQuarkUpgrades.divinePack.goldenQuarksInvested = 0;
+    const withoutDivineModel = buildCorruptionPredictionModel(api.createCalculationSnapshot(withoutDivine), withoutDivine, 'octeracts');
+    assert.ok(Math.abs(octeractModel.rewardLog10(60, completions) - withoutDivineModel.rewardLog10(60, completions)
+        - 10 * octeractTau * Math.log10(1.3)) < 1e-12, 'Divine Pack caps at ten effective levels above 35');
     assert.deepEqual(corruptionChallengeCaps(api, data).slice(6), [150,150,150,150,150], 'all three GQ extensions contribute their missing 20 completions');
     const huge = { ...finite, ascendShards: Decimal.fromMantissaExponent_noNormalize(2, 1e90),
         nested: [{value: Decimal.fromMantissaExponent_noNormalize(3,1e100)}] };
