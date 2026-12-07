@@ -27,6 +27,74 @@
   ],
   "entries": [
     {
+      "id": "live-2.15.1a",
+      "version": "2.15.1a",
+      "channel": "live",
+      "repository": "Ferlieloi/synergism-hypersynergy",
+      "commit": "74ef9d7c12301f48a13e78d32327f2431a787a9b",
+      "previous_commit": "c8d457bbf31044ce1d2b923a5c536e2838f280e0",
+      "date": "2026-12-07",
+      "date_kind": "tag",
+      "status": "tagged",
+      "release_url": null,
+      "sources": [
+        {
+          "label": "Git tag",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/tree/v2.15.1a"
+        },
+        {
+          "label": "Release build",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/commit/74ef9d7c12301f48a13e78d32327f2431a787a9b"
+        }
+      ],
+      "notes": [
+        "Steam players can use Patch & launch to pick up the updated game hooks."
+      ],
+      "changes": [
+        {
+          "type": "added",
+          "text": "Auto-collect Quark Ledger gains briefly equips your Auto-Sing Quark loadout, claims extra Quarks and restores your previous loadout. Enable it under Mod Settings → QoL → Quark Ledger. It normally needs 1% extra Quarks and waits 60 seconds between swaps. It can collect any extra Quark before a scheduled bell or global event bonus drops. Swaps reset Ambrosia bar progress.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/23011db368a928945c24892c6193812f549cbcee"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Shop → Quark Ledger shows HS Quark debt at current bonuses, based on your configured Auto-Sing Quark loadout. If no loadout is set, the row points you to the setting.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/23011db368a928945c24892c6193812f549cbcee"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "Auto-Sing startup migration messages now appear only in the Log. Valid strategies are saved after migration even if another stored strategy needs repair.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/23011db368a928945c24892c6193812f549cbcee"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "Fixed recurring Quark Shop cache misses for Infinite Shop Upgrades 2 and Purple Honey Luck Free Levels.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/23011db368a928945c24892c6193812f549cbcee"
+          ]
+        }
+      ],
+      "contributors": [
+        {
+          "id": "Ferlieloi",
+          "roles": [
+            "changes",
+            "release"
+          ],
+          "commits": [
+            "23011db368a928945c24892c6193812f549cbcee",
+            "74ef9d7c12301f48a13e78d32327f2431a787a9b"
+          ]
+        }
+      ]
+    },
+    {
       "id": "live-2.15.1",
       "version": "2.15.1",
       "channel": "live",

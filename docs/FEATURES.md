@@ -778,7 +778,19 @@ Adds an estimated wait and the longest resource requirement.
 
 Shop helpers allocate a chosen budget and remember which completed upgrades you want out of the way.
 
-**Sources for this category:** [gq-distributor.md](https://github.com/Ferlieloi/synergism-hypersynergy/blob/master/docs/features/gq-distributor.md) · [hs-qol-buttons.ts](https://github.com/Ferlieloi/synergism-hypersynergy/blob/master/src/mod/class/hs-modules/hs-qol-buttons/hs-qol-buttons.ts)
+**Sources for this category:** [gq-distributor.md](https://github.com/Ferlieloi/synergism-hypersynergy/blob/master/docs/features/gq-distributor.md) · [quark-ledger.md](https://github.com/Ferlieloi/synergism-hypersynergy/blob/master/docs/features/quark-ledger.md) · [hs-qol-buttons.ts](https://github.com/Ferlieloi/synergism-hypersynergy/blob/master/src/mod/class/hs-modules/hs-qol-buttons/hs-qol-buttons.ts)
+
+### Quark Ledger debt and loadout collection
+
+Shows debt at current bonuses in your Auto-Sing Quark loadout and can briefly equip that loadout to collect extra Quarks.
+
+**Where:** Shop → Quark Ledger and Mod Settings → QoL → Quark Ledger
+
+- Set a Quark loadout under Auto-Sing → Ambrosia loadouts. Debt shows how far each recorded source is ahead of what that loadout would earn now.
+- Auto-collection is off by default. It normally needs 1% more Quarks and waits one minute between swaps. It can collect any extra Quarks before a scheduled bell or global event bonus drops.
+- The mod restores your previous tree after collection. The game's loadout switches reset Ambrosia bar progress.
+
+**Related settings:** [Auto-collect Quark Ledger gains](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#autoQuarkLoadout) · [Show Quark debt](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#showQuarkDebt)
 
 ### Buy MAX in the GQ purchase dialog
 
