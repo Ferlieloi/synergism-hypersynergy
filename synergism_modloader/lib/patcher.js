@@ -1277,7 +1277,7 @@ function startBrowserLoader(options) {
   const { dev = false } = options || {};
   if (window.HS_LOADER_INITIALIZED) return;
   window.HS_LOADER_INITIALIZED = true;
-  const loaderVersion = "4.13";
+  const loaderVersion = "4.14";
   const startTime = performance.now();
   const log = (...a) => console.log(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, "color:#4af", ...a);
   const warn = (...a) => console.warn(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, "color:#fa4", ...a);
