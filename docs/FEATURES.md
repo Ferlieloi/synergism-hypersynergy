@@ -555,7 +555,7 @@ Estimates which corruption level gives the most of your chosen reward on the nex
 
 **Availability and limits**
 
-- Requires corruption and Instant Challenge II. In an Exalt, clear C11 again first.
+- Requires corruption. In an Exalt, clear C11 again first. Predictions account for the slower challenge clears before Instant Challenge II.
 - Challenge completions and rewards are estimates. Leave any active ascension challenge before calculating.
 
 ### Current and next corruption level
@@ -698,6 +698,7 @@ Spends stock so final hepteract balances follow your configured ratios.
 
 - Ratios compare the Hepteract value of balances, not raw unit counts. A zero leaves a type alone; Match current derives ratios from current capacities.
 - The panel remembers ratios and its open/closed state. It lists locked types and logs each run's status.
+- Enable Distribute on manual ascension to apply your saved plan after Ascend or Shift+A. The setting is off by default.
 - The most under-target type receives its next fill/expand step. If that step cannot be paid, the run normally stops instead of overspending on cheaper types.
 
 ![The Hepteract Distributor panel with a ratio per hepteract type](res/features/hepteract-distributor@2x.webp)
@@ -706,7 +707,7 @@ Spends stock so final hepteract balances follow your configured ratios.
 
 - Uses repeated ascensions and native Auto craft. Requires a patched game (Tampermonkey or Steam loader) and at least one singularity; unavailable during AutoSing and in limited-ascension/time Exalts. Quark hepteracts are excluded.
 
-**Related settings:** [Hepteract Distributor](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#enableHepteractDistributor) · [Hepteract Distributor saved ratios](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hepteractDistributorRatios) · [Hepteract Distributor panel open](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hepteractDistributorOpen)
+**Related settings:** [Hepteract Distributor](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#enableHepteractDistributor) · [Distribute on manual ascension](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hepteractDistributorOnAscension) · [Hepteract Distributor saved ratios](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hepteractDistributorRatios) · [Hepteract Distributor panel open](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hepteractDistributorOpen)
 
 ### Keep a scaling Hepteract reserve
 
@@ -763,11 +764,15 @@ Adds an estimated wait and the longest resource requirement.
 **Where:** Hover a Platonic upgrade
 
 - Reports a duration, ready now, ready after ascending, or unknown when only unestimated resources remain.
-- Includes cube income and the resource cost of missing Abyss Hepteracts, with a reminder to craft them when relevant.
+- Includes cube income and the resource cost of missing Abyss Hepteracts, with a reminder to craft or expand them when relevant.
+- In Exalt 10, the current-build estimate uses the observed pace of the ascension clock. Select Bar fills, Cubes, and ESR2 loadouts in Settings → QoL → Hepteracts to see a second estimate. A Cubes loadout with ESR2 also sets the purchase price.
 
 **Availability and limits**
 
 - Offerings and Obtainium shortages are reported but not timed. Limited-time Exalt overtime is warned about rather than modeled.
+- The second Exalt 10 estimate needs the updated game patch and has been exercised in a simulated Exalt 10 setup.
+
+**Related settings:** [Exalt 10 Platonic ETA – Bar fills](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#platonicExalt10BarLoadout) · [Exalt 10 Platonic ETA – Cubes](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#platonicExalt10CubeLoadout) · [Exalt 10 Platonic ETA – ESR2](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#platonicExalt10CostLoadout)
 
 ## Golden Quarks & shop preferences
 

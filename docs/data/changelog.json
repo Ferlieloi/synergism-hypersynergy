@@ -27,6 +27,117 @@
   ],
   "entries": [
     {
+      "id": "live-2.15.1",
+      "version": "2.15.1",
+      "channel": "live",
+      "repository": "Ferlieloi/synergism-hypersynergy",
+      "commit": "c8d457bbf31044ce1d2b923a5c536e2838f280e0",
+      "previous_commit": "61aa23b8328f66779861ddf0d91b2d1f36a819d8",
+      "date": "2026-12-07",
+      "date_kind": "tag",
+      "status": "tagged",
+      "release_url": null,
+      "sources": [
+        {
+          "label": "Git tag",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/tree/v2.15.1"
+        },
+        {
+          "label": "Release build",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/commit/c8d457bbf31044ce1d2b923a5c536e2838f280e0"
+        }
+      ],
+      "notes": [
+        "Steam players can use Patch & launch to pick up the updated game hooks.",
+        "The Exalt 10 estimates were checked in a simulated setup and still need testing in active runs."
+      ],
+      "changes": [
+        {
+          "type": "added",
+          "text": "The Hepteract Distributor can run after Ascend or Shift+A. Turn on Distribute on manual ascension in the Distributor or Mod Settings → QoL → Hepteracts.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/0631d77ecd18476c8456cb7e2175769f8136689f"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "The Ant Altar shows a Reborn ELO countdown when instant Immortal ELO is active. The forecast accounts for production, purchases and eligible Ant Masteries.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/bf3bd22bd4a5f0d1adcffe6f0dd80036b953fbd1",
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/b4dc4051954bccff52bccba47c050252da34faac",
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/fa7af5048506931748eff896412771c37583a1df"
+          ]
+        },
+        {
+          "type": "changed",
+          "text": "Platonic upgrade tooltips use the game's exact prices and call out Abyss Hepteract crafting or expansion. In Exalt 10, the ETA uses bar-earned time. Set Bar fills, Cubes and ESR2 loadouts for a second estimate. A Cubes loadout with ESR2 also sets the price.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/fa7af5048506931748eff896412771c37583a1df",
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/0631d77ecd18476c8456cb7e2175769f8136689f"
+          ]
+        },
+        {
+          "type": "changed",
+          "text": "Auto-Sing uses the Quark Ledger for its final payout and Ant Quark stats. It uses ADD at the start and leaves the daily Export and TIME rewards for you to claim.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/0557a2cfefc703055d36c81a587db65027bbcb03",
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/fa7af5048506931748eff896412771c37583a1df"
+          ]
+        },
+        {
+          "type": "changed",
+          "text": "The Corruption Predictor works after clearing C11 without Instant Challenge II and models the slower challenge clears and resets.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/fa7af5048506931748eff896412771c37583a1df"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "The Heater accounts for Talisman Power and Horse Shoe in luck and penalty calculations, fixes several resource speed calculations, and improves the Blue Ambrosia search at limited budgets.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/75c8f223d9de9a7a3aa2d2e28aada178da8b2ca0",
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/fa7af5048506931748eff896412771c37583a1df"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "Updated Synergism 4.4.2 prices and formulas for Golden Quark upgrades, shop bonuses, vouchers, Ambrosia and corruption scaling.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/0557a2cfefc703055d36c81a587db65027bbcb03",
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/fa7af5048506931748eff896412771c37583a1df"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "The Rune quickbar uses the current autobuy controls and respects their unlocks. Subtab Memory remembers Shop and Quark Ledger.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/0557a2cfefc703055d36c81a587db65027bbcb03",
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/fa7af5048506931748eff896412771c37583a1df"
+          ]
+        }
+      ],
+      "contributors": [
+        {
+          "id": "Ferlieloi",
+          "roles": [
+            "changes",
+            "merge",
+            "release"
+          ],
+          "commits": [
+            "0631d77ecd18476c8456cb7e2175769f8136689f",
+            "bf3bd22bd4a5f0d1adcffe6f0dd80036b953fbd1",
+            "b4dc4051954bccff52bccba47c050252da34faac",
+            "fa7af5048506931748eff896412771c37583a1df",
+            "0557a2cfefc703055d36c81a587db65027bbcb03",
+            "75c8f223d9de9a7a3aa2d2e28aada178da8b2ca0",
+            "57536f2d42b74132eb5c71a8c2e34280e728222c",
+            "c8d457bbf31044ce1d2b923a5c536e2838f280e0"
+          ]
+        }
+      ]
+    },
+    {
       "id": "live-2.15.0",
       "version": "2.15.0",
       "channel": "live",
