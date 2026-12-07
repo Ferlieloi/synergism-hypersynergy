@@ -625,6 +625,7 @@ if(!window.__HS_CHALLENGES_EXPOSED){window.__HS_getMaxChallenges=${gmcFn};window
     warn("Error while patching ascension payout", e);
   }
   report.platonicUpgradeQuote = false;
+  report.projectedPlatonicUpgradeQuote = false;
   try {
     const quote = findEnclosingFunction(
       code,
@@ -633,7 +634,50 @@ if(!window.__HS_CHALLENGES_EXPOSED){window.__HS_getMaxChallenges=${gmcFn};window
       "Platonic upgrade quote"
     );
     if (quote) {
-      code = exposeFunction(code, quote, "__HS_getPlatonicUpgradeQuote").code;
+      const projectionLabel = "projectedPlatonicUpgradeQuote";
+      const price = findEnclosingFunction(
+        code,
+        /["']Platonic Costs["']/g,
+        ["priceMult", "Math.pow", "1.25"],
+        projectionLabel
+      );
+      if (price && !ambiguous.includes(projectionLabel)) {
+        const priceBody = code.slice(price.bodyStart, price.bodyEnd);
+        const quoteBody = code.slice(quote.bodyStart, quote.bodyEnd);
+        const costCall = /[a-zA-Z_$][\w$]*\(\s*["']Platonic Costs["']\s*\)/g;
+        const priceName = price.fnName.replace(/\$/g, "\\$");
+        const priceCall = new RegExp(`(?<![\\w$.])${priceName}\\([^(),]+,[^(),]+\\)`, "g");
+        const buyMax = /[a-zA-Z_$][\w$]*\.maxPlatToggle\b/g;
+        const projectedPenalty = "__hsPlatonicPenalty";
+        const changes = [];
+        for (const [fn, body, edits] of [
+          [price, priceBody, [[costCall, (call) => `(${projectedPenalty}??${call})`]]],
+          [quote, quoteBody, [
+            [priceCall, (call) => `${call.slice(0, -1)},${projectedPenalty})`],
+            [buyMax, (toggle) => `(${projectedPenalty}===void 0&&${toggle})`]
+          ]]
+        ]) {
+          const start = Math.max(0, fn.bodyStart - 300);
+          const header = code.slice(start, fn.bodyStart);
+          const parameters = new RegExp(`(${PARAMS}|[a-zA-Z_$][\\w$]*)\\s*(?:=>\\s*)?\\{$`).exec(header);
+          if (!parameters || edits.some(([pattern]) => [...body.matchAll(pattern)].length !== 1)) break;
+          const original = parameters[1];
+          const appended = original.startsWith("(") ? `${original.slice(0, -1)},${projectedPenalty})` : `(${original},${projectedPenalty})`;
+          const rewritten = edits.reduce((result, [pattern, replace]) => result.replace(pattern, replace), body);
+          const at = start + parameters.index;
+          changes.push({ at, end: fn.bodyEnd, replacement: appended + code.slice(at + original.length, fn.bodyStart) + rewritten });
+        }
+        if (changes.length === 2) {
+          for (const { at, end, replacement } of changes.sort((a, b) => b.at - a.at)) {
+            code = code.slice(0, at) + replacement + code.slice(end);
+          }
+          report.projectedPlatonicUpgradeQuote = true;
+          log("Patched the Platonic quote to price one level with a projected penalty");
+        }
+      }
+      if (!report.projectedPlatonicUpgradeQuote) warn("Could not patch projected Platonic upgrade prices");
+      const updatedQuote = findFunctionBodyByName(code, quote.fnName) ?? quote;
+      code = exposeFunction(code, updatedQuote, "__HS_getPlatonicUpgradeQuote").code;
       report.platonicUpgradeQuote = true;
       log(`Patched Platonic upgrade quote (fn=${quote.fnName})`);
     } else {

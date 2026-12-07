@@ -149,7 +149,12 @@ export class HSAmbrosia extends HSModule
 
         HSSettingsUI.refreshAmbrosiaLoadoutDropdowns();
         if (window.__HS_PATCH_REPORT?.manualAscension) {
-            window.__HS_runManualAscension = (reset) => this.#runManualAscension(reset);
+            window.__HS_runManualAscension = (reset) => {
+                const ascend = () => this.#runManualAscension(reset);
+                const distributor = HSModuleRegistry.getModule('HSHepteractDistributor');
+                if (distributor) distributor.runOnManualAscension(ascend);
+                else ascend();
+            };
         } else {
             this.#autoLoadout.installAscensionButtonFallback();
         }

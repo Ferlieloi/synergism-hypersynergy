@@ -37,8 +37,8 @@ declare global {
         __HS_GLOBAL_EVENT_PATCHED?: boolean;
         __HS_synergismStage?: (mode: number) => string;
         __HS_getMaxChallenges?: (challenge: number) => number;
-        __HS_calculateAscensionPayout?: () => AscensionPayout;
-        __HS_getPlatonicUpgradeQuote?: (upgradeId: number) => PlatonicUpgradeQuote;
+        __HS_calculateAscensionPayout?: () => AscensionPayout & { wowHepteracts?: number };
+        __HS_getPlatonicUpgradeQuote?: (upgradeId: number, projectedPenalty?: number) => PlatonicUpgradeQuote;
         __HS_validateBlueberryTree?: (tree: unknown) => boolean;
         __HS_exportSynergism?: () => Promise<void>;
         __HS_tackHooks?: Array<() => void>;

@@ -5,9 +5,12 @@ import { HSUtils } from "../../hs-utils/hs-utils";
 import { HSNumberParser } from "../../hs-utils/hs-number-parser";
 
 import type { PlatonicUpgradeQuote } from "../../../types/hs-game-bridge";
+import type { GameData } from "../../../types/data-types/hs-player-savedata";
+import type { HSGameDataAPI } from "../../hs-core/gds/hs-gamedata-api";
 import { parseGameDataNumber } from "../../hs-core/gds/hs-gamedata-utils";
 import { HEPTERACT_DATA, hepteractCapacities, hepteractUnitsToReach } from "./hs-hepteract-state";
 import { AscensionIncomeSnapshot, formatDuration, HSAscensionIncome } from "./hs-ascension-income";
+import { EXALT10_COST_CONTROL, cubeLoadoutHasESR2, readExalt10UpgradeProjection } from "./hs-exalt10-upgrade-projection";
 
 type PlatonicResourceEstimate = {
     resource: string;
@@ -49,6 +52,9 @@ export class HSPlatonicUpgradeTime {
     async init(): Promise<void> {
         this.#platonicUpgradeDescriptions = await HSElementHooker.HookElement('#platonicUpgradeDescriptions') ?? undefined;
         if (!this.#platonicUpgradeDescriptions) return;
+        if (window.__HS_PATCH_REPORT?.projectedPlatonicUpgradeQuote) {
+            HSModuleRegistry.getModule('HSGameData')?.subscribeGameDataChange(data => this.refreshExalt10CostControl(data));
+        }
         document.querySelectorAll<HTMLImageElement>('.platonicUpgradeImage').forEach((upgradeImage, index) => {
             const upgradeId = index + 1;
 
@@ -65,6 +71,15 @@ export class HSPlatonicUpgradeTime {
                 }
             });
         });
+    }
+
+    refreshExalt10CostControl(data = HSModuleRegistry.getModule('HSGameDataAPI')?.getGameData()): void {
+        const select = document.getElementById(EXALT10_COST_CONTROL) as HTMLSelectElement | null;
+        if (!select || !data) return;
+        const cubeCoversCost = cubeLoadoutHasESR2(data);
+        if (select.disabled === cubeCoversCost) return;
+        select.disabled = cubeCoversCost;
+        select.title = cubeCoversCost ? 'The Cubes loadout has ESR2 and will price the upgrade.' : '';
     }
 
     #showPlatonicUpgradeEstimate(text: string) {
@@ -132,6 +147,7 @@ export class HSPlatonicUpgradeTime {
     #estimateResourceSeconds(required: number, owned: number, income: AscensionIncomeSnapshot | null): number {
         if (required <= owned) return 0;
         if (!income) return Number.POSITIVE_INFINITY;
+        if (income.secondsUntilPayout) return income.secondsUntilPayout(required - owned);
 
         const remainingAfterAscension = Math.max(0, required - owned - income.onAscension);
         return remainingAfterAscension === 0
@@ -178,6 +194,26 @@ export class HSPlatonicUpgradeTime {
         }
 
         const quote = this.#readPlatonicQuote(upgradeId);
+        const current = this.#describeEstimate(gameDataAPI, gameData, income, quote,
+            gameDataAPI.calculateSingularityDebuff('Hepteract Costs'), 'Time until next level');
+        if (current === undefined) {
+            this.#showPlatonicUpgradeEstimate('Upgrade time unavailable: could not read every requirement.');
+            return;
+        }
+
+        let projected: string | undefined;
+        try {
+            const projection = readExalt10UpgradeProjection(gameDataAPI, gameData, upgradeId, income);
+            if (projection) projected = this.#describeEstimate(gameDataAPI, gameData, projection.income,
+                projection.quote, projection.hepteractCostMultiplier, 'Time with Exalt 10 loadouts');
+        } catch (error) {
+            HSLogger.debug(() => `Could not estimate Platonic upgrade ${upgradeId} with saved loadouts: ${error}`, this.#context);
+        }
+        this.#showPlatonicUpgradeEstimate(projected ? `${current}\n\n${projected}` : current);
+    }
+
+    #describeEstimate(gameDataAPI: HSGameDataAPI, gameData: GameData, income: Array<AscensionIncomeSnapshot | null>,
+        quote: PlatonicUpgradeQuote | undefined, hepteractCostMultiplier: number, heading: string): string | undefined {
         const requirements = {
             cubes: this.#readPlatonicRequirement('platonicCubeCost', quote?.costs.cubes),
             tesseracts: this.#readPlatonicRequirement('platonicTesseractCost', quote?.costs.tesseracts),
@@ -185,10 +221,7 @@ export class HSPlatonicUpgradeTime {
             platonics: this.#readPlatonicRequirement('platonicPlatonicCost', quote?.costs.platonics),
             abyssals: this.#readPlatonicRequirement('platonicHepteractCost', quote?.costs.abyssals)
         };
-        if (Object.values(requirements).some(value => value === null)) {
-            this.#showPlatonicUpgradeEstimate('Upgrade time unavailable: could not read every requirement.');
-            return;
-        }
+        if (Object.values(requirements).some(value => value === null)) return;
 
         const abyssHepteract = gameData.hepteracts?.abyss;
         const ownedAbyssals = parseGameDataNumber(abyssHepteract?.BAL ?? 0);
@@ -199,7 +232,6 @@ export class HSPlatonicUpgradeTime {
         const abyssCapacities = hepteractCapacities('abyss', abyssHepteract?.TIMES_CAP_EXTENDED ?? 0, hasDoubleCapacity);
         const abyssalsToCraft = hepteractUnitsToReach({ balance: ownedAbyssals, ...abyssCapacities }, requiredAbyssals);
         const mustExpandAbyss = abyssalsToCraft > 0 && requiredAbyssals > abyssCapacities.finalCapacity;
-        const hepteractCostMultiplier = gameDataAPI.calculateSingularityDebuff('Hepteract Costs');
         const rawHepteractsNeeded = abyssalsToCraft * HEPTERACT_DATA.abyss.conversion * hepteractCostMultiplier;
         const abyssCraftCubeCost = abyssalsToCraft * 69 * hepteractCostMultiplier;
 
@@ -235,7 +267,7 @@ export class HSPlatonicUpgradeTime {
             .filter(({ key, elementId }) => !(quote?.affordable[key]
                 ?? this.#isShownAffordable(document.querySelector<HTMLElement>(`#${elementId}`))))
             .map(({ resource }) => resource);
-        HSLogger.debug(() => `Platonic upgrade ${upgradeId}: short and not estimated: ${untimedShortfalls.join(', ') || 'none'}`, this.#context);
+        HSLogger.debug(() => `${heading}: short and not estimated: ${untimedShortfalls.join(', ') || 'none'}`, this.#context);
 
         // The time follows the cubes; Offerings / Obtainium only matter once the
         // cubes are already owned (nothing left to wait for but them).
@@ -266,10 +298,8 @@ export class HSPlatonicUpgradeTime {
             && limitedTime?.enabled === true
             && gameData.singChallengeTimer > this.#exalt7TimeLimit(limitedTime.completions);
 
-        this.#showPlatonicUpgradeEstimate(
-            `Time until next level: ${time}${exalt7Overtime ? ' (Exalt 7 overtime: will take longer)' : ''}`
-            + `\nLongest requirement: ${longestRequirement}${showAbyssAction ? `\n${abyssAction}` : ''}`
-        );
+        return `${heading}: ${time}${exalt7Overtime ? ' (Exalt 7 overtime: will take longer)' : ''}`
+            + `\nLongest requirement: ${longestRequirement}${showAbyssAction ? `\n${abyssAction}` : ''}`;
     }
 
     // The game's calculateExalt6TimeLimit (the game's code numbers Exalt 7 as 6).

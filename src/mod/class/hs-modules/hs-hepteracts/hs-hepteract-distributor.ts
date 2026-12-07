@@ -1,5 +1,6 @@
 import { CUBE_VIEW } from "../../../types/module-types/hs-gamestate-types";
 import { HSElementHooker } from "../../hs-core/hs-elementhooker";
+import { c15Functions } from "../../hs-core/gds/hs-gamedata-tables";
 
 import { HSGlobal } from "../../hs-core/hs-global";
 import { HSLogger } from "../../hs-core/hs-logger";
@@ -23,17 +24,18 @@ type HepteractKey = Exclude<HepteractKeys, 'quark'>;
 interface HepteractInfo {
     key: HepteractKey;
     label: string;
+    unlockReward: keyof typeof c15Functions;
 }
 
 // In the forge's order. The Quark hepteract has no row, as in quick expand: it also spends quarks.
 const HEPTERACTS: HepteractInfo[] = [
-    { key: 'chronos', label: 'Chronos' },
-    { key: 'hyperrealism', label: 'Hyperrealism' },
-    { key: 'challenge', label: 'Challenge' },
-    { key: 'abyss', label: 'Abyss' },
-    { key: 'accelerator', label: 'Accelerator' },
-    { key: 'acceleratorBoost', label: 'Accelerator Boost' },
-    { key: 'multiplier', label: 'Multiplier' },
+    { key: 'chronos', label: 'Chronos', unlockReward: 'hepteractsUnlocked' },
+    { key: 'hyperrealism', label: 'Hyperrealism', unlockReward: 'hepteractsUnlocked' },
+    { key: 'challenge', label: 'Challenge', unlockReward: 'challengeHepteractUnlocked' },
+    { key: 'abyss', label: 'Abyss', unlockReward: 'abyssHepteractUnlocked' },
+    { key: 'accelerator', label: 'Accelerator', unlockReward: 'acceleratorHepteractUnlocked' },
+    { key: 'acceleratorBoost', label: 'Accelerator Boost', unlockReward: 'acceleratorBoostHepteractUnlocked' },
+    { key: 'multiplier', label: 'Multiplier', unlockReward: 'multiplierHepteractUnlocked' },
 ];
 
 /** One of the game's own on/off buttons: its state is read from the live player, and changed by clicking it. */
@@ -46,6 +48,7 @@ const hepteractAuto = (key: string): GameSwitch => ({ id: `${key}HepteractAuto`,
 // Every hepteract's Auto, the Quark one included: at an ascension, each type with Auto on gets the same amount
 const HEPTERACT_AUTOS: GameSwitch[] = [...HEPTERACTS.map(info => info.key), 'quark'].map(hepteractAuto);
 const ORBS_AUTO: GameSwitch = { id: 'hepteractToQuarkTradeAuto', isOn: player => player.overfluxOrbsAutoBuy === true };
+const CRAFT_AUTOMATIONS = [...HEPTERACT_AUTOS, ORBS_AUTO];
 // With it on, the game only ascends once Challenge 10 is completed again, and asks a Confirm
 const ASCENSION_CONFIRMATION: GameSwitch = { id: 'toggle31', isOn: player => player.toggles?.[31] === true };
 // What the game also does at each ascension (Reset.ts): suspended for the Distributor's own ascensions
@@ -79,6 +82,7 @@ const HELP_LINES = [
     'A ratio is what a type\'s balance should be worth in hepteracts (its units x the hepteracts one unit costs), compared with the others: 4 and 1 means four times as many hepteracts. 0 leaves a type alone.',
     'Each step goes to the type furthest behind its ratio: its meter is filled, or expanded then filled. It stops when that type can\'t pay.',
     'It crafts through the game\'s Auto craft, so only hepteracts are spent. For that it ascends several times in a row: your current ascension ends.',
+    'Distribute on manual ascension uses the new rewards when you Ascend or press Shift+A.',
     'Keep: a power of ten of hepteracts is never spent (some bonuses count the hepteracts you own). It follows your stock as it grows. Orbs and ratios run on what is above it.',
     'Orbs: that part of your hepteracts buys Overflux Orbs first.',
     'Your Auto switches, autocraft percentage and ascension confirmation are put back at the end.',
@@ -337,6 +341,23 @@ export class HSHepteractDistributor extends HSModule {
             + 'expansion consumes can be crafted back, so a balance never goes down.',
             'hepteractDistributorAllowPartial');
 
+        if (window.__HS_PATCH_REPORT?.manualAscension) {
+            const settingName = 'hepteractDistributorOnAscension';
+            const setting = HSSettings.getSetting(settingName);
+            const label = document.createElement('label');
+            label.title = setting.getDefinition().settingHelpText ?? '';
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = setting.isEnabled();
+            checkbox.addEventListener('change', () => checkbox.checked ? setting.enable() : setting.disable());
+            HSSettings.onStateChange(name => {
+                if (name === settingName) checkbox.checked = setting.isEnabled();
+            });
+            label.append(checkbox, setting.getDefinition().settingDescription);
+            options.appendChild(label);
+            this.#controls.push(checkbox);
+        }
+
         const actions = document.createElement('div');
         actions.className = 'hs-hept-distributor-actions';
         const button = (text: string, hint: string, onClick: () => void): HTMLButtonElement => {
@@ -549,7 +570,7 @@ export class HSHepteractDistributor extends HSModule {
     #matchCurrent(): void {
         const worths = new Map<HepteractKey, number>();
         for (const info of HEPTERACTS) {
-            if (HSHepteractDistributor.#isLocked(info.key)) continue;
+            if (HSHepteractDistributor.#isLocked(info)) continue;
             const live = HSHepteractDistributor.#readLive(info);
             if (live) worths.set(info.key, live.finalCapacity * HEPTERACT_DATA[info.key].conversion);
         }
@@ -566,9 +587,8 @@ export class HSHepteractDistributor extends HSModule {
 
     // ── Game state ───────────────────────────────────────────────────────────────────────────────────
 
-    /** The game writes "LOCKED" in a locked hepteract's meter, and "balance / capacity" otherwise (forge shown). */
-    static #isLocked(key: HepteractKey): boolean {
-        return !(document.getElementById(`${key}ProgressBarText`)?.textContent ?? '').includes('/');
+    static #isLocked(info: HepteractInfo): boolean {
+        return c15Functions[info.unlockReward](HSGlobal.exposedPlayer?.challenge15Exponent ?? 0) <= 0;
     }
 
     static #readLive(info: HepteractInfo): HepteractState | null {
@@ -589,7 +609,7 @@ export class HSHepteractDistributor extends HSModule {
         const types: HepteractPlanType[] = [];
         for (const info of HEPTERACTS) {
             const ratio = this.#ratios[info.key] ?? 0;
-            if (!(ratio > 0) || HSHepteractDistributor.#isLocked(info.key)) continue;
+            if (!(ratio > 0) || HSHepteractDistributor.#isLocked(info)) continue;
             const live = HSHepteractDistributor.#readLive(info);
             if (!live) throw new Error('Could not read the hepteracts.');
             types.push({ key: info.key, ratio, ...live, unitCost: HEPTERACT_DATA[info.key].conversion * costMultiplier });
@@ -641,14 +661,64 @@ export class HSHepteractDistributor extends HSModule {
 
     // ── Distribution ─────────────────────────────────────────────────────────────────────────────────
 
-    async #distribute(): Promise<void> {
+    /** Wraps the reward reset after the game's confirmation, with the Ascension loadout applied if configured. */
+    runOnManualAscension(ascend: () => void): void {
+        if (this.#running) {
+            const message = 'Ascension skipped while the Hepteract Distributor is running.';
+            HSLogger.warn(message, this.context);
+            void HSUI.Notify(message, { notificationType: 'warning' });
+            return;
+        }
+
+        if (!HSSettings.getSetting('hepteractDistributorOnAscension').isEnabled()
+            || !HSSettings.getSetting('enableHepteractDistributor').isEnabled()) {
+            ascend();
+            return;
+        }
+
+        const player = HSGlobal.exposedPlayer;
+        const reason = this.#unavailableReason() ?? (!this.#hasDistributionTargets() ? 'No ratio or Orb percentage set.' : undefined);
+        if (!player || reason) {
+            HSLogger.warn(`Hepteract distribution skipped: ${escapeLogText(reason ?? 'Could not read the game.')}`, this.context);
+            ascend();
+            return;
+        }
+
+        const activeAutos = CRAFT_AUTOMATIONS.filter(gameSwitch => gameSwitch.isOn(player));
+        let suspended = false;
+        let restored = true;
+        try {
+            suspended = activeAutos.every(gameSwitch => HSHepteractDistributor.#setSwitch(gameSwitch, false));
+            if (suspended) ascend();
+        } finally {
+            for (const gameSwitch of activeAutos) {
+                if (!HSHepteractDistributor.#setSwitch(gameSwitch, true)) {
+                    restored = false;
+                    HSLogger.warn(`Could not restore ${gameSwitch.id} after the manual ascension.`, this.context);
+                }
+            }
+        }
+
+        if (!suspended) {
+            HSLogger.warn('Hepteract distribution skipped: could not pause the game\'s crafting automation.', this.context);
+            ascend();
+        } else if (restored) {
+            void this.#distribute(true);
+        }
+    }
+
+    #hasDistributionTargets(): boolean {
+        return HEPTERACTS.some(info => (this.#ratios[info.key] ?? 0) > 0) || this.#orbsPercent() > 0;
+    }
+
+    async #distribute(afterManualAscension = false): Promise<void> {
         if (this.#running) return;
         const reason = this.#unavailableReason();
         if (reason !== undefined) {
             this.#refreshAvailability();
             return;
         }
-        if (!HEPTERACTS.some(info => (this.#ratios[info.key] ?? 0) > 0) && this.#orbsPercent() <= 0) {
+        if (!this.#hasDistributionTargets()) {
             this.#setStatus('No ratio set.');
             return;
         }
@@ -661,7 +731,7 @@ export class HSHepteractDistributor extends HSModule {
             // The save read takes a moment: autosing may have started, or an Exalt been entered, meanwhile
             const lateReason = this.#unavailableReason();
             if (lateReason !== undefined) throw new Error(lateReason);
-            const summary = await this.#run(costMultiplierWith);
+            const summary = await this.#run(costMultiplierWith, afterManualAscension);
             this.#setStatus(summary);
             // A log line shows no line break
             HSLogger.log(`Hepteract distribution: ${escapeLogText(summary.split('\n').join(' | '))}`, this.context);
@@ -684,7 +754,7 @@ export class HSHepteractDistributor extends HSModule {
      * @param costMultiplierWith the cost multiplier with another ambrosia tree (#readCostMultiplier).
      * @returns the summary for the status line.
      */
-    async #run(costMultiplierWith: CostMultiplierWith): Promise<string> {
+    async #run(costMultiplierWith: CostMultiplierWith, afterManualAscension: boolean): Promise<string> {
         const startedAt = performance.now();
         const allowPartial = HSSettings.getSetting('hepteractDistributorAllowPartial').getValue() === true;
         const orbsPercent = this.#orbsPercent();
@@ -734,7 +804,7 @@ export class HSHepteractDistributor extends HSModule {
         const player = HSGlobal.exposedPlayer;
         if (!player) throw new Error('Could not read the game.');
         if (firstPlan.targets.length === 0 && !(orbsToBuy(HSHepteractDistributor.#ownedHepteracts()) >= 1)) {
-            if (player.challengecompletions?.[10] > 0) {
+            if (!afterManualAscension && player.challengecompletions?.[10] > 0) {
                 notes.push('The reward of your current ascension is not counted: ascend, then press Distribute again.');
             }
             return this.#summary({ plan: firstPlan, orbsPercent, keptExponent, ascensions: 0, notes });
@@ -754,13 +824,13 @@ export class HSHepteractDistributor extends HSModule {
         let swapApplied = false;
 
         try {
-            for (const gameSwitch of [...HEPTERACT_AUTOS, ORBS_AUTO, ASCENSION_CONFIRMATION]) {
+            for (const gameSwitch of [...CRAFT_AUTOMATIONS, ASCENSION_CONFIRMATION]) {
                 if (!turn(gameSwitch, false)) throw new Error('Could not switch the game\'s Auto and confirmation off. Nothing was spent.');
             }
 
             // The current ascension's reward, with the player's automations as they are. No Auto is on: no craft.
             // Without a Challenge 10 completion the game gives no reward, as for every ascension that follows
-            if (player.challengecompletions?.[10] > 0) {
+            if (!afterManualAscension && player.challengecompletions?.[10] > 0) {
                 await this.#ascend(() => !(player.challengecompletions?.[10] > 0), 'The game did not ascend. Nothing was spent.');
                 ascensions++;
             }
@@ -892,7 +962,7 @@ export class HSHepteractDistributor extends HSModule {
             lines.push(`Next: ${label(run.plan.waitingFor.key)}, which needs ${HSUtils.N(run.plan.waitingFor.hepteractsNeeded, 0)} hepteracts (you have ${have}).`);
         }
         if (kept > 0) lines.push(`Kept: 1e${run.keptExponent} hepteracts (you own ${HSUtils.N(owned, 0)}).`);
-        const locked = HEPTERACTS.filter(info => (this.#ratios[info.key] ?? 0) > 0 && HSHepteractDistributor.#isLocked(info.key));
+        const locked = HEPTERACTS.filter(info => (this.#ratios[info.key] ?? 0) > 0 && HSHepteractDistributor.#isLocked(info));
         if (locked.length > 0) lines.push(`Locked: ${locked.map(info => info.label).join(' · ')}`);
         lines.push(...run.notes ?? []);
         return lines.join('\n');

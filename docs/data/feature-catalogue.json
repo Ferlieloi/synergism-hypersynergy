@@ -664,7 +664,7 @@
             "The quickbar's Set best calculates and applies the recommended level for your next ascension."
           ],
           "limits": [
-            "Requires corruption and Instant Challenge II. In an Exalt, clear C11 again first.",
+            "Requires corruption. In an Exalt, clear C11 again first. Predictions account for the slower challenge clears before Instant Challenge II.",
             "Challenge completions and rewards are estimates. Leave any active ascension challenge before calculating."
           ]
         },
@@ -831,6 +831,7 @@
           "details": [
             "Ratios compare the Hepteract value of balances, not raw unit counts. A zero leaves a type alone; Match current derives ratios from current capacities.",
             "The panel remembers ratios and its open/closed state. It lists locked types and logs each run's status.",
+            "Enable Distribute on manual ascension to apply your saved plan after Ascend or Shift+A. The setting is off by default.",
             "The most under-target type receives its next fill/expand step. If that step cannot be paid, the run normally stops instead of overspending on cheaper types."
           ],
           "limits": [
@@ -838,6 +839,7 @@
           ],
           "settings": [
             "enableHepteractDistributor",
+            "hepteractDistributorOnAscension",
             "hepteractDistributorRatios",
             "hepteractDistributorOpen"
           ],
@@ -911,10 +913,17 @@
           "summary": "Adds an estimated wait and the longest resource requirement.",
           "details": [
             "Reports a duration, ready now, ready after ascending, or unknown when only unestimated resources remain.",
-            "Includes cube income and the resource cost of missing Abyss Hepteracts, with a reminder to craft them when relevant."
+            "Includes cube income and the resource cost of missing Abyss Hepteracts, with a reminder to craft or expand them when relevant.",
+            "In Exalt 10, the current-build estimate uses the observed pace of the ascension clock. Select Bar fills, Cubes, and ESR2 loadouts in Settings → QoL → Hepteracts to see a second estimate. A Cubes loadout with ESR2 also sets the purchase price."
           ],
           "limits": [
-            "Offerings and Obtainium shortages are reported but not timed. Limited-time Exalt overtime is warned about rather than modeled."
+            "Offerings and Obtainium shortages are reported but not timed. Limited-time Exalt overtime is warned about rather than modeled.",
+            "The second Exalt 10 estimate needs the updated game patch and has been exercised in a simulated Exalt 10 setup."
+          ],
+          "settings": [
+            "platonicExalt10BarLoadout",
+            "platonicExalt10CubeLoadout",
+            "platonicExalt10CostLoadout"
           ]
         }
       ]

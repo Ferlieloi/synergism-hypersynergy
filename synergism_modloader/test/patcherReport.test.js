@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { patchBundle } = require('../lib/patcher.js')
 
-const BROWSER_PATCHES = ['export', 'exportOutput', 'quarkLedger', 'stage', 'rebornELOETA', 'player', 'talismans', 'getMaxChallenges', 'ascensionPayout', 'platonicUpgradeQuote', 'tack', 'dialogHook',
+const BROWSER_PATCHES = ['export', 'exportOutput', 'quarkLedger', 'stage', 'rebornELOETA', 'player', 'talismans', 'getMaxChallenges', 'ascensionPayout', 'platonicUpgradeQuote', 'projectedPlatonicUpgradeQuote', 'tack', 'dialogHook',
     'validateBlueberryTree', 'saveImportHook', 'manualAscension', 'consumables', 'pcoinLevels', 'quarkBonus', 'globalEvent', 'headerModules', 'saveSeedCap', 'headerChallengeSize', 'headerButtons', 'headerLongPress']
 
 const patch = (code, options = {}) => {
@@ -62,6 +62,39 @@ test('Platonic upgrade quote exposes the native cost and affordability at defini
         levels: 1, costs: { abyssals: 2409682507535485 }, affordable: { abyssals: false }
     })
     assert.equal(window.__HS_PATCH_REPORT.platonicUpgradeQuote, true)
+    assert.equal(window.__HS_PATCH_REPORT.projectedPlatonicUpgradeQuote, false)
+})
+
+test('Projected Platonic quote floors the price for one level and preserves native buy-max pricing', () => {
+    const window = {}
+    const { patched } = patch(`
+        const player = { maxPlatToggle: true, balance: 100 };
+        const upgrades = [{ priceMult: 2, abyssals: 3 }];
+        const penalty = name => name === 'Platonic Costs' ? 2 : 1;
+        const $price = (id, level = 0) => {
+            return Math.pow(upgrades[id].priceMult, Math.pow(level, 1.25)) * penalty('Platonic Costs');
+        };
+        const $quote = id => {
+            const max = player.maxPlatToggle;
+            let levels = 0;
+            const costs = { abyssals: 0 };
+            while (levels < 2) {
+                const price = $price(id, levels);
+                costs.abyssals += Math.floor(upgrades[id].abyssals * price);
+                levels++;
+                if (!max) break;
+            }
+            const affordable = Object.fromEntries(Object.entries(costs).map(([name, value]) => [name, value <= player.balance]));
+            return { levels, costs, affordable };
+        };
+        return $quote;
+    `)
+    const nativeQuote = new Function('window', patched)(window)
+    assert.equal(window.__HS_PATCH_REPORT.projectedPlatonicUpgradeQuote, true)
+    assert.deepEqual(window.__HS_getPlatonicUpgradeQuote(0, 1.5), {
+        levels: 1, costs: { abyssals: 4 }, affordable: { abyssals: true }
+    })
+    assert.deepEqual(nativeQuote(0), { levels: 2, costs: { abyssals: 18 }, affordable: { abyssals: true } })
 })
 
 test('quark ledger exposes settlement and reports Ant awards before the primary reset', () => {

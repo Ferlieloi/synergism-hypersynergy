@@ -17,6 +17,7 @@ export interface HSSettingsDefinition {
 
     // Hepteract Distributor Settings
     enableHepteractDistributor: EnableHepteractDistributorSetting;
+    hepteractDistributorOnAscension: HSSettingBase<boolean>;
     hepteractDistributorOpen: HepteractDistributorOpenSetting;
     hepteractDistributorAllowPartial: HepteractDistributorAllowPartialSetting;
     hepteractDistributorUseReducers: HepteractDistributorUseReducersSetting;
@@ -24,6 +25,9 @@ export interface HSSettingsDefinition {
     hepteractDistributorRatios: HepteractDistributorRatiosSetting;
     hepteractDistributorOrbsPercent: HepteractDistributorOrbsPercentSetting;
     hepteractDistributorKeep: HepteractDistributorKeepSetting;
+    platonicExalt10BarLoadout: HSSettingBase<string>;
+    platonicExalt10CubeLoadout: HSSettingBase<string>;
+    platonicExalt10CostLoadout: HSSettingBase<string>;
 
     // Save import
     keepHeaderLayoutOnImport: KeepHeaderLayoutOnImportSetting;

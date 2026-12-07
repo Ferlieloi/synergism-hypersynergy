@@ -68,6 +68,7 @@ test('the Platonic tooltip uses the exact Abyss price and reports the manual ste
         '../../hs-utils/hs-utils': { HSUtils: { yield: async () => {} } },
         '../../hs-utils/hs-number-parser': { HSNumberParser: { parseAll: () => [0, 1], parse: Number } },
         '../../hs-core/gds/hs-gamedata-utils': { parseGameDataNumber: Number },
+        './hs-exalt10-upgrade-projection': { readExalt10UpgradeProjection: () => undefined },
         './hs-hepteract-state': loadModule('hs-hepteract-state'),
         './hs-ascension-income': { formatDuration: seconds => `${Math.floor(seconds)}s` }
     }, { window, document });
@@ -95,4 +96,21 @@ test('the Platonic tooltip uses the exact Abyss price and reports the manual ste
 
     abyss.BAL = abyssCost;
     assert.match(await readEstimate(), /ready now/);
+});
+
+test('Exalt 10 projection prices already earned time at the cube loadout rate and uses the bar loadout for new time', () => {
+    const { projectExalt10Payout } = loadModule('hs-exalt10-upgrade-projection');
+    const projection = projectExalt10Payout(1000, Math.log(2), 500, 10, 1);
+    assert.equal(projection.onAscension, 2000);
+    assert.equal(projection.secondsUntilPayout(2000), 0);
+    assert.ok(Math.abs(projection.secondsUntilPayout(3000) - 25) < 1e-8);
+
+    const tau = projectExalt10Payout(1000, 0, 100, 5, 1.01);
+    assert.equal(tau.onAscension, 1000);
+    assert.ok(Math.abs(tau.secondsUntilPayout(4000) - 20 * (4 ** (1 / 1.01) - 1)) < 1e-8);
+    assert.equal(tau.secondsUntilPayout(2e300), Infinity);
+
+    const stalled = projectExalt10Payout(1000, 0, 100, 0, 1);
+    assert.equal(stalled.secondsUntilPayout(1000), 0);
+    assert.equal(stalled.secondsUntilPayout(1001), Infinity);
 });

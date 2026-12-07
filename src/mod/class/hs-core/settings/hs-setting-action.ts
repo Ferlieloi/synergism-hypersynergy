@@ -278,6 +278,10 @@ export class HSSettingActions {
             (mod) => mod.hideDistributor()
         ),
 
+        refreshExalt10CostControl: async () => {
+            HSModuleRegistry.getModule('HSHepteracts')?.refreshExalt10CostControl();
+        },
+
         singularitySearchAction: moduleToggle('HSSingularitySearch',
             (mod) => mod.show(),
             (mod) => mod.hide()

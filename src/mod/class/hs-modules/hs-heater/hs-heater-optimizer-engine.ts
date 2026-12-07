@@ -1,3 +1,4 @@
+import { AMBROSIA_BLUEBERRY_COSTS } from '../../hs-core/gds/hs-ambrosia-blueberry-costs';
 import type { HeaterOptimizerInput, HeaterOptimizationResult, HeaterRedAmbUpgradeEffects, HeaterResultLimits, HeaterResultShortfall } from "../../../types/data-types/hs-heater-types";
 import { applyHeaterBells, formatNumber, HEATER_EFFECT_PAIR_SEPARATOR } from "./hs-heater-utils";
 import { HEATER_BRANCH_DEFINITIONS } from "./hs-heater-result-config";
@@ -925,7 +926,6 @@ export function createHeaterOptimizerEngine(): {
             oct: (input, level) => input * (1 + 0.001 * stats.quarkDigitsSquared * level),
           },
           row: 3,
-          blueberryCost: 1,
           prerequisites: {
             ambrosiaCubes1: 30,
             ambrosiaQuarks1: 20
@@ -939,7 +939,6 @@ export function createHeaterOptimizerEngine(): {
             oct: (input, level, loadout) => input * (1 + 0.0005 * loadout.luck * level)
           },
           row: 3,
-          blueberryCost: 1,
           prerequisites: {
             ambrosiaCubes1: 30,
             ambrosiaLuck1: 20
@@ -952,7 +951,6 @@ export function createHeaterOptimizerEngine(): {
             quark: (input, level) => input * (1 + 0.0001 * stats.cubeExp * level)
           },
           row: 4,
-          blueberryCost: 1,
           prerequisites: {
             ambrosiaQuarks1: 30,
             ambrosiaCubes1: 20
@@ -965,7 +963,6 @@ export function createHeaterOptimizerEngine(): {
             quark: (input, level, loadout) => input * (1 + 0.0001 * Math.min(loadout.luck, Math.sqrt(1000 * loadout.luck)) * level)
           },
           row: 4,
-          blueberryCost: 1,
           prerequisites: {
             ambrosiaQuarks1: 30,
             ambrosiaLuck1: 20
@@ -978,7 +975,6 @@ export function createHeaterOptimizerEngine(): {
             luck: (input, level) => input + 0.02 * stats.cubeExp * level
           },
           row: 1,
-          blueberryCost: 1,
           prerequisites: {
             ambrosiaLuck1: 30,
             ambrosiaCubes1: 20
@@ -991,7 +987,6 @@ export function createHeaterOptimizerEngine(): {
             luck: (input, level) => input + 0.02 * stats.quarkDigitsSquared * level
           },
           row: 1,
-          blueberryCost: 1,
           prerequisites: {
             ambrosiaLuck1: 30,
             ambrosiaQuarks1: 20
@@ -1004,7 +999,6 @@ export function createHeaterOptimizerEngine(): {
             quark: (input, level, loadout) => input * (1 + (0.01 + Math.floor(loadout.effectiveLevel("ambrosiaQuarks1") / 10) * 0.001) * level)
           },
           row: 4,
-          blueberryCost: 1,
           prerequisites: {
             ambrosiaQuarks1: 40
           }
@@ -1017,7 +1011,6 @@ export function createHeaterOptimizerEngine(): {
             oct: (input, level, loadout) => input * (1 + (0.1 + 0.01 * Math.floor(loadout.effectiveLevel("ambrosiaCubes1") / 10)) * level) * 1.15 ** Math.floor(level / 5),
           },
           row: 3,
-          blueberryCost: 1,
           prerequisites: {
             ambrosiaCubes1: 40
           }
@@ -1029,7 +1022,6 @@ export function createHeaterOptimizerEngine(): {
             luck: (input, level, loadout) => input + (3 + 0.3 * Math.floor(loadout.effectiveLevel("ambrosiaLuck1") / 10)) * level + 40 * Math.floor(level / 10)
           },
           row: 1,
-          blueberryCost: 1,
           prerequisites: {
             ambrosiaLuck1: 40
           }
@@ -1041,7 +1033,6 @@ export function createHeaterOptimizerEngine(): {
             quark: (input, level, loadout) => input * (1 + 0.05 * (1 + 0.01 * loadout.effectiveLevel("ambrosiaQuarks2")) * level)
           },
           row: 4,
-          blueberryCost: 3,
           prerequisites: {
             ambrosiaQuarks1: 100,
             ambrosiaQuarks2: 50
@@ -1054,7 +1045,6 @@ export function createHeaterOptimizerEngine(): {
             quark: (input, level) => input * (1 + level / 100)
           },
           row: 4,
-          blueberryCost: 5,
           prerequisites: {
             ambrosiaQuarks3: 10
           },
@@ -1068,7 +1058,6 @@ export function createHeaterOptimizerEngine(): {
             oct: (input, level, loadout) => input * (1 + 0.2 * (1 + 0.03 * loadout.effectiveLevel("ambrosiaCubes2")) * level) * 1.2 ** Math.floor(level / 5),
           },
           row: 3,
-          blueberryCost: 3,
           prerequisites: {
             ambrosiaCubes1: 100,
             ambrosiaCubes2: 50
@@ -1082,7 +1071,6 @@ export function createHeaterOptimizerEngine(): {
             oct: (input, level) => input * (1 + level / 100) * 1.3 ** Math.floor(level / 5),
           },
           row: 3,
-          blueberryCost: 5,
           prerequisites: {
             ambrosiaCubes3: 100
           },
@@ -1092,7 +1080,6 @@ export function createHeaterOptimizerEngine(): {
           maxLevel: 30,
           cost: level => 10_000 * level * level,
           row: 3,
-          blueberryCost: 2,
           prerequisites: {
             ambrosiaCubes2: 100
           }
@@ -1104,7 +1091,6 @@ export function createHeaterOptimizerEngine(): {
             luck: (input, level) => input + stats.blueberries * level
           },
           row: 1,
-          blueberryCost: 3,
           prerequisites: {
             ambrosiaLuck1: 90,
             ambrosiaLuck2: 50
@@ -1117,7 +1103,6 @@ export function createHeaterOptimizerEngine(): {
             mLuck: (input, level) => input + 0.0001 * stats.lifetimeAmbExp * level
           },
           row: 1,
-          blueberryCost: 5,
           prerequisites: {
             ambrosiaLuck3: 100
           },
@@ -1136,24 +1121,21 @@ export function createHeaterOptimizerEngine(): {
           cost: level => 50000 * (25 ** level - 1) / 24,
           effects: {
             mObt: (input, level, loadout) => input * (1 + 0.001 * loadout.luck * level)
-          },
-          blueberryCost: 1
+          }
         }),
         ambrosiaOffering1: new Upgrade({
           maxLevel: 2,
           cost: level => 50000 * (25 ** level - 1) / 24,
           effects: {
             mOff: (input, level, loadout) => input * (1 + 0.001 * loadout.luck * level)
-          },
-          blueberryCost: 1
+          }
         }),
         ambrosiaHyperflux: new Upgrade({
           maxLevel: 7,
           cost: level => ([0, 33333, 99999, 199998, 333330, 499995, 999990, 2499975])[level],
           effects: {
             cube: (input, level, _, p4x4 = 50) => input * (1 + 0.01 * level) ** p4x4
-          },
-          blueberryCost: 3
+          }
         }),
         ambrosiaBaseOffering1: new Upgrade({
           maxLevel: 40,
@@ -1161,8 +1143,7 @@ export function createHeaterOptimizerEngine(): {
           effects: {
             off: (input, level) => input + level
           },
-          row: 2,
-          blueberryCost: 0
+          row: 2
         }),
         ambrosiaBaseObtainium1: new Upgrade({
           maxLevel: 20,
@@ -1170,8 +1151,7 @@ export function createHeaterOptimizerEngine(): {
           effects: {
             obt: (input, level) => input + level,
           },
-          row: 2,
-          blueberryCost: 0
+          row: 2
         }),
         ambrosiaBaseOffering2: new Upgrade({
           maxLevel: 60,
@@ -1180,7 +1160,6 @@ export function createHeaterOptimizerEngine(): {
             off: (input, level) => input + level,
           },
           row: 2,
-          blueberryCost: 1,
           prerequisites: {
             ambrosiaBaseOffering1: 30
           }
@@ -1192,7 +1171,6 @@ export function createHeaterOptimizerEngine(): {
             obt: (input, level) => input + level
           },
           row: 2,
-          blueberryCost: 1,
           prerequisites: {
             ambrosiaBaseObtainium1: 15
           }
@@ -1201,7 +1179,6 @@ export function createHeaterOptimizerEngine(): {
           maxLevel: 50,
           cost: level => 4000 * level * level,
           row: 2,
-          blueberryCost: 2,
           prerequisites: {
             ambrosiaBaseObtainium1: 20,
             ambrosiaBaseObtainium2: 30
@@ -1212,7 +1189,6 @@ export function createHeaterOptimizerEngine(): {
           maxLevel: 50,
           cost: level => 4000 * level * level,
           row: 2,
-          blueberryCost: 2,
           prerequisites: {
             ambrosiaBaseOffering1: 30,
             ambrosiaBaseOffering2: 60
@@ -1225,7 +1201,6 @@ export function createHeaterOptimizerEngine(): {
           effects: {
             singReduction: (input, level) => stats.exalt > 0 || stats.postAoAG ? input : input + level
           },
-          blueberryCost: 2,
           prerequisites: {
             ambrosiaHyperflux: 4
           }
@@ -1237,7 +1212,6 @@ export function createHeaterOptimizerEngine(): {
             vouchers: (input, level) => stats.exalt === 4 ? input : input + level
           },
           row: 2,
-          blueberryCost: 1,
           prerequisites: {
             ambrosiaCubes1: 70,
             ambrosiaBaseOffering1: 20,
@@ -1251,7 +1225,6 @@ export function createHeaterOptimizerEngine(): {
             vouchers: (input, level) => stats.exalt === 4 ? input : input + level
           },
           row: 2,
-          blueberryCost: 2,
           prerequisites: {
             ambrosiaInfiniteShopUpgrades1: 20
           }
@@ -1263,7 +1236,6 @@ export function createHeaterOptimizerEngine(): {
             vouchers: (input, level) => stats.exalt === 4 ? input : input + level
           },
           row: 2,
-          blueberryCost: 3,
           prerequisites: {
             ambrosiaInfiniteShopUpgrades2: 20
           },
@@ -1275,7 +1247,6 @@ export function createHeaterOptimizerEngine(): {
           effects: {
             singReduction: (input, level) => stats.exalt > 0 && !stats.postAoAG ? input + level : input
           },
-          blueberryCost: 4,
           ignoresExalt: true
         }),
         ambrosiaTalismanBonusRuneLevel: new Upgrade({
@@ -1312,8 +1283,7 @@ export function createHeaterOptimizerEngine(): {
           cost: level => 10 * level ** 3,
           effects: {
             mLuck: (input, level) => input + 0.02 * level
-          },
-          blueberryCost: 4
+          }
         }),
         ambrosiaFreeLuckUpgrades: new Upgrade({
           maxLevel: 25,
@@ -1323,8 +1293,7 @@ export function createHeaterOptimizerEngine(): {
               ? input
               : input + stats.shopLuck * level + Upgrade.panthemaAdditive('ambrosiaLuck', level, 0.2, loadout)
           },
-          row: 1,
-          blueberryCost: 1
+          row: 1
         }),
         ambrosiaFreeGenerationUpgrades: new Upgrade({
           maxLevel: 5,
@@ -1335,8 +1304,7 @@ export function createHeaterOptimizerEngine(): {
             // allRedAmbrosiaGenerationSpeedStats does not use the blue
             // Ambrosia-generation shop upgrades.
           },
-          row: 1,
-          blueberryCost: 1
+          row: 1
         }),
         ambrosiaFreeRedLuckUpgrades: new Upgrade({
           maxLevel: 40,
@@ -1345,7 +1313,6 @@ export function createHeaterOptimizerEngine(): {
             rLuck: (input, level, loadout) => input + (Upgrade.rLuck(level, loadout) - Upgrade.rLuck(0, loadout)) * (stats.exalt !== 4 ? 1 : 0)
           },
           row: 1,
-          blueberryCost: 2,
           prerequisites: {
             ambrosiaFreeLuckUpgrades: 10
           }
@@ -1358,16 +1325,18 @@ export function createHeaterOptimizerEngine(): {
             // level grants one tenth of a Quark-shop bonus level.
             quark: (input, level, loadout) => stats.exalt === 4 ? input : input * Upgrade.shopQuark(level / 10, loadout)
           },
-          row: 4,
-          blueberryCost: 2
+          row: 4
         }),
         twoMind: new Upgrade({
           maxLevel: 1,
           cost: () => 0,
-          blueberryCost: 8,
           requiresExalt9: true
         })
     });
+
+    for (const [upgrade, cost] of Object.entries(AMBROSIA_BLUEBERRY_COSTS)) {
+        upgrades[upgrade].blueberryCost = cost;
+    }
 
     // SynergismOfficial's Exalt5x1 modules require a No Ambrosia Upgrades
     // completion. Exalt9x1 modules already carry requiresExalt9 in this table.

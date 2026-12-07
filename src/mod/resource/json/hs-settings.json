@@ -13,6 +13,132 @@
       "controlEnabledId": "hs-setting-hepteract-distributor-btn"
     }
   },
+  "hepteractDistributorOnAscension": {
+    "settingName": "hepteractDistributorOnAscension",
+    "settingDescription": "Distribute on manual ascension",
+    "settingHelpText": "Use your Hepteract Distributor settings when you Ascend or press Shift+A. Crafting can take extra ascensions. Requires the manual ascension loader hook.",
+    "settingType": "boolean",
+    "enabled": false,
+    "platforms": ["steam", "userscript"],
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "hepteracts",
+      "controlPage": "qol",
+      "controlEnabledId": "hs-setting-hepteract-distributor-on-ascension-btn"
+    }
+  },
+  "platonicExalt10BarLoadout": {
+    "settingName": "platonicExalt10BarLoadout",
+    "settingDescription": "Exalt 10 Platonic ETA – Bar fills",
+    "settingHelpText": "Estimates the ascension time this loadout earns from bar fills.",
+    "settingType": "selectstring",
+    "enabled": true,
+    "settingValue": "",
+    "platforms": [
+      "steam",
+      "userscript"
+    ],
+    "settingControl": {
+      "controlId": "hs-setting-platonic-exalt10-bar-loadout",
+      "controlType": "select",
+      "controlGroup": "hepteracts",
+      "controlPage": "qol",
+      "selectOptions": [
+        { "text": "None", "value": "" },
+        { "text": "Loadout 1", "value": "1" },
+        { "text": "Loadout 2", "value": "2" },
+        { "text": "Loadout 3", "value": "3" },
+        { "text": "Loadout 4", "value": "4" },
+        { "text": "Loadout 5", "value": "5" },
+        { "text": "Loadout 6", "value": "6" },
+        { "text": "Loadout 7", "value": "7" },
+        { "text": "Loadout 8", "value": "8" },
+        { "text": "Loadout 9", "value": "9" },
+        { "text": "Loadout 10", "value": "10" },
+        { "text": "Loadout 11", "value": "11" },
+        { "text": "Loadout 12", "value": "12" },
+        { "text": "Loadout 13", "value": "13" },
+        { "text": "Loadout 14", "value": "14" },
+        { "text": "Loadout 15", "value": "15" },
+        { "text": "Loadout 16", "value": "16" }
+      ]
+    }
+  },
+  "platonicExalt10CubeLoadout": {
+    "settingName": "platonicExalt10CubeLoadout",
+    "settingDescription": "Exalt 10 Platonic ETA – Cubes",
+    "settingHelpText": "Estimates the ascension payout with this loadout. If it contains ESR2, it also sets the purchase costs.",
+    "settingType": "selectstring",
+    "enabled": true,
+    "settingValue": "",
+    "platforms": [
+      "steam",
+      "userscript"
+    ],
+    "settingAction": "refreshExalt10CostControl",
+    "settingControl": {
+      "controlId": "hs-setting-platonic-exalt10-cube-loadout",
+      "controlType": "select",
+      "controlGroup": "hepteracts",
+      "controlPage": "qol",
+      "selectOptions": [
+        { "text": "None", "value": "" },
+        { "text": "Loadout 1", "value": "1" },
+        { "text": "Loadout 2", "value": "2" },
+        { "text": "Loadout 3", "value": "3" },
+        { "text": "Loadout 4", "value": "4" },
+        { "text": "Loadout 5", "value": "5" },
+        { "text": "Loadout 6", "value": "6" },
+        { "text": "Loadout 7", "value": "7" },
+        { "text": "Loadout 8", "value": "8" },
+        { "text": "Loadout 9", "value": "9" },
+        { "text": "Loadout 10", "value": "10" },
+        { "text": "Loadout 11", "value": "11" },
+        { "text": "Loadout 12", "value": "12" },
+        { "text": "Loadout 13", "value": "13" },
+        { "text": "Loadout 14", "value": "14" },
+        { "text": "Loadout 15", "value": "15" },
+        { "text": "Loadout 16", "value": "16" }
+      ]
+    }
+  },
+  "platonicExalt10CostLoadout": {
+    "settingName": "platonicExalt10CostLoadout",
+    "settingDescription": "Exalt 10 Platonic ETA – ESR2",
+    "settingHelpText": "Uses this loadout for Platonic upgrade and Abyss crafting costs when the Cubes loadout has no ESR2.",
+    "settingType": "selectstring",
+    "enabled": true,
+    "settingValue": "",
+    "platforms": [
+      "steam",
+      "userscript"
+    ],
+    "settingControl": {
+      "controlId": "hs-setting-platonic-exalt10-cost-loadout",
+      "controlType": "select",
+      "controlGroup": "hepteracts",
+      "controlPage": "qol",
+      "selectOptions": [
+        { "text": "None", "value": "" },
+        { "text": "Loadout 1", "value": "1" },
+        { "text": "Loadout 2", "value": "2" },
+        { "text": "Loadout 3", "value": "3" },
+        { "text": "Loadout 4", "value": "4" },
+        { "text": "Loadout 5", "value": "5" },
+        { "text": "Loadout 6", "value": "6" },
+        { "text": "Loadout 7", "value": "7" },
+        { "text": "Loadout 8", "value": "8" },
+        { "text": "Loadout 9", "value": "9" },
+        { "text": "Loadout 10", "value": "10" },
+        { "text": "Loadout 11", "value": "11" },
+        { "text": "Loadout 12", "value": "12" },
+        { "text": "Loadout 13", "value": "13" },
+        { "text": "Loadout 14", "value": "14" },
+        { "text": "Loadout 15", "value": "15" },
+        { "text": "Loadout 16", "value": "16" }
+      ]
+    }
+  },
   "expandCostProtection": {
     "settingName": "expandCostProtection",
     "settingDescription": "Quick expand cost protection",
