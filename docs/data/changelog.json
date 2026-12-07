@@ -27,6 +27,78 @@
   ],
   "entries": [
     {
+      "id": "live-2.15.1b",
+      "version": "2.15.1b",
+      "channel": "live",
+      "repository": "Ferlieloi/synergism-hypersynergy",
+      "commit": "ca37361a8023f4b0cf3881b40f30e0448c38dcfa",
+      "previous_commit": "178ca3c4a82f4100c09a7439ea5498c1ae9484bd",
+      "date": "2026-12-07",
+      "date_kind": "published",
+      "status": "published",
+      "release_url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.15.1b",
+      "sources": [
+        {
+          "label": "Published release",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.15.1b"
+        },
+        {
+          "label": "Git tag",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/tree/v2.15.1b"
+        },
+        {
+          "label": "Release build",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/commit/ca37361a8023f4b0cf3881b40f30e0448c38dcfa"
+        }
+      ],
+      "notes": [
+        "Steam players can use Patch & launch to pick up the updated game hooks."
+      ],
+      "changes": [
+        {
+          "type": "added",
+          "text": "The Corruption Predictor now lets you optimise for Octeracts per hour from the Corruption page or header quickbar. Select Octeracts manually after unlocking Octeracts and reaching corruption level 35. Auto continues to pick the highest unlocked ascension reward, up to Hepteracts.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/7fdcf92088331f139d86e0916d3cb347fcc4aed0"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "Quark debt now uses the configured Quark loadout’s rune levels and shows separate Primary and Miscellaneous totals. Both totals use the rate with no events or bells.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/7fdcf92088331f139d86e0916d3cb347fcc4aed0"
+          ]
+        },
+        {
+          "type": "changed",
+          "text": "Auto-collect checks the 1% gain threshold separately for Primary and Miscellaneous Quarks. A large Primary balance no longer blocks a qualifying Miscellaneous gain. The 60-second cooldown and the exception for expiring tracked bonuses still apply.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/7fdcf92088331f139d86e0916d3cb347fcc4aed0"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "Fixed the startup delay that could occur when the Buildings tab was hidden.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/7fdcf92088331f139d86e0916d3cb347fcc4aed0"
+          ]
+        }
+      ],
+      "contributors": [
+        {
+          "id": "Ferlieloi",
+          "roles": [
+            "changes",
+            "release"
+          ],
+          "commits": [
+            "7fdcf92088331f139d86e0916d3cb347fcc4aed0",
+            "ca37361a8023f4b0cf3881b40f30e0448c38dcfa"
+          ]
+        }
+      ]
+    },
+    {
       "id": "live-2.15.1a",
       "version": "2.15.1a",
       "channel": "live",

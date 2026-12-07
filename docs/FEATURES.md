@@ -546,11 +546,11 @@ Current versions use a single corruption level. The old corruption-loadout modul
 
 ### Corruption predictor
 
-Estimates which corruption level gives the most of your chosen reward on the next ascension.
+Estimates which corruption level gives the most of your chosen ascension reward or the highest Octeract income.
 
 **Where:** Corruption tab → Find optimal level, or Corruption quickbar → Set best
 
-- Auto targets the highest reward type you can earn. Choose another reward type to override it.
+- Auto picks the highest unlocked ascension reward, up to Hepteracts. Select Octeracts manually to compare ongoing Octeract income.
 - The quickbar's Set best calculates and applies the recommended level for your next ascension.
 
 **Availability and limits**
