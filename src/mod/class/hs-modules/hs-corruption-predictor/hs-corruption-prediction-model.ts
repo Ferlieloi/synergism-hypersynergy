@@ -67,7 +67,6 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
     payout?: AscensionPayout): CorruptionPredictionModel {
     assertCorruptionPredictionMode(data);
     if (!(data.challengecompletions[11] > 0)) throw new Error('Complete Challenge 11 to unlock corruption levels.');
-    if (!api.quarkShop.getShopUpgradeEffects('instantChallenge2', 'unlocked')) throw new Error('This estimate requires Instant Challenge II.');
     const shards = parseGameDataDecimal(data.ascendShards);
     // break_infinity.js revives the serialized string "Infinity" as 1e9000000000000000.
     if (!Number.isFinite(shards.exponent) || (shards.mantissa === 1 && shards.exponent === 9e15)) {
@@ -79,6 +78,9 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
         data = projected;
     }
     const caps = corruptionChallengeCaps(api, data);
+    const instantChallenge = api.quarkShop.getShopUpgradeEffects('instantChallenge', 'unlocked');
+    const completionsPerTick = api.quarkShop.getShopUpgradeEffects('instantChallenge2', 'unlocked')
+        ? Infinity : 1 + api.quarkShop.getShopUpgradeEffects('instantChallenge', 'extraCompPerTick');
     const baseline = { ...data, currentChallenge: { transcension: 0, reincarnation: 0, ascension: 0 },
         challengecompletions: [...data.challengecompletions] };
     for (let i = 1; i <= 10; i++) baseline.challengecompletions[i] = 0;
@@ -152,9 +154,11 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
         transcensionReduction: api.calculateChallenge15Reward('transcendChallengeReduction'),
         hyperchallenge: level => api.corruption.getCorruptionEffectNumber(level, 'hyperchallenge'),
         startingCompletions,
+        completionsPerTick,
         singleCompletionPerTick: taxmanOmega,
+        resetOnCompletion: !instantChallenge,
         autoTranscension: [71,72,73,74,75].map(i=>data.researches[i]>0),
-        retainTranscensionCompletions: !!api.quarkShop.getShopUpgradeEffects('instantChallenge','unlocked'),
+        retainTranscensionCompletions: instantChallenge,
         observed,
         createProductionRun: level => createRun(level, false),
         createDetailedProductionRun: level => createRun(level, true),

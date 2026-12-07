@@ -177,6 +177,28 @@ async function main() {
         'all time is preserved, including the remainder of capped visits and gaps');
     assert.equal(fourPass.completions[1], 1);
 
+    const limitedVisits = [];
+    const limitedTicks = [];
+    const limitedModel = {
+        ...model, caps: [0, 25, ...Array(9).fill(0)], completionsPerTick: 11,
+        createProductionRun: constantProduction(1e20, limitedTicks, limitedVisits),
+    };
+    const limitedResult = predictCorruptionLevel(limitedModel, 0, 2);
+    assert.deepEqual(limitedTicks.filter(row => row[0] === 1).map(row => row[2]), [0, 0, 11, 11, 22, 22],
+        'Instant Challenge I limits gains to eleven completions per game tick at level one');
+    assert.equal(limitedResult.completions[1], 25);
+    assert.ok(Math.abs(limitedVisits.reduce((seconds, visit) => seconds + visit.seconds, 0) - 364) < 1e-9,
+        'the longer sweep preserves all visit time and gaps even when challenges cap early');
+
+    const resetVisits = [];
+    const resetResult = predictCorruptionLevel({
+        ...limitedModel, caps: [0, 3, ...Array(9).fill(0)], completionsPerTick: 1, resetOnCompletion: true,
+        createProductionRun: constantProduction(1e20, [], resetVisits),
+    }, 0);
+    assert.equal(resetVisits.filter(visit => visit.challenge === 1).length, 3,
+        'without Instant Challenge I, each completion resets production');
+    assert.equal(resetResult.completions[1], 3);
+
     const reference = require('../fixtures/gds-reference.json');
     const data = structuredClone(reference.base);
     data.highestchallengecompletions = [...data.challengecompletions];
@@ -220,6 +242,16 @@ async function main() {
         - (5 + 0.4 * (49 * combinedScaling - 20))) < 1e-12,
     'Blinded by the Light keeps corruption level 49 below the endgame cutoff');
     const actualModel = buildCorruptionPredictionModel(finiteAPI, finite);
+    assert.equal(actualModel.completionsPerTick, Infinity);
+    for (const instantChallenge of [0, 1]) {
+        const earlyChallengeData = {
+            ...finite, shopUpgrades: { ...finite.shopUpgrades, instantChallenge, instantChallenge2: 0 },
+        };
+        const earlyAPI = api.createCalculationSnapshot(earlyChallengeData);
+        const earlyModel = buildCorruptionPredictionModel(earlyAPI, earlyChallengeData, 'cubes');
+        assert.equal(earlyModel.completionsPerTick, 1 + 10 * instantChallenge);
+        assert.equal(earlyModel.resetOnCompletion, instantChallenge === 0);
+    }
     const inExalt = key => {
         const exalt = structuredClone(finite);
         exalt.insideSingularityChallenge = true;

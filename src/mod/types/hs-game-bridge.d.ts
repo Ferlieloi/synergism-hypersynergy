@@ -5,6 +5,19 @@ import type { TalismanShards } from './data-types/hs-player-savedata';
 import type { HSHeaderButtonLayout, HSHeaderButtonDropTarget } from '../class/hs-core/header/hs-header-buttons';
 import type { AscensionPayout } from '../class/hs-modules/hs-corruption-predictor/hs-corruption-snapshot';
 
+export type ReadAntETAInputs = (tiers: number[]) => {
+    requiredProduction: (rebornELO: number) => number;
+    eloPerWorker: number;
+    effectiveELO: number;
+    logProduction: number[];
+};
+
+export type PlatonicUpgradeResource = 'obtainium' | 'offerings' | 'cubes' | 'tesseracts' | 'hypercubes' | 'platonics' | 'abyssals';
+export type PlatonicUpgradeQuote = {
+    costs: Record<PlatonicUpgradeResource, number>;
+    affordable: Record<PlatonicUpgradeResource, boolean>;
+};
+
 /** Hooks supplied by the shared patcher. Optional for bookmarklets and older loaders. */
 declare global {
     interface Window {
@@ -24,7 +37,8 @@ declare global {
         __HS_GLOBAL_EVENT_PATCHED?: boolean;
         __HS_synergismStage?: (mode: number) => string;
         __HS_getMaxChallenges?: (challenge: number) => number;
-        __HS_calculateAscensionPayout?: () => AscensionPayout;
+        __HS_calculateAscensionPayout?: () => AscensionPayout & { wowHepteracts?: number };
+        __HS_getPlatonicUpgradeQuote?: (upgradeId: number, projectedPenalty?: number) => PlatonicUpgradeQuote;
         __HS_validateBlueberryTree?: (tree: unknown) => boolean;
         __HS_exportSynergism?: () => Promise<void>;
         __HS_tackHooks?: Array<() => void>;
@@ -53,6 +67,7 @@ declare global {
         __HS_talismans?: Readonly<Record<TalismanKeys, { readonly level: number; readonly fragmentsInvested?: Readonly<TalismanShards> }>>;
         __HS_globalEvent?: unknown;
         __HS_onGlobalEvent?: (event: unknown) => void;
+        __HS_updateRebornELOETA?: (gameEstimateSeconds: number | undefined, readAntInputs?: ReadAntETAInputs) => void;
         __HS_pcoinLevels?: Partial<Record<PseudoCoinUpgradeNames, number>>;
         __HS_pcoinLevelsLoaded?: boolean;
         __HS_onPCoinChange?: () => void;

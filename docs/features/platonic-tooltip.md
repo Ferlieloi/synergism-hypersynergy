@@ -4,21 +4,19 @@ Created by `HSHepteracts`. Adds "[HS] Time until next level" and the longest req
 upgrade's description: the cube costs (plus the Wow! Cubes and Hepteracts that the Abyss hepteracts still to craft
 cost) against the owned amounts and the ascension income (`HSAscensionIncome`).
 
-- **The time follows the cubes only.** Offerings and Obtainium are only reported as short. The four cases, by
-  Wording: a duration; "ready now"; "ready after ascending" when the pending ascension covers the cubes;
-  "unknown" with "Offerings/Obtainium (not estimated)" as the longest requirement, only when the cubes are already
-  owned and just those are short. No separate line for them, no "at least".
-- **"; craft the Abyss Hepteracts first"** is appended to the longest requirement line when Abyss hepteracts are still
-  to craft (`abyssalsToCraft > 0`) and nothing else is waited for (ready after ascending / unknown / ready now), never
-  next to a duration. Why: a player saw "unknown / Offerings (not estimated)" while the Abyss
-  hepteracts were red in the game. The game colours the crafted Abyss hepteracts owned; the tooltip counts the raw
-  Hepteracts that can craft the missing ones (×1e8 each × the `Hepteract Costs` debuff, + 69 Wow! Cubes each, cap
-  expansions included), so "unknown" meant the raw Hepteracts already covered the craft and only Offerings were short.
-  The debug line `Hepteracts for Abyss Hepteracts: need …, own …` shows the raw count.
-- **The game's cost colours correct the displayed costs** (cut to 3 digits, up to 1% low): a cost shown red although
-  the displayed amount is at most the owned one is taken as displayed × 1.01. No message of its own.
+- **The time follows the cubes only.** Offerings and Obtainium are reported when short.
+  The timer shows a duration, "ready now", "ready after ascending" when the pending ascension covers the cubes,
+  or "unknown" when only Offerings or Obtainium are short.
+- **Abyss crafting and expansion are explicit steps.** The ETA counts raw Hepteracts and Wow! Cubes needed to craft
+  the missing units, including any capacity consumed by expansions. Once the inputs are owned, readiness says
+  "ready after crafting Abyss Hepteracts" or "ready after expanding and crafting Abyss Hepteracts".
+- **The patched game supplies the exact price and affordability.** The tooltip reads the game quote alongside the
+  refreshed balance. Older loaders and bookmarklets use the rounded display and game cost colours.
 - **Exalt 7 overtime is warned about, never modelled**: "(Exalt 7 overtime: will take longer)", only after a finite
   duration. Being in Exalt 7 past its time limit is rare, and Exalt 7 is a speedrun with no time to read tooltips.
+- **Exalt 10 uses the observed pace of the ascension clock.** The current-loadout rate multiplies the usual rate by red-bar time earned divided by elapsed real time. The forecast needs some earned time and uses the average across the current ascension, including any earlier loadout changes.
+- **Time with Exalt 10 loadouts** appears when the required slots are selected in Mod Settings → QoL → Hepteracts. The Bar fills slot supplies the expected ascension time per real second. The Cubes slot values both earned and future ascension time. The ESR2 slot prices the next Platonic level and any Abyss crafting. A Cubes slot with ESR2 also prices the purchase, and disables the separate ESR2 selector. Hovering evaluates calculation snapshots and leaves the active tree and bars alone.
+- The second estimate uses the native single-level quote with the selected loadout's Platonic cost penalty. Its cube forecast starts from the current payout and models the change from the Cubes loadout, with Platonic Tau when unlocked. It assumes the same challenge completions and account state throughout. A loader without the projected quote still shows the current-loadout estimate.
 - **Exalt 3 needs no fix**: late-game ascension rewards grow linearly with ascension time and its penalty only changes
   at an ascension, so "stay in this ascension, then ascend once" is exact.
 - Built and reverted for the simpler version: an "Abyss crafting locked" case

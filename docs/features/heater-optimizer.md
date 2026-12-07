@@ -15,6 +15,8 @@ The optimizer (`hs-heater-optimizer*.ts`) runs in a web worker: no DOM, no `HSLo
 Income objectives use the same [sustained Ambrosia calculation](gds.md#sustained-ambrosia-income) as the page and
 header, with each candidate's loadout and routing. Starting tank contents do not affect a candidate's score.
 
+When the Ambrosia budget limits the bar search, Blue Ambrosia starts from the Luck and All Ambrosia trees and keeps the best Blue score.
+
 ## Platonic Tau
 The game raises every cube multiplier (Wow! Cubes to Octeracts) to Tau's power (1.01 once bought, kept in every Exalt: QoL upgrade; `applyTauPower`, Calculate.ts).
 - The heater's `cube`/`oct` stats stay untaued: the merge shortcuts multiply them by factors, and r^1.01 keeps every cube or oct ranking (H thresholds included).

@@ -80,12 +80,14 @@ async function main() {
   // Red/Purple bonus levels, Leo's five-berry threshold and disabled effects.
   for (const exalt of [0, 4, 6, 8]) for (const purpleLeoLevel of [0, 3]) {
     const state = { ...input, exalt, purpleLeoLevel, blueberries: 14, bonusRow3: 2,
-      ambrosiaUpgradeBonusLevels: { ambrosiaInfiniteShopUpgrades1: 3, ambrosiaFreeLuckUpgrades: 2 } };
+      horseShoe: { baseRuneLevel: 15, talismanLevelsPerPower: 10, shopLevel: 0 },
+      ambrosiaUpgradeBonusLevels: { ambrosiaInfiniteShopUpgrades1: 3, ambrosiaFreeLuckUpgrades: 2,
+        ambrosiaTalismanBonusRuneLevel: 3 } };
     fillStatsAndOptionsFromInput(state);
     const luck = [0, 10, 30].map(level => loadout({ ambrosiaLuck1: 20, ambrosiaLuck2: level,
       ambrosiaFreeLuckUpgrades: 10 }));
     const left = [0, 1, 20].map(level => loadout({ ambrosiaInfiniteShopUpgrades1: level,
-      ambrosiaObtainium1: 1, ambrosiaOffering1: 2 }));
+      ambrosiaTalismanBonusRuneLevel: level, ambrosiaObtainium1: 1, ambrosiaOffering1: 2 }));
     for (const stat of ['obt', 'off']) {
       const evaluator = createLuckScaledResourceEvaluator(left, luck, stat);
       for (const candidate of left) for (let index = 0; index < luck.length; index++) {

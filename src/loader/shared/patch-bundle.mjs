@@ -255,6 +255,58 @@ export function patchBundle(code, options = {}) {
     }
 
     // ==================================================================================
+    // ── REBORN ELO ETA PATCH — pass the native ETA from the Altar renderer to the mod's separate row.
+    // The native calculator and formatter still run once. If the renderer skips the ETA (e.g. Lotus),
+    // the captured value is undefined and the mod can clear its row.
+    report.rebornELOETA = false;
+    try {
+        const etaDisplay = findEnclosingFunction(code, /["']ants\.rebornELOTimeToMax["']/g,
+            ['rebornELOPerSecond', 'rebornELOTimeRemaining'], 'reborn ELO ETA display');
+        if (!etaDisplay) {
+            warn('Could not patch Reborn ELO ETA — its display function was not found');
+        } else {
+            const displayBody = code.slice(etaDisplay.bodyStart, etaDisplay.bodyEnd);
+            const etaCall = /(["']ants\.rebornELOTimeToMax["']\s*,\s*\{\s*["']?x["']?\s*:\s*[a-zA-Z_$][\w$]*\(\s*)([a-zA-Z_$][\w$]*\(\s*\))\s*,\s*0\s*,\s*(?:true|!0)\s*\)/.exec(displayBody);
+            if (!etaCall) {
+                warn('Could not patch Reborn ELO ETA — calculator call not found after the translation key');
+            } else {
+                const calculatorName = etaCall[2].slice(0, etaCall[2].indexOf('('));
+                const calculator = findFunctionBodyByName(code, calculatorName);
+                const calculatorBody = calculator ? code.slice(calculator.bodyStart, calculator.bodyEnd) : '';
+                const required = /([a-zA-Z_$][\w$]*)\(\s*[a-zA-Z_$][\w$]*\.ants\.rebornELO\s*\)/.exec(calculatorBody)?.[1];
+                const target = /([a-zA-Z_$][\w$]*)\(\s*[a-zA-Z_$][\w$]*\.ants\.immortalELO\s*\)/.exec(calculatorBody)?.[1];
+                const antDisplay = findEnclosingFunction(code, /["']ants\.crumbsPerSecond["']/g,
+                    ['crumbsPerSecond', 'crumbCoinMultiplier'], 'ant production display');
+                const antBody = antDisplay ? code.slice(antDisplay.bodyStart, antDisplay.bodyEnd) : '';
+                const crumbOutput = /["']ants\.crumbsPerSecond["']\s*,\s*\{\s*x\s*:\s*[a-zA-Z_$][\w$]*\(\s*([a-zA-Z_$][\w$]*)\s*,/.exec(antBody)?.[1];
+                const producers = /(?<![\w$])([a-zA-Z_$][\w$]*)\s*=\s*([a-zA-Z_$][\w$]*)\(\s*(?:0|[a-zA-Z_$][\w$]*\.Workers)\s*,\s*([a-zA-Z_$][\w$]*)\s*\)/g;
+                const workerProduction = [...antBody.matchAll(producers)].find(declaration => declaration[1] === crumbOutput);
+                const speeds = /(?<![\w$])([a-zA-Z_$][\w$]*)\s*=\s*([a-zA-Z_$][\w$]*)\(\s*\)/g;
+                const antSpeed = [...antBody.matchAll(speeds)].find(declaration => declaration[1] === workerProduction?.[3])?.[2];
+                const eloMultiplier = /["']ants\.producers\.0\.eloInformation["']\s*,\s*\{\s*x\s*:\s*[a-zA-Z_$][\w$]*\(\s*([a-zA-Z_$][\w$]*)\(\s*\)\s*,/.exec(code)?.[1];
+                const effectiveELO = /["']ants\.yourAntELO["']\s*,\s*\{\s*x\s*:\s*[a-zA-Z_$][\w$]*\(\s*([a-zA-Z_$][\w$]*)\s*,/.exec(displayBody)?.[1];
+                let antInputs = '';
+                if (required && required === target && workerProduction && antSpeed && eloMultiplier && effectiveELO) {
+                    // Lazy snapshot: the mod calls this only when it refreshes the visible ETA.
+                    antInputs = `,(__hsTiers)=>{const __hsSpeed=${antSpeed}();return {` +
+                        `requiredProduction:${required},eloPerWorker:${eloMultiplier}(),effectiveELO:${effectiveELO},` +
+                        `logProduction:__hsTiers.map(__hsTier=>${workerProduction[2]}(__hsTier,__hsSpeed).ln())}}`;
+                    log('Found native ant production and ELO calculations for the Reborn ELO forecast');
+                }
+                const calcAt = etaDisplay.bodyStart + etaCall.index + etaCall[1].length;
+                // Hoist the capture without inserting a statement before a possible directive prologue.
+                const notify = `\n;var __hsNativeRebornETA;try{window.__HS_updateRebornELOETA?.(__hsNativeRebornETA${antInputs})}catch{}\n`;
+                code = code.slice(0, calcAt) + `(__hsNativeRebornETA=${etaCall[2]})` +
+                    code.slice(calcAt + etaCall[2].length, etaDisplay.bodyEnd) + notify + code.slice(etaDisplay.bodyEnd);
+                report.rebornELOETA = true;
+                log(`Patched Reborn ELO ETA renderer hook (display=${etaDisplay.fnName})`);
+            }
+        }
+    } catch (e) {
+        warn('Error while patching Reborn ELO ETA', e);
+    }
+
+    // ==================================================================================
     // ────── PLAYER PATCH ─ Capture the game's player initializer regardless of its minified name.
     // Found by what it is: the object literal assigned to a variable with firstPlayed as one of its own keys,
     // wherever it sits, and the save's challengecompletions and worlds. Wrapped in a call that keeps a reference:
@@ -340,6 +392,61 @@ export function patchBundle(code, options = {}) {
         }
     } catch (e) {
         warn('Error while patching ascension payout', e);
+    }
+
+    // The Platonic upgrade ETA reads the same costs as the purchase description.
+    report.platonicUpgradeQuote = false;
+    report.projectedPlatonicUpgradeQuote = false;
+    try {
+        const quote = findEnclosingFunction(code, /\.maxPlatToggle\b/g,
+            ['abyssals', 'Math.floor', 'Object.fromEntries', 'affordable'], 'Platonic upgrade quote');
+        if (quote) {
+            const projectionLabel = 'projectedPlatonicUpgradeQuote';
+            const price = findEnclosingFunction(code, /["']Platonic Costs["']/g,
+                ['priceMult', 'Math.pow', '1.25'], projectionLabel);
+            if (price && !ambiguous.includes(projectionLabel)) {
+                const priceBody = code.slice(price.bodyStart, price.bodyEnd);
+                const quoteBody = code.slice(quote.bodyStart, quote.bodyEnd);
+                const costCall = /[a-zA-Z_$][\w$]*\(\s*["']Platonic Costs["']\s*\)/g;
+                const priceName = price.fnName.replace(/\$/g, '\\$');
+                const priceCall = new RegExp(`(?<![\\w$.])${priceName}\\([^(),]+,[^(),]+\\)`, 'g');
+                const buyMax = /[a-zA-Z_$][\w$]*\.maxPlatToggle\b/g;
+                const projectedPenalty = '__hsPlatonicPenalty';
+                const changes = [];
+                for (const [fn, body, edits] of [
+                    [price, priceBody, [[costCall, call => `(${projectedPenalty}??${call})`]]],
+                    [quote, quoteBody, [[priceCall, call => `${call.slice(0, -1)},${projectedPenalty})`],
+                        [buyMax, toggle => `(${projectedPenalty}===void 0&&${toggle})`]]]
+                ]) {
+                    const start = Math.max(0, fn.bodyStart - 300);
+                    const header = code.slice(start, fn.bodyStart);
+                    const parameters = new RegExp(`(${PARAMS}|[a-zA-Z_$][\\w$]*)\\s*(?:=>\\s*)?\\{$`).exec(header);
+                    if (!parameters || edits.some(([pattern]) => [...body.matchAll(pattern)].length !== 1)) break;
+                    const original = parameters[1];
+                    const appended = original.startsWith('(')
+                        ? `${original.slice(0, -1)},${projectedPenalty})` : `(${original},${projectedPenalty})`;
+                    const rewritten = edits.reduce((result, [pattern, replace]) => result.replace(pattern, replace), body);
+                    const at = start + parameters.index;
+                    changes.push({ at, end: fn.bodyEnd, replacement: appended + code.slice(at + original.length, fn.bodyStart) + rewritten });
+                }
+                if (changes.length === 2) {
+                    for (const { at, end, replacement } of changes.sort((a, b) => b.at - a.at)) {
+                        code = code.slice(0, at) + replacement + code.slice(end);
+                    }
+                    report.projectedPlatonicUpgradeQuote = true;
+                    log('Patched the Platonic quote to price one level with a projected penalty');
+                }
+            }
+            if (!report.projectedPlatonicUpgradeQuote) warn('Could not patch projected Platonic upgrade prices');
+            const updatedQuote = findFunctionBodyByName(code, quote.fnName) ?? quote;
+            code = exposeFunction(code, updatedQuote, '__HS_getPlatonicUpgradeQuote').code;
+            report.platonicUpgradeQuote = true;
+            log(`Patched Platonic upgrade quote (fn=${quote.fnName})`);
+        } else {
+            warn('Could not patch Platonic upgrade quote - unrounded cost calculation not found in bundle');
+        }
+    } catch (e) {
+        warn('Error while patching Platonic upgrade quote', e);
     }
 
     // ==================================================================================

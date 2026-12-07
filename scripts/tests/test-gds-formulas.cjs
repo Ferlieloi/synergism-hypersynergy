@@ -151,6 +151,22 @@ async function main() {
     assert.ok(same(api.quarkShop.getShopUpgradeEffects('shopAmbrosiaLuck5', 'additiveAmbrosiaLuckMult'), 0.0001 * (100 + infinityLevels)))
     assert.ok(same(api.purple.calculatePurpleHoneyLuckBreakdown().shopLuck, 0.01 * (120 + infinityLevels)))
     assert.equal(api.calculateTotalCubesExp(), 8)
+
+    const withBoot = structuredClone(reference.base)
+    withBoot.purpleAmbrosiaUpgrades.sagittarius = 1e12
+    withBoot.purpleAmbrosiaUpgrades.capricorn = 1e12
+    for (const key of Object.keys(withBoot.talismans.horseShoe)) withBoot.talismans.horseShoe[key] = '1e1200'
+    for (const challenge of Object.values(withBoot.singularityChallenges)) challenge.enabled = false
+    withBoot.ambrosiaUpgrades.ambrosiaTalismanBonusRuneLevel.ambrosiaInvested = 0
+    const withoutPower = newApi()
+    feed(withoutPower, structuredClone(withBoot))
+    withBoot.ambrosiaUpgrades.ambrosiaTalismanBonusRuneLevel.ambrosiaInvested = 1_000_000
+    const withPower = newApi()
+    feed(withPower, withBoot)
+    const baseRuneLevel = withoutPower.rune.getHorseShoeRuneLevel()
+    assert.ok(baseRuneLevel > 0)
+    assert.ok(withPower.rune.getHorseShoeRuneLevel() > baseRuneLevel)
+    assert.ok(same(withPower.rune.getHorseShoeRuneLevel('true_base'), baseRuneLevel))
     // Something in the bundle keeps node alive
     process.exit(0)
 }

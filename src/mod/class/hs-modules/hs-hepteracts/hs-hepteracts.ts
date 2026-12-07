@@ -80,6 +80,10 @@ export class HSHepteracts extends HSModule {
         this.#platonicUpgradeTime = new HSPlatonicUpgradeTime(this.context, this.#ascensionIncome);
     }
 
+    refreshExalt10CostControl(): void {
+        this.#platonicUpgradeTime.refreshExalt10CostControl();
+    }
+
     /**
      * Reads the cost of one hepteract from the forge's description, which the game fills for the hovered hepteract.
      * The sentence is translated: its first number is the Hepteract cost in every language ({{x}} of "oneCost").

@@ -1,10 +1,13 @@
+import { HSGlobal } from "../../hs-core/hs-global";
 import { HSLogger } from "../../hs-core/hs-logger";
+import { HSModuleRegistry } from "../../hs-core/module/hs-module-registry";
 import { HSUtils } from "../../hs-utils/hs-utils";
 import { HSNumberParser } from "../../hs-utils/hs-number-parser";
 
 export type AscensionIncomeSnapshot = {
     perSecond: number;
     onAscension: number;
+    secondsUntilPayout?: (amount: number) => number;
 };
 
 /**
@@ -26,14 +29,26 @@ export class HSAscensionIncome {
     }
 
     readHepteractIncome(): Promise<AscensionIncomeSnapshot | null> {
-        return this.#queueRead(() => this.#readAscensionIncome(5));
+        return this.#queueRead(() => this.#readAscensionIncome(5, this.#readAscensionClockRate()));
     }
 
     /** Wow! Cubes, Tesseracts, Hypercubes, Platonic Cubes and Hepteracts, in that order. */
     readAllAscensionIncome(): Promise<Array<AscensionIncomeSnapshot | null>> {
-        return this.#queueRead(() => Promise.all(
-            [1, 2, 3, 4, 5].map(resourceId => this.#readAscensionIncome(resourceId))
-        ));
+        return this.#queueRead(() => {
+            const clockRate = this.#readAscensionClockRate();
+            return Promise.all([1, 2, 3, 4, 5].map(resourceId => this.#readAscensionIncome(resourceId, clockRate)));
+        });
+    }
+
+    #readAscensionClockRate(): number {
+        const player = HSGlobal.exposedPlayer ?? HSModuleRegistry.getModule('HSGameDataAPI')?.getGameData();
+        if (!player?.singularityChallenges?.barDependence?.enabled) return 1;
+
+        // In Bar Charging, ascensionCounterReal counts time awarded by the red bar before Ascension Speed.
+        const elapsed = player.ascensionCounterRealReal;
+        const awarded = player.ascensionCounterReal;
+        return elapsed > 0 && awarded > 0 && Number.isFinite(elapsed) && Number.isFinite(awarded)
+            ? awarded / elapsed : 0;
     }
 
     #queueRead<T>(readIncome: () => Promise<T>): Promise<T> {
@@ -72,7 +87,7 @@ export class HSAscensionIncome {
         return true;
     }
 
-    async #readAscensionIncome(resourceId: number): Promise<AscensionIncomeSnapshot | null> {
+    async #readAscensionIncome(resourceId: number, clockRate: number): Promise<AscensionIncomeSnapshot | null> {
         const statsElementIds = ['', 'ascCubeStats', 'ascTessStats', 'ascHyperStats', 'ascPlatonicStats', 'ascHepteractStats'];
         const incomeElementIds = ['', 'ascCubes', 'ascTess', 'ascHyper', 'ascPlatonic', 'ascHepteract'];
         const statsElement = document.querySelector(`#${statsElementIds[resourceId]}`) as HTMLElement | null;
@@ -135,14 +150,14 @@ export class HSAscensionIncome {
                 : HSNumberParser.parse(ascensionSpeedText);
 
             HSLogger.debug(() => `#${incomeElementIds[resourceId]}: ${onAscension} on ascension, ${rawPerSecond}/s`
-                + ` at ascension speed "${ascensionSpeedText}" (read as ${ascensionSpeed})`, this.#context);
+                + ` at ascension speed "${ascensionSpeedText}" (read as ${ascensionSpeed}), clock rate ${clockRate}`, this.#context);
 
             if (Number.isNaN(rawPerSecond) || Number.isNaN(onAscension) || Number.isNaN(ascensionSpeed)) {
                 return null;
             }
 
             return {
-                perSecond: rawPerSecond * ascensionSpeed,
+                perSecond: clockRate > 0 ? rawPerSecond * ascensionSpeed * clockRate : 0,
                 onAscension
             };
         } catch (e) {
