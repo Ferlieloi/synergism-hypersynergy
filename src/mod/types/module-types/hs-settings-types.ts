@@ -75,6 +75,9 @@ export interface HSSettingsDefinition {
     autoExportSaveLoadout: AutoExportSaveLoadoutSetting;
     autoExportSaveKeep: AutoExportSaveKeepSetting;
 
+    autoQuarkLoadout: HSSettingBase<boolean>;
+    showQuarkDebt: HSSettingBase<boolean>;
+
     // Ambrosia Settings
     persistentAmbrosiaLevels: PersistentAmbrosiaLevelsSetting;
     addTimeAutoLoadouts: AddTimeAutoLoadoutsSetting;

@@ -195,11 +195,36 @@ export function patchBundle(code, options = {}) {
     // The native settlement also runs before the daily and Singularity resets of the primary ledger.
     // Let Auto-Sing capture the final Ant total before each clear and settle its final loadout directly.
     report.quarkLedger = false;
+    report.quarkLedgerQuote = false;
     try {
         const settlement = findEnclosingFunction(code, /\.quarkLedger\.credited\s*\[[^\]]+\]\s*\+=/g,
             ['.quarkLedger.awarded', '.quarksThisSingularity'], 'quark settlement');
         const primaryReset = findEnclosingFunction(code, /\.quarkLedger\.challengeCompletions\s*=/g,
             ['.cubeOpenedDaily', '.platonicCubeOpenedDaily'], 'primary quark reset');
+        const quote = settlement && /^(?<global>\s*(?:let|const|var)\s+[\w$]+\s*=\s*[\w$]+\(\)\s*;)\s*for\s*\(\s*(?:let|const|var)\s+(?<key>[\w$]+)\s+of\s+(?<keys>[\w$]+)\s*\)\s*\{?\s*(?<ledger>[\w$]+\.quarkLedger)\.awarded\[\k<key>\]\s*=\s*Math\.max\(\s*\k<ledger>\.awarded\[\k<key>\]\s*,\s*(?<raw>\k<ledger>\.base\[\k<key>\]\s*\*\s*[\w$]+\(\k<key>\)\s*\*\s*[\w$]+)\s*\)/
+            .exec(code.slice(settlement.bodyStart, settlement.bodyEnd))?.groups;
+        const sources = quote && findAssignedObjectLiteral(code, /(?<![\w$.])["']?ants["']?\s*:\s*\{/g,
+            ['allTimeLeaderboard', 'subatomicShavings', 'cubeToQuark'], 'quark source definitions');
+        const ambrosia = sources && findAssignedObjectLiteral(code, /(?<![\w$.])["']?ambrosiaTutorial["']?\s*:\s*\{/g,
+            ['ambrosiaQuarks1', 'ambrosiaFreeQuarkUpgrades', 'purpleAmbrosiaEnchantment'], 'blueberry upgrade definitions');
+
+        if (settlement && quote && sources && ambrosia) {
+            // Reuse the game's per-source calculation without raising the recorded highs or paying Quarks.
+            // Only the purchased module levels are overridden during the synchronous quote.
+            const { global, key, keys, ledger, raw } = quote;
+            const preview = `\nwindow.__HS_getQuarkLedgerQuote??=(__hsTree)=>{\n` +
+                `const __hsChanges=[];\ntry{\n` +
+                `if(__hsTree)for(const [__hsKey,__hsUpgrade] of Object.entries(${ambrosia.name})){\n` +
+                `const __hsLevel=Math.min(__hsTree[__hsKey]??0,__hsUpgrade.maxLevel);\n` +
+                `if(__hsLevel!==__hsUpgrade.level){__hsChanges.push([__hsUpgrade,__hsUpgrade.level]);__hsUpgrade.level=__hsLevel;}\n}\n` +
+                `${global}\nconst __hsRows=[];\nfor(const ${key} of ${keys}) __hsRows.push({key:${key},category:${sources.name}[${key}].category,` +
+                `awarded:${ledger}.awarded[${key}],projected:${raw}});\nreturn {rows:__hsRows,credited:{...${ledger}.credited}};\n` +
+                `}finally{for(const [__hsUpgrade,__hsLevel] of __hsChanges)__hsUpgrade.level=__hsLevel;}\n};\n`;
+            code = code.slice(0, settlement.bodyStart) + preview + code.slice(settlement.bodyStart);
+            if (primaryReset && primaryReset.bodyStart > settlement.bodyStart) primaryReset.bodyStart += preview.length;
+            report.quarkLedgerQuote = true;
+            log('Patched native Quark Ledger quote');
+        }
         if (settlement && primaryReset) {
             const hook = '\ntry{window.__HS_onPrimaryQuarkReset?.()}catch(__hsE){}\n';
             code = code.slice(0, primaryReset.bodyStart) + hook + code.slice(primaryReset.bodyStart);

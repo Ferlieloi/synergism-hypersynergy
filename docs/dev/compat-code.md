@@ -23,6 +23,8 @@ isn't tied to a version (Quick Import filling missing loadout keys with 0).
 
 ## Steam on an older game
 
+- **Quark Ledger loadout on an older patch.** Without `__HS_getQuarkLedgerQuote`, automatic collections stay idle and the debt row points players to re-patching. The availability check also covers game bundles where the quote anchor fails.
+
 - **Game snapshots before 4.4.2.** A snapshot without `quarkLedger` uses the older Golden Quark prices and Ambrosia Luck formulas. The game migrates invested Golden Quarks when it creates the ledger. Auto-Sing reads the old Ant counter if the ledger is absent. Remove these paths once support for older game builds and captured fixtures ends.
 
 - **Save shape before the rune rework** (`59fe2359`, 2026-11-13). Remove once the Steam bundle has `runeLevels`:
@@ -69,7 +71,7 @@ isn't tied to a version (Quick Import filling missing loadout keys with 0).
   backups. Backup files only: nothing in storage is that shape.
 - **Autosing strategies from before the game's 4.4.0** (`a9553325`, 2026-10-24): 8 corruption values, "Corrup Ants"
   (402) steps, corruption loadouts holding values (`hasLegacyCorruptions`, `#migrateCorruptions`,
-  `warnLegacyCorruptions` in `hs-strategy-manager.ts`; the import warning in `hs-autosing-strategy-controls.ts`).
+  `logLegacyCorruptions` in `hs-strategy-manager.ts`; the import warning in `hs-autosing-strategy-controls.ts`).
   Written back at load (`parseStoredStrategies`).
 - **Autosing strategy formats after 4.4.0** (2026-10-29 to 2026-11-12): named corruption loadouts with a level and their
   "Load Corruption Loadout" (202) steps, a level stored on the phase and its "reapply" (401) steps, "Corrup 0*" (400),

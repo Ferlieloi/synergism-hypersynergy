@@ -3,7 +3,6 @@ import { HSModuleRegistry } from "../../hs-core/module/hs-module-registry";
 
 import { HSGlobal } from "../../hs-core/hs-global";
 import { HSLogger } from "../../hs-core/hs-logger";
-import { HSUI } from "../../hs-core/hs-ui";
 import manifest from '../../../resource/json/strategies/manifest.json';
 import { escapeLogText } from '../../hs-utils/hs-escape';
 
@@ -509,15 +508,11 @@ export class HSStrategyManager {
         return { strategy: normalizedStrategy, isUpdate, saved };
     }
 
-    /** Tells the player their strategies from before the game's 4.4.0 lost their corruption levels (see #migrateLegacyCorruptions). */
-    static warnLegacyCorruptions(strategyNames: string[], context = ''): void {
+    /** Logs when the migration resets a legacy strategy's corruption levels. */
+    static logLegacyCorruptions(strategyNames: string[], context = ''): void {
         const names = strategyNames.map(name => `"${name}"`).join(', ');
         HSLogger.warn(`Autosing strategies from before the game's 4.4.0: ${escapeLogText(names)}. Their corruption levels are now 0 and their `
             + `"Corrup Ants" steps were removed.`, context);
-        void HSUI.Notify(`Autosing: ${names} now use corruption level 0 everywhere. Set the levels in the strategy editor.`, {
-            notificationType: 'warning',
-            displayDuration: 10000
-        });
     }
 
     static deleteStrategyFromStorage(strategyName: string, context = ''): boolean {
@@ -548,11 +543,10 @@ export class HSStrategyManager {
         const list = storedStrategyList(loaded);
         const defaultStrategyNames = new Set(HSStrategyManager.getDefaultStrategyNames());
         const normalized: HSAutosingStrategy[] = [];
+        const forStorage: unknown[] = [];
         const legacyNames: string[] = [];
-        // Stored outside an array (an older format) counts as migrated
-        let didMigrate = !Array.isArray(loaded);
+        let didMigrate = false;
         let didDropDefaults = false;
-        let rejected = false;
         for (const strategy of list) {
             const name = storedStrategyName(strategy);
             if (name !== undefined && defaultStrategyNames.has(name)) {
@@ -562,22 +556,23 @@ export class HSStrategyManager {
             try {
                 const checked = HSStrategyManager.validateStrategy(strategy, context);
                 normalized.push(checked);
-                if (!isSameJsonData(strategy, checked)) didMigrate = true;
+                forStorage.push(checked);
+                if (!Array.isArray(loaded) || !isSameJsonData(strategy, checked)) didMigrate = true;
                 // Validation checked the original structure before normalizing the copy.
                 if (HSStrategyManager.hasLegacyCorruptions(strategy as HSAutosingStrategy)) legacyNames.push(checked.strategyName);
             } catch (error) {
-                rejected = true;
-                HSLogger.warn(escapeLogText(`Stored Autosing strategy skipped: ${error}`), context);
+                forStorage.push(strategy);
+                const label = name ? ` "${name}"` : '';
+                HSLogger.warn(escapeLogText(`Stored Autosing strategy${label} skipped: ${error}`), context);
             }
         }
 
-        // Migrated strategies are written back, so a migration can go once every stored copy has been loaded
-        // (docs/dev/compat-code.md). Not when an entry was rejected: it stays on disk for repair, a load must not delete it.
-        if ((didMigrate || didDropDefaults) && !rejected) {
-            const saved = storageMod.setData(HSGlobal.HSSettings.strategiesKey, normalized);
+        // Write the successful migrations back alongside any rejected entries, which stay on disk for repair.
+        if (didMigrate || didDropDefaults) {
+            const saved = storageMod.setData(HSGlobal.HSSettings.strategiesKey, forStorage);
             if (didMigrate) HSLogger.debug(() => `Stored strategies brought to the current format${saved ? '' : ' (not saved: storage refused the write)'}`, context);
         }
-        if (legacyNames.length > 0) HSStrategyManager.warnLegacyCorruptions(legacyNames, context);
+        if (legacyNames.length > 0) HSStrategyManager.logLegacyCorruptions(legacyNames, context);
 
         return normalized;
     }

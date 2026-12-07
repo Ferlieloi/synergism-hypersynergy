@@ -24,7 +24,7 @@ import { HSAmbrosiaRates } from "./hs-ambrosia-rates";
 import { HSAmbrosiaLevelsDisplay } from "./hs-ambrosia-levels-display";
 import { HSAmbrosiaAutoLoadout } from "./hs-ambrosia-auto-loadout";
 import { HSAmbrosiaQuickImport } from "./hs-ambrosia-quick-import";
-import { HSAmbrosiaTemporaryTree, HSSingReducerPlan, HSSingReducerSwapOptions } from "./hs-ambrosia-temporary-tree";
+import { HSAmbrosiaTemporaryTree, HSSingReducerPlan, HSSingReducerSwapOptions, type HSTemporaryLoadoutOptions } from "./hs-ambrosia-temporary-tree";
 
 // The module's one GDS subscription
 interface HSGameDataSubscriber {
@@ -583,8 +583,8 @@ export class HSAmbrosia extends HSModule
     }
 
     /** Runs a synchronous action with a loadout loaded, then puts the player's tree back (HSAmbrosiaTemporaryTree). */
-    runWithLoadout(loadoutSetting: string, owner: string, action: () => void): string | undefined {
-        return this.#temporaryTree.runWithLoadout(loadoutSetting, owner, action);
+    runWithLoadout(loadoutSetting: string, owner: string, action: () => void, options?: HSTemporaryLoadoutOptions): string | undefined {
+        return this.#temporaryTree.runWithLoadout(loadoutSetting, owner, action, options);
     }
 
     #runManualAscension(reset: () => void): void {

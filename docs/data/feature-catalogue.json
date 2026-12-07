@@ -936,9 +936,22 @@
       "intro": "Shop helpers allocate a chosen budget and remember which completed upgrades you want out of the way.",
       "sources": [
         "docs/features/gq-distributor.md",
+        "docs/features/quark-ledger.md",
         "src/mod/class/hs-modules/hs-qol-buttons/hs-qol-buttons.ts"
       ],
       "features": [
+        {
+          "id": "quark-ledger-loadout",
+          "title": "Quark Ledger debt and loadout collection",
+          "where": "Shop → Quark Ledger and Mod Settings → QoL → Quark Ledger",
+          "summary": "Shows debt at current bonuses in your Auto-Sing Quark loadout and can briefly equip that loadout to collect extra Quarks.",
+          "details": [
+            "Set a Quark loadout under Auto-Sing → Ambrosia loadouts. Debt shows how far each recorded source is ahead of what that loadout would earn now.",
+            "Auto-collection is off by default. It normally needs 1% more Quarks and waits one minute between swaps. It can collect any extra Quarks before a scheduled bell or global event bonus drops.",
+            "The mod restores your previous tree after collection. The game's loadout switches reset Ambrosia bar progress."
+          ],
+          "settings": ["autoQuarkLoadout", "showQuarkDebt"]
+        },
         {
           "id": "gq-max",
           "title": "Buy MAX in the GQ purchase dialog",

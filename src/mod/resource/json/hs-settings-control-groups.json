@@ -55,6 +55,10 @@
     "groupName": "Ambrosia",
     "order": 22
   },
+  "quark-ledger": {
+    "groupName": "Quark Ledger",
+    "order": 22.5
+  },
   "save-export": {
     "groupName": "Timed save export",
     "order": 23

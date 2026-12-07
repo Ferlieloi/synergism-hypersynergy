@@ -1,4 +1,32 @@
 {
+  "autoQuarkLoadout": {
+    "settingName": "autoQuarkLoadout",
+    "settingDescription": "Auto-collect Quark Ledger gains",
+    "settingHelpText": "Briefly loads your Auto-Sing Quark loadout for at least 1% more Quarks, at most once per minute. Before a scheduled bell or event bonus drops, it collects any extra Quarks. Each swap resets Ambrosia bar progress.",
+    "settingType": "boolean",
+    "enabled": false,
+    "platforms": ["steam", "userscript"],
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "quark-ledger",
+      "controlPage": "qol",
+      "controlEnabledId": "hs-setting-auto-quark-loadout-btn"
+    }
+  },
+  "showQuarkDebt": {
+    "settingName": "showQuarkDebt",
+    "settingDescription": "Show Quark debt",
+    "settingHelpText": "Shows how many Quarks each source has already paid ahead of what your Auto-Sing Quark loadout would earn now.",
+    "settingType": "boolean",
+    "enabled": true,
+    "platforms": ["steam", "userscript"],
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "quark-ledger",
+      "controlPage": "qol",
+      "controlEnabledId": "hs-setting-show-quark-debt-btn"
+    }
+  },
   "enableHepteractDistributor": {
     "settingName": "enableHepteractDistributor",
     "settingDescription": "Hepteract Distributor",

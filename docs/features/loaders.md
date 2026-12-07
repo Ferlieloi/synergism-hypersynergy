@@ -46,6 +46,7 @@ Sometimes Tampermonkey runs the userscript late (its own content script fetches 
 - **Ascension payout** (`ascensionPayout` in the report) exposes the game's read-only reward calculation for the [corruption predictor](corruption-predictor.md).
 - **Platonic purchase quote** (`platonicUpgradeQuote`, `projectedPlatonicUpgradeQuote`) exposes the game's cost and affordability calculation. An optional Platonic cost penalty requests a single-level quote for the [Exalt 10 ETA](platonic-tooltip.md), using the game's own integer rounding.
 - **Quark ledger** (`quarkLedger` in the report) exposes the game's settlement for the final Auto-Sing loadout and lets Auto-Sing read the Ant row immediately before a primary ledger reset.
+- **Quark ledger quote** (`quarkLedgerQuote` in the report) uses the settlement's native per-source calculation without paying or recording Quarks. See [Quark Ledger loadout](quark-ledger.md).
 
 ## Bookmarklet notice
 

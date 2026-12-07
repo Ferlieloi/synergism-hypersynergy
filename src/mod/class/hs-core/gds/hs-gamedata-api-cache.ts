@@ -3,7 +3,8 @@ import { HSLogger } from "../hs-logger";
 import { CalculationCache, CachedValue, ShopUpgradeGroups } from "../../../types/data-types/hs-gamedata-api-types";
 import { EventBuffType } from "../../../types/data-types/hs-event-data";
 import { HSUtils } from "../../hs-utils/hs-utils";
-import { SHOP_UPGRADE_GROUPS_BY_KEY, SHOP_UPGRADE_TYPE_KEYS } from "./hs-gamedata-tables";
+import { QUARK_SHOP_EFFECT_KEYS } from "./hs-gamedata-api-quarkShop";
+import { SHOP_UPGRADE_GROUPS_BY_KEY } from "./hs-gamedata-tables";
 import type { AmbrosiaHelper } from "./hs-gamedata-api-ambrosia";
 
 export const checkCalculationCache = <T = number>(
@@ -75,35 +76,7 @@ export const createQuarkShopCalculationCacheEntries = (): Record<string, CachedV
         entries[name] = { value: undefined, cachedBy: [] };
     };
 
-    const upgradeKeys = new Set<string>(Object.keys(SHOP_UPGRADE_GROUPS_BY_KEY));
-    const extraQuarkShopUpgradeKeys = [
-        'shopAmbrosiaLuckMultiplier4',
-        'shopOcteractAmbrosiaLuck',
-        'shopAmbrosiaUltra',
-        'shopAmbrosiaAccelerator',
-        'shopCashGrabUltra',
-        'shopEXUltra',
-        'shopChronometerS',
-        'shopImprovedDaily',
-        'shopImprovedDaily2',
-        'shopImprovedDaily3',
-        'shopImprovedDaily4',
-        'shopSingularitySpeedup',
-        'shopSingularityPotency',
-        'shopHorseShoe',
-        'shopSingularityPenaltyDebuff',
-        'shopPurpleBarRebate',
-        'shopInfiniteShopUpgrades',
-    ];
-
-    for (const groupKeys of Object.values(SHOP_UPGRADE_TYPE_KEYS)) {
-        for (const key of groupKeys) {
-            upgradeKeys.add(key);
-        }
-    }
-    for (const extraKey of extraQuarkShopUpgradeKeys) {
-        upgradeKeys.add(extraKey);
-    }
+    const upgradeKeys = new Set([...Object.keys(SHOP_UPGRADE_GROUPS_BY_KEY), ...QUARK_SHOP_EFFECT_KEYS]);
     for (const upgradeKey of upgradeKeys) {
         addCacheEntry(`QUARKSHOP_SHOP_LEVEL_${upgradeKey}`);
         addCacheEntry(`QUARKSHOP_SHOP_LEVEL_${upgradeKey}_FREE`);

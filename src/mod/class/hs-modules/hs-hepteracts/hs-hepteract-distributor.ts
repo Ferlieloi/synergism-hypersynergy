@@ -126,6 +126,10 @@ export class HSHepteractDistributor extends HSModule {
     #ratios: Partial<Record<HepteractKey, number>> = {};
     #shown = false;
     #running = false;
+
+    isDistributing(): boolean {
+        return this.#running;
+    }
     // The "not available" line currently in the status, if any
     #shownReason?: string;
 

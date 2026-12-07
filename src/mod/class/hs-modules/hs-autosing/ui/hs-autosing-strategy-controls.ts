@@ -321,7 +321,11 @@ export class HSAutosingStrategyControls {
                     HSLogger.log(`Strategy "${escapeLogText(strategyName)}" imported and selected.`, HSAutosingStrategyControls.#context);
                     // One notification: the warning, when there is one
                     if (hasLegacyCorruptions) {
-                        HSStrategyManager.warnLegacyCorruptions([strategyName], HSAutosingStrategyControls.#context);
+                        HSStrategyManager.logLegacyCorruptions([strategyName], HSAutosingStrategyControls.#context);
+                        void HSUI.Notify(`Autosing: "${strategyName}" now uses corruption level 0 everywhere. Set the levels in the strategy editor.`, {
+                            notificationType: 'warning',
+                            displayDuration: 10000,
+                        });
                     } else {
                         HSUI.Notify(`Strategy "${strategyName}" imported successfully and selected.`, {
                             notificationType: "success"

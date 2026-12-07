@@ -19,6 +19,7 @@ import { HSSubtabMemory } from "../../hs-modules/hs-subtab-memory";
 import { HSAutoExport } from "../../hs-modules/hs-auto-export/hs-auto-export";
 import { HSHeaderLoadoutIcons } from "../../hs-modules/hs-loadout-icons/hs-header-loadout-icons";
 import { HSRebornELOETA } from "../../hs-modules/hs-reborn-elo-eta";
+import { HSQuarkLedger } from "../../hs-modules/hs-quark-ledger/hs-quark-ledger";
 import type { HSModuleDefinition } from "./hs-module";
 
 /** Constructors and startup options for every enabled module. Initialization follows this list's order. */
@@ -139,6 +140,12 @@ export const HS_MODULE_DEFINITIONS = [
         moduleClass: HSAutoExport,
         context: 'HSAutoExport',
         moduleColor: '#7fb3d5',
+    },
+    {
+        className: 'HSQuarkLedger',
+        moduleClass: HSQuarkLedger,
+        context: 'HSQuarkLedger',
+        moduleColor: 'lightsteelblue',
     },
     {
         className: 'HSRebornELOETA',

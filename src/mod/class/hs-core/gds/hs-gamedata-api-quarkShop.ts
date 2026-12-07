@@ -1076,3 +1076,5 @@ const SHOP_UPGRADE_EFFECTS: Record<string, Record<string, (level: number, env: S
         },
     },
 };
+
+export const QUARK_SHOP_EFFECT_KEYS: readonly string[] = Object.keys(SHOP_UPGRADE_EFFECTS);

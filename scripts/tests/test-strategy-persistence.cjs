@@ -6,7 +6,7 @@ const esbuild = require('esbuild');
 
 async function main() {
     const root = path.resolve(__dirname, '../..');
-    const state = { stored: [], acceptWrite: false, writes: 0, logs: [], beforeWrite() {} };
+    const state = { stored: [], acceptWrite: false, writes: 0, logs: [], notifications: [], beforeWrite() {} };
     const storage = {
         getData: () => structuredClone(state.stored),
         setData(_key, value) {
@@ -22,7 +22,7 @@ async function main() {
         'hs-storage': 'export class HSStorage {}',
         'hs-global': "export const HSGlobal = {HSSettings: {strategiesKey: 'strategies'}};",
         'hs-logger': 'export const HSLogger = globalThis.__strategyPersistenceTest.logger;',
-        'hs-ui': 'export const HSUI = {Notify() {}};',
+        'hs-ui': 'export const HSUI = {Notify: message => globalThis.__strategyPersistenceTest.notify(message)};',
     };
     const bundled = await esbuild.build({
         entryPoints: [path.join(root, 'src/mod/class/hs-modules/hs-autosing/hs-strategy-manager.ts')],
@@ -36,7 +36,7 @@ async function main() {
         } }],
     });
     const originalState = globalThis.__strategyPersistenceTest;
-    globalThis.__strategyPersistenceTest = { storage, logger: {
+    globalThis.__strategyPersistenceTest = { storage, notify: message => state.notifications.push(message), logger: {
         log: message => state.logs.push(message), warn: message => state.logs.push(message),
         error: message => state.logs.push(message), debug() {},
     } };
@@ -128,9 +128,28 @@ async function main() {
         assert.deepEqual(manager.parseStoredStrategies(), loaded, 'the stored migration loads the same');
         assert.equal(state.writes, writesBefore, 'the migrated list is not written again: migrations are idempotent');
 
-        state.stored = [old, null];
-        manager.parseStoredStrategies();
-        assert.equal(state.writes, writesBefore, 'no write back while an entry is rejected (kept for repair)');
+        const pre440 = strategy('Pre-4.4.0 strategy');
+        pre440.strategy[0].strat.push({ challengeNumber: 402, challengeCompletions: 0, challengeWaitTime: 0, challengeMaxTime: 0 });
+        const invalidAction = strategy('Invalid final phase');
+        invalidAction.strategy.at(-1).strat[2] = { challengeNumber: 0 };
+        state.stored = [null, pre440, invalidAction, current];
+        state.logs = [];
+        state.acceptWrite = false;
+        assert.deepEqual(manager.parseStoredStrategies(), [manager.validateStrategy(pre440), current]);
+        assert.deepEqual(state.stored, [null, pre440, invalidAction, current], 'a failed write keeps the original list');
+        assert.ok(state.logs.some(message => message.includes('before the game\'s 4.4.0')));
+        assert.deepEqual(state.notifications, [], 'startup migration is logged without a notification');
+
+        state.acceptWrite = true;
+        const migrated = manager.parseStoredStrategies();
+        assert.deepEqual(state.stored, [null, migrated[0], invalidAction, current], 'invalid entries survive migration in place');
+        assert.ok(state.logs.some(message => message.includes('Invalid final phase') && message.includes('unknown action 0')));
+        state.logs = [];
+        writesBefore = state.writes;
+        assert.deepEqual(manager.parseStoredStrategies(), migrated);
+        assert.equal(state.writes, writesBefore, 'mixed storage is not rewritten again');
+        assert.ok(!state.logs.some(message => message.includes('before the game\'s 4.4.0')), 'migration warning is not repeated');
+        assert.deepEqual(state.notifications, []);
 
         // The defaults as stored by an older version: each one migrates to a list that loads unchanged
         for (const file of fs.readdirSync(path.join(root, 'src/mod/resource/json/strategies')).filter(f => f.endsWith('.json') && f !== 'manifest.json')) {

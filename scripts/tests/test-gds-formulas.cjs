@@ -13,7 +13,11 @@ const referenceFile = process.env.GDS_REFERENCE ?? path.join(root, 'scripts/fixt
 const reference = JSON.parse(fs.readFileSync(referenceFile, 'utf8'))
 
 const bundled = esbuild.build({
-    entryPoints: [path.join(root, 'src/mod/class/hs-core/gds/hs-gamedata-api.ts')],
+    stdin: {
+        resolveDir: root,
+        contents: `export { HSGameDataAPI } from './src/mod/class/hs-core/gds/hs-gamedata-api';
+            export { createQuarkShopCalculationCacheEntries } from './src/mod/class/hs-core/gds/hs-gamedata-api-cache';`,
+    },
     bundle: true, write: false, platform: 'node', format: 'cjs',
     tsconfig: path.join(root, 'tsconfig.json'),
     define: { HS_DEV_BUILD: 'true', HS_BUILD_VERSION: '"test"' },
@@ -93,8 +97,16 @@ async function main() {
     runtime.paths = module.paths
     globalThis.window ??= globalThis
     runtime._compile(outputFiles[0].text, runtime.filename)
-    const { HSGameDataAPI } = runtime.exports
+    const { HSGameDataAPI, createQuarkShopCalculationCacheEntries } = runtime.exports
     const newApi = () => new HSGameDataAPI({ moduleName: 'HSGameDataAPI', context: 'HSGameDataAPI' })
+
+    const shopCache = createQuarkShopCalculationCacheEntries()
+    for (const key of ['shopInfiniteShopUpgrades2', 'shopPurpleHoneyLuckFreeLevels']) {
+        for (const prefix of ['QUARKSHOP_SHOP_LEVEL_', 'QUARKSHOP_BONUS_LEVELS_']) {
+            assert.ok(Object.hasOwn(shopCache, prefix + key), `${prefix}${key}`)
+            assert.ok(Object.hasOwn(shopCache, prefix + key + '_FREE'), `${prefix}${key}_FREE`)
+        }
+    }
 
     const failures = []
     let checks = 0

@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { patchBundle } = require('../lib/patcher.js')
 
-const BROWSER_PATCHES = ['export', 'exportOutput', 'quarkLedger', 'stage', 'rebornELOETA', 'player', 'talismans', 'getMaxChallenges', 'ascensionPayout', 'platonicUpgradeQuote', 'projectedPlatonicUpgradeQuote', 'tack', 'dialogHook',
+const BROWSER_PATCHES = ['export', 'exportOutput', 'quarkLedger', 'quarkLedgerQuote', 'stage', 'rebornELOETA', 'player', 'talismans', 'getMaxChallenges', 'ascensionPayout', 'platonicUpgradeQuote', 'projectedPlatonicUpgradeQuote', 'tack', 'dialogHook',
     'validateBlueberryTree', 'saveImportHook', 'manualAscension', 'consumables', 'pcoinLevels', 'quarkBonus', 'globalEvent', 'headerModules', 'saveSeedCap', 'headerChallengeSize', 'headerButtons', 'headerLongPress']
 
 const patch = (code, options = {}) => {
@@ -124,6 +124,41 @@ test('quark ledger exposes settlement and reports Ant awards before the primary 
     game.reset();
     assert.deepEqual(resets, [[10, 10]]);
     assert.equal(game.player.quarkLedger.awarded.ants, 0);
+    assert.equal(window.__HS_PATCH_REPORT.quarkLedgerQuote, false);
+});
+
+test('native Quark quote respects loadout levels and returns raw payout below the awarded record', () => {
+    const window = {};
+    const { patched } = patch(`
+        const $modules = {
+            ambrosiaTutorial: { level: 2, maxLevel: 10, purpleAmbrosiaEnchantment: {} },
+            ambrosiaQuarks1: { level: 3, maxLevel: 4 }, ambrosiaFreeQuarkUpgrades: { level: 0, maxLevel: 1 }
+        };
+        const $sources = { ants: { category: 'primary', allTimeLeaderboard: true },
+            cubes: { category: 'primary', cubeToQuark: true }, synthesis: { category: 'miscellaneous', subatomicShavings: true } };
+        const $keys = ['ants'];
+        const $player = { quarkLedger: { base: { ants: 10 }, awarded: { ants: 200 }, credited: { primary: 200 } } };
+        const $global = () => 1 + $modules.ambrosiaQuarks1.level;
+        const $source = () => 1 + $modules.ambrosiaTutorial.level;
+        const $settle = () => {
+            const $mult = $global();
+            for (const $key of $keys) {
+                $player.quarkLedger.awarded[$key] = Math.max($player.quarkLedger.awarded[$key], $player.quarkLedger.base[$key] * $source($key) * $mult);
+            }
+            $player.quarksThisSingularity = 0;
+            $player.quarkLedger.credited['primary'] += 0;
+        };
+        return { $modules, $player, $settle };
+    `);
+    const game = new Function('window', patched)(window);
+    game.$settle();
+    assert.equal(window.__HS_PATCH_REPORT.quarkLedgerQuote, true);
+    const quote = window.__HS_getQuarkLedgerQuote({ ambrosiaQuarks1: 5 });
+    assert.deepEqual(quote, { rows: [{ key: 'ants', category: 'primary', awarded: 200, projected: 50 }], credited: { primary: 200 } });
+    assert.equal(window.__HS_getQuarkLedgerQuote().rows[0].projected, 120);
+    assert.equal(game.$player.quarkLedger.awarded.ants, 200);
+    assert.equal(game.$modules.ambrosiaTutorial.level, 2);
+    assert.equal(game.$modules.ambrosiaQuarks1.level, 3);
 });
 
 test('report: the bundle\'s "use strict" directive stays first, so the game still runs in strict mode', () => {

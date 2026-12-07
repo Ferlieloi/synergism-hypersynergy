@@ -18,6 +18,12 @@ export type PlatonicUpgradeQuote = {
     affordable: Record<PlatonicUpgradeResource, boolean>;
 };
 
+export type QuarkLedgerCategory = 'primary' | 'miscellaneous';
+export interface QuarkLedgerQuote {
+    rows: Array<{ key: string; category: QuarkLedgerCategory; awarded: number; projected: number }>;
+    credited: Record<QuarkLedgerCategory, number>;
+}
+
 /** Hooks supplied by the shared patcher. Optional for bookmarklets and older loaders. */
 declare global {
     interface Window {
@@ -48,6 +54,7 @@ declare global {
         __HS_onSaveImport?: (reset: unknown) => void;
         __HS_onPrimaryQuarkReset?: () => void;
         __HS_settleQuarks?: () => void;
+        __HS_getQuarkLedgerQuote?: (tree?: Readonly<Record<string, number>>) => QuarkLedgerQuote;
         __HS_runManualAscension?: (reset: () => void) => void;
         __HS_headerModuleUnlocks?: Record<string, () => boolean>;
         __HS_beforeHeaderRender?: () => void;

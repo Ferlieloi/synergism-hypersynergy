@@ -80,6 +80,7 @@ Prefer the game's state (`HSGlobal.exposedPlayer`, GDS data) or signals it keeps
 - **Autosing** (`hs-modules/hs-autosing/`): JSON strategies (defaults in `resource/json/strategies/`, validated in `hs-strategy-manager.ts`). Speed comes first in its main loop (no extra awaits, listeners or polling). `docs/features/autosing.md` (start there; also `autosing-strategies.md`, `autosing-editor.md`).
 - **Heater** (`hs-modules/hs-heater/`): Ambrosia loadout optimizer in a web worker, which can't import `HSLogger`. `docs/features/heater.md` (start there; also `heater-optimizer.md`).
 - **Hepteract Distributor**: many of its choices were reversed at least once; update the panel's `HELP_LINES` with it. `docs/features/hepteract-distributor.md`.
+- **Quark Ledger loadout** uses Auto-Sing's Quark slot for debt and opt-in settlement. Rules for expiry and preserving the active tree: `docs/features/quark-ledger.md`.
 - **Version check**: `compareVersionTags` and the release helper's `compareVersions` must sort the same way. `docs/features/version-check.md`.
 - **Backup**: a backup file is untrusted. `docs/features/backup.md`.
 - Others, one doc each in `docs/features/`: quickbars (`HSQuickbarManager`), GQ distributor, auto export, subtab memory, tools tab, platonic tooltip, Singularity search fields (perks, GQ, octeracts), log, Best Purple buys (`purple-advisor.md`).

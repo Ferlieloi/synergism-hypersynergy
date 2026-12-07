@@ -9,6 +9,11 @@ import type { HSAmbrosiaSlots } from "./hs-ambrosia-parts";
 
 type HSAmbrosiaTree = Record<string, number>;
 
+export interface HSTemporaryLoadoutOptions {
+    requireRestore?: boolean;
+    skipActionOnFailure?: boolean;
+}
+
 /** A temporary ambrosia tree holding the singularity reducers (HSAmbrosia.prepareSingReducerSwap). */
 export interface HSSingReducerSwap {
     /** How many singularity reducers the temporary tree has more than the player's own tree. */
@@ -272,13 +277,13 @@ export class HSAmbrosiaTemporaryTree {
      * Unsaved changes to the tree are kept when it can be read from the live player and the game accepts it;
      * otherwise (bookmark load, older patch) the marked slot's own loadout is loaded back.
      * Manual ascension requires a validated snapshot and a slot to restore it through before it swaps.
-     * The action always runs, and the player's loadout mode is put back.
+     * The action runs on a refused swap unless skipActionOnFailure is set. The player's loadout mode is put back.
      * @returns undefined when the loadout was used and the tree put back, else what happened.
      */
     runWithLoadout(loadoutSetting: string, owner: string, action: () => void,
-        { requireRestore = false }: { requireRestore?: boolean } = {}): string | undefined {
+        { requireRestore = false, skipActionOnFailure = false }: HSTemporaryLoadoutOptions = {}): string | undefined {
         const skip = (reason: string): string => {
-            action();
+            if (!skipActionOnFailure) action();
             return reason;
         };
 
@@ -333,7 +338,7 @@ export class HSAmbrosiaTemporaryTree {
                         if (!treeToRestore) this.#slots.load(backSlot, owner);
                         const restoredTree = requireRestore ? this.#readLiveTree() : undefined;
                         if (requireRestore && (!restored || !treeToRestore || !restoredTree || !this.#isSameTree(treeToRestore, restoredTree))) {
-                            result = 'your previous tree could not be restored after ascending';
+                            result = 'your previous Ambrosia tree could not be restored';
                         } else if (this.#slots.gameActive() !== backSlot) {
                             result = `loadout ${loadoutSetting} stays loaded (your previous loadout could not be loaded back)`;
                         }

@@ -8,7 +8,7 @@ A strategy is JSON: phases (each from a start stage to an end stage, with its st
 
 Saving or deleting changes the in-memory strategy list only after localStorage accepts the write. A failed write keeps the previous list and reports failure; a failed editor save keeps its draft open.
 
-`validateStrategy` checks untrusted structure before migration and returns a normalized copy: recognized actions, finite nonnegative timings/completions, corruption options, and valid IF conditions and destinations. Import, save, stored-data load and Autosing start use it; the execution loop does no validation. Invalid stored entries are logged and skipped without rewriting them on disk. A load writes the list back when a migration changed a strategy, unless an entry was skipped (`docs/dev/compat-code.md`). IF destinations use zero-based indices, including the action count for end of phase; backward jumps remain valid. Older IF steps without a mode normalize to `challenges`, as in the editor. Fractional completion targets and signed IF comparisons/exponents remain valid.
+`validateStrategy` checks untrusted structure before migration and returns a normalized copy: recognized actions, finite nonnegative timings/completions, corruption options, and valid IF conditions and destinations. Import, save, stored-data load and Autosing start use it; the execution loop does no validation. Invalid stored entries are logged and kept in storage for repair. A load writes successful migrations back alongside them (`docs/dev/compat-code.md`). IF destinations use zero-based indices, including the action count for end of phase; backward jumps remain valid. Older IF steps without a mode normalize to `challenges`, as in the editor. Fractional completion targets and signed IF comparisons/exponents remain valid.
 
 ## IF steps
 - **Modes** (`ifJumpMode`): `challenges` (a challenge's completions vs a value), `stored_c15` (C15 vs the stored score × 10^x), `aoag` (the Antiquities rune bought or not, `ifJumpAoagBought`; validation refuses anything but a boolean and doesn't check the operator, which the editor writes as ">").
@@ -48,7 +48,7 @@ Older formats are brought to the current one at load of the player's saved strat
 - 400 → a 403 at level 0.
 - A phase naming a corruption loadout (`corruptionLoadoutName`) gets its level, "None" an empty level.
 - A "Load Corruption Loadout" step (202, `loadoutName`) → a 403 step with that level, the loadout's name as comment when it had none (removed when the loadout doesn't exist: it did nothing). `corruptionLoadouts` is dropped.
-- Strategies from before the game's 4.4.0 (8-value `corruptions` / `loadout` objects, 402 steps): levels at 0 (no conversion of 8 values into a level), 402 steps removed with later if-jumps moved up one step, saved back, one warning.
+- Strategies from before the game's 4.4.0 (8-value `corruptions` / `loadout` objects, 402 steps): levels at 0 (no conversion of 8 values into a level), 402 steps removed with later if-jumps moved up one step, saved back. Startup migration writes to the Log. Manual import also shows a notification.
 
 ## Default strategies
 - **Strategies sent by their author** (Demon King (rus) v2.0 and v2.1) are bundled as sent (only `strategyName` set to the file name), steps and levels included; the notes below are about the others, which Shewchou converted after the game's 4.4.0 corruption rework.
