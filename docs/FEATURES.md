@@ -782,11 +782,11 @@ Shop helpers allocate a chosen budget and remember which completed upgrades you 
 
 ### Quark Ledger debt and loadout collection
 
-Shows debt at current bonuses in your Auto-Sing Quark loadout and can briefly equip that loadout to collect extra Quarks.
+Shows Quark debt at the no-event, no-bell rate and can briefly equip your Auto-Sing Quark loadout to collect extra Quarks.
 
 **Where:** Shop → Quark Ledger and Mod Settings → QoL → Quark Ledger
 
-- Set a Quark loadout under Auto-Sing → Ambrosia loadouts. Debt shows how far each recorded source is ahead of what that loadout would earn now.
+- Set a Quark loadout under Auto-Sing → Ambrosia loadouts. Debt shows how far each recorded source is ahead of what that loadout would earn with no events or bells.
 - Auto-collection is off by default. It normally needs 1% more Quarks and waits one minute between swaps. It can collect any extra Quarks before a scheduled bell or global event bonus drops.
 - The mod restores your previous tree after collection. The game's loadout switches reset Ambrosia bar progress.
 

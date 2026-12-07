@@ -31,7 +31,7 @@
       "version": "2.15.1a",
       "channel": "live",
       "repository": "Ferlieloi/synergism-hypersynergy",
-      "commit": "74ef9d7c12301f48a13e78d32327f2431a787a9b",
+      "commit": "178ca3c4a82f4100c09a7439ea5498c1ae9484bd",
       "previous_commit": "c8d457bbf31044ce1d2b923a5c536e2838f280e0",
       "date": "2026-12-07",
       "date_kind": "published",
@@ -48,7 +48,7 @@
         },
         {
           "label": "Release build",
-          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/commit/74ef9d7c12301f48a13e78d32327f2431a787a9b"
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/commit/178ca3c4a82f4100c09a7439ea5498c1ae9484bd"
         }
       ],
       "notes": [
@@ -64,9 +64,10 @@
         },
         {
           "type": "added",
-          "text": "Shop → Quark Ledger shows HS Quark debt at current bonuses, based on your configured Auto-Sing Quark loadout. If no loadout is set, the row points you to the setting.",
+          "text": "Shop → Quark Ledger shows HS Quark debt by comparing your recorded awards with what your Auto-Sing Quark loadout would earn with no events or bells. If no loadout is set, the row points you to the setting.",
           "evidence": [
-            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/23011db368a928945c24892c6193812f549cbcee"
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/23011db368a928945c24892c6193812f549cbcee",
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/178ca3c4a82f4100c09a7439ea5498c1ae9484bd"
           ]
         },
         {
@@ -93,7 +94,7 @@
           ],
           "commits": [
             "23011db368a928945c24892c6193812f549cbcee",
-            "74ef9d7c12301f48a13e78d32327f2431a787a9b"
+            "178ca3c4a82f4100c09a7439ea5498c1ae9484bd"
           ]
         }
       ]
