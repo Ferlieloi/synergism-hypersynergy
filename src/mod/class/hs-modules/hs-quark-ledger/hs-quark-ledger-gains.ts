@@ -1,10 +1,11 @@
 import type { QuarkLedgerCategory, QuarkLedgerQuote } from '../../../types/hs-game-bridge';
 
-export const QUARK_SWAP_COOLDOWN_MS = 60_000;
-export const QUARK_SWAP_MIN_GAIN = 0.01;
-export const QUARK_EXPIRY_WINDOW_MS = 1_500;
+const QUARK_SWAP_COOLDOWN_MS = 30 * 60_000;
+const QUARK_SWAP_MIN_GAIN = 0.01;
+const QUARK_EXPIRY_WINDOW_MS = 1_500;
 
 type CategoryTotals = Record<QuarkLedgerCategory, number>;
+type CollectionMode = 'deadline' | 'normal';
 
 export function quarkLedgerDebt({ rows }: QuarkLedgerQuote): CategoryTotals {
     const debt = { primary: 0, miscellaneous: 0 };
@@ -30,14 +31,19 @@ export function extraQuarksFromLoadout(active: QuarkLedgerQuote, loadout: QuarkL
     };
 }
 
-export function shouldCollectQuarks(gain: CategoryTotals, credited: CategoryTotals, elapsedMs: number, expiry: boolean): boolean {
+export function quarkCollectionMode(elapsedMs: number, deadline: boolean, deadlinesOnly: boolean): CollectionMode | undefined {
+    if (deadline) return 'deadline';
+    if (!deadlinesOnly && elapsedMs >= QUARK_SWAP_COOLDOWN_MS) return 'normal';
+}
+
+export function shouldCollectQuarks(gain: CategoryTotals, credited: CategoryTotals, mode: CollectionMode): boolean {
     const qualifies = (category: QuarkLedgerCategory) => Number.isFinite(gain[category]) && gain[category] >= 1
-        && (expiry || (elapsedMs >= QUARK_SWAP_COOLDOWN_MS && gain[category] >= credited[category] * QUARK_SWAP_MIN_GAIN));
+        && (mode === 'deadline' || gain[category] >= credited[category] * QUARK_SWAP_MIN_GAIN);
     return qualifies('primary') || qualifies('miscellaneous');
 }
 
-/** Each expiry can trigger once. Check only timestamps whose bonus is still active. */
-export function pendingBonusExpiry(ends: number[], now: number, lastExpiry: number): number {
-    return ends.reduce((next, end) => end > Math.max(now, lastExpiry) && end <= now + QUARK_EXPIRY_WINDOW_MS
-        ? Math.min(next, end) : next, Infinity);
+/** One collection covers all active bonuses expiring within the same window. */
+export function pendingBonusExpiry(ends: number[], now: number, lastExpiry: number): number | undefined {
+    return ends.reduce<number | undefined>((latest, end) => end > Math.max(now, lastExpiry) && end <= now + QUARK_EXPIRY_WINDOW_MS
+        ? Math.max(latest ?? end, end) : latest, undefined);
 }

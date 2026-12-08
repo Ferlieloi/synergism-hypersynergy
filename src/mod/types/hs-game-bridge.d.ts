@@ -1,5 +1,5 @@
 import type { HSDialogKind } from '../class/hs-core/dialogs/hs-game-dialogs';
-import type { ConsumableGameEvents } from './data-types/hs-event-data';
+import type { ConsumableGameEvents, VanillaGlobalEvent } from './data-types/hs-event-data';
 import type { PseudoCoinUpgradeNames, TalismanKeys } from './data-types/hs-gamedata-api-types';
 import type { TalismanShards } from './data-types/hs-player-savedata';
 import type { HSHeaderButtonLayout, HSHeaderButtonDropTarget } from '../class/hs-core/header/hs-header-buttons';
@@ -53,9 +53,16 @@ declare global {
         __HS_onDialog?: (kind: HSDialogKind, origin: unknown) => { value: unknown } | undefined;
         __HS_onSaveImport?: (reset: unknown) => void;
         __HS_onPrimaryQuarkReset?: () => void;
+        __HS_beforeDailyQuarkReset?: () => void;
+        __HS_beforeSingularityQuarkSettlement?: () => void;
+        __HS_calculateSingularityGoldenQuarks?: () => number;
         __HS_settleQuarks?: () => void;
         __HS_settleQuarksInActiveLoadout?: () => void;
         __HS_getQuarkLedgerQuote?: (tree?: Readonly<Record<string, number>>, ignoreEvents?: boolean) => QuarkLedgerQuote;
+        __HS_getQuarkEventTiming?: () => {
+            now: number;
+            pageBuffs: readonly Readonly<Pick<VanillaGlobalEvent, 'end' | 'quark' | 'oneMind'>>[];
+        };
         __HS_runManualAscension?: (reset: () => void) => void;
         __HS_headerModuleUnlocks?: Record<string, () => boolean>;
         __HS_beforeHeaderRender?: () => void;

@@ -198,6 +198,10 @@ export function patchBundle(code, options = {}) {
     report.quarkLedgerQuote = false;
     report.quarkLedgerNoEventQuote = false;
     report.quarkLedgerLoadoutRunes = false;
+    report.quarkLedgerDailyReset = false;
+    report.quarkLedgerEventPages = false;
+    report.quarkLedgerSingularity = false;
+    report.quarkLedgerSingularityReward = false;
     try {
         const settlement = findEnclosingFunction(code, /\.quarkLedger\.credited\s*\[[^\]]+\]\s*\+=/g,
             ['.quarkLedger.awarded', '.quarksThisSingularity'], 'quark settlement');
@@ -214,6 +218,8 @@ export function patchBundle(code, options = {}) {
             ['.end', '.delete('], 'event state for Quark Ledger quote');
         const eventState = syncEvent && /(?<flag>[\w$]+\.isEvent)\s*!==/
             .exec(code.slice(syncEvent.bodyStart, syncEvent.bodyEnd))?.groups?.flag;
+        const eventTiming = syncEvent && /^\s*(?:let|const|var)\s+[\w$]+\s*=\s*(?<clock>[\w$]+)\(\)\s*;\s*for\s*\(\s*(?:let|const|var)\s*\[[^\]]+\]\s*of\s*(?<buffs>[\w$]+)\s*\)/
+            .exec(code.slice(syncEvent.bodyStart, syncEvent.bodyEnd))?.groups;
         const runeUpdate = ambrosia && findEnclosingFunction(code, /\.runeLevels\[[\w$]+\]\s*=/g,
             ['.runeEXP[', '.costCoefficient', '.log10(', '.eq('], 'rune level update for Quark Ledger');
         const runeState = runeUpdate && /(?<player>[\w$]+)\.runeLevels\[(?<rune>[\w$]+)\]\s*=\s*[\w$]+\s*[;,]\s*(?<dirty>[\w$]+)\s*(?:\|\|=\s*|\|\|\s*\(\s*\k<dirty>\s*=\s*)[\w$]+\s*!==\s*\k<player>\.runeLevels\[\k<rune>\]/
@@ -232,7 +238,9 @@ export function patchBundle(code, options = {}) {
                 `try{for(const __hsRune of __hsRunes.keys())${runeUpdate.fnName}(__hsRune);return __hsAction();}\n` +
                 `finally{for(const __hsRune of __hsPrevious.keys())__hsRunes[__hsRune]=__hsPrevious[__hsRune];${runeState.dirty}=__hsDirty;}\n};\n` +
                 `window.__HS_settleQuarksInActiveLoadout??=()=>__hsWithRuneLevels(${settlement.fnName});\n` : '';
-            const preview = `\nif(!window.__HS_getQuarkLedgerQuote){\n` + runeScope +
+            const eventPageReader = eventTiming
+                ? `window.__HS_getQuarkEventTiming??=()=>({now:${eventTiming.clock}(),pageBuffs:Array.from(${eventTiming.buffs}.values())});\n` : '';
+            const preview = `\nif(!window.__HS_getQuarkLedgerQuote){\n` + runeScope + eventPageReader +
                 `window.__HS_getQuarkLedgerQuote=(__hsTree,__hsIgnoreEvents)=>{\n` +
                 `const __hsChanges=[];\n` +
                 (eventState ? `const __hsWasEvent=__hsIgnoreEvents&&${eventState};\n` : '') +
@@ -253,6 +261,7 @@ export function patchBundle(code, options = {}) {
             report.quarkLedgerQuote = true;
             report.quarkLedgerNoEventQuote = Boolean(eventState);
             report.quarkLedgerLoadoutRunes = Boolean(withRunes);
+            report.quarkLedgerEventPages = Boolean(eventTiming);
             log('Patched native Quark Ledger quote');
         }
         if (settlement && primaryReset) {
@@ -264,6 +273,44 @@ export function patchBundle(code, options = {}) {
             log(`Patched quark ledger (settle=${settlement.fnName}, reset=${primaryReset.fnName})`);
         } else {
             warn('Could not patch quark ledger — settlement or primary reset not found');
+        }
+        // Quark.ts resetQuarkLedger starts with native settlement, then clears the daily ledger categories.
+        const dailyReset = findEnclosingFunction(code, /(?<![\w$.])[\w$]+\(\s*["']miscellaneous["']\s*\)/g,
+            ['shopPrimaryQuarkClock', 'singularityTimeQuarks'], 'daily quark reset');
+        if (dailyReset) {
+            const hook = '\ntry{window.__HS_beforeDailyQuarkReset?.()}catch(__hsE){}\n';
+            code = code.slice(0, dailyReset.bodyStart) + hook + code.slice(dailyReset.bodyStart);
+            report.quarkLedgerDailyReset = true;
+            log('Patched Quark Ledger collection before the daily reset');
+        }
+        // Reset.ts singularity settles before recording history and clearing rune levels or Primary Quarks.
+        const singularity = settlement && findEnclosingFunction(code, /\.singularityElevatorLocked\b/g,
+            ['.runeLevels[', '.quarksThisSingularity', 'double singularity bug'], 'singularity quark settlement');
+        if (singularity) {
+            const settleName = settlement.fnName.replace(/\$/g, '\\$');
+            const body = code.slice(singularity.bodyStart, singularity.bodyEnd);
+            const calls = [...body.matchAll(new RegExp(`(?<![\\w$.])${settleName}\\s*\\(\\s*\\)`, 'g'))];
+            if (calls.length === 1) {
+                const [call] = calls;
+                const start = singularity.bodyStart + call.index;
+                const withHook = `((()=>{try{window.__HS_beforeSingularityQuarkSettlement?.()}catch(__hsE){}})(),${call[0]})`;
+                code = code.slice(0, start) + withHook + code.slice(start + call[0].length);
+                report.quarkLedgerSingularity = true;
+                log('Patched Quark Ledger collection before Singularity settlement');
+            }
+            // Singularity history and the game's confirmation both use this live payout calculation.
+            const reward = /(?:\bgoldenQuarks|["']goldenQuarks["'])\s*:\s*[\w$]+\s*\?\s*(?<name>[\w$]+)\s*\(\s*\)\s*:\s*0\b/.exec(body)?.groups?.name;
+            if (reward) {
+                const rewardName = reward.replace(/\$/g, '\\$');
+                const definitions = [...code.matchAll(new RegExp(`(?<![\\w$.])${rewardName}\\s*=\\s*(?=\\(\\s*\\)\\s*=>)`, 'g'))];
+                if (definitions.length === 1) {
+                    const [definition] = definitions;
+                    const start = definition.index + definition[0].length;
+                    code = code.slice(0, start) + 'window.__HS_calculateSingularityGoldenQuarks=' + code.slice(start);
+                    report.quarkLedgerSingularityReward = true;
+                    log('Exposed the native Singularity Golden Quark reward');
+                }
+            }
         }
     } catch (e) {
         warn('Error while patching quark ledger', e);

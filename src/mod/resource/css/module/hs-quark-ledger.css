@@ -1,0 +1,50 @@
+.hs-quark-ledger-footer {
+    display: contents;
+}
+
+.hs-quark-ledger-footer:has(> .hs-quark-ledger-detail:not([hidden])) {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+}
+
+#quarkLedgerWrapper .hs-quark-ledger-footer:has(> .hs-quark-ledger-detail:not([hidden])) > .fitText {
+    flex: 1 1 16rem;
+    min-width: 0;
+    width: auto;
+    text-align: start;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+}
+
+#quarkLedgerTable-primary .hs-quark-ledger-footer:has(> .hs-quark-ledger-detail:not([hidden])) {
+    flex-wrap: nowrap;
+}
+
+.hs-quark-ledger-reset {
+    display: block;
+    flex: 1;
+    min-width: 0;
+}
+
+.hs-quark-ledger-footer:has(> .hs-quark-ledger-detail:not([hidden])) > .hs-quark-ledger-reset {
+    text-align: start;
+}
+
+.hs-quark-ledger-footer:has(> .hs-quark-ledger-detail:not([hidden])) #quarkLedgerReset-primary {
+    max-width: 100%;
+    vertical-align: bottom;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.hs-quark-ledger-detail {
+    margin-inline-start: auto;
+    color: var(--grey-color, #aaa);
+    font-weight: normal;
+    font-size: .85em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}

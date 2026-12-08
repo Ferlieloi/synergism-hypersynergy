@@ -76,7 +76,9 @@ export interface HSSettingsDefinition {
     autoExportSaveKeep: AutoExportSaveKeepSetting;
 
     autoQuarkLoadout: HSSettingBase<boolean>;
+    quarkLoadoutDeadlinesOnly: HSSettingBase<boolean>;
     showQuarkDebt: HSSettingBase<boolean>;
+    showSingularityGQPreview: HSSettingBase<boolean>;
 
     // Ambrosia Settings
     persistentAmbrosiaLevels: PersistentAmbrosiaLevelsSetting;

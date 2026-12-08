@@ -4,14 +4,21 @@ import { HSLogger } from '../../hs-core/hs-logger';
 import { HSModule } from '../../hs-core/module/hs-module';
 import { HSModuleRegistry } from '../../hs-core/module/hs-module-registry';
 import { HSSettings } from '../../hs-core/settings/hs-settings';
+import { HSUI } from '../../hs-core/hs-ui';
 import { escapeLogText } from '../../hs-utils/hs-escape';
 import { HSUtils } from '../../hs-utils/hs-utils';
+import type { QuarkLedgerCategory } from '../../../types/hs-game-bridge';
 import { HSAmbrosiaHelper } from '../hs-ambrosia/hs-ambrosia-helper';
-import { extraQuarksFromLoadout, pendingBonusExpiry, quarkLedgerDebt, QUARK_SWAP_COOLDOWN_MS, shouldCollectQuarks } from './hs-quark-ledger-gains';
+import { extraQuarksFromLoadout, pendingBonusExpiry, quarkCollectionMode, quarkLedgerDebt, shouldCollectQuarks } from './hs-quark-ledger-gains';
+import ledgerCSS from 'inline:../../../resource/css/module/hs-quark-ledger.css';
 
 const formatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const largeFormatter = new Intl.NumberFormat(undefined, { notation: 'scientific', maximumFractionDigits: 2 });
 const formatQuarks = (value: number) => (value >= 1e15 ? largeFormatter : formatter).format(value);
+const DEBT_DESCRIPTION = 'Quarks already awarded above what your Quark loadout would earn with no events or bells.';
+const GQ_REWARD_DESCRIPTION = 'Estimated Golden Quarks from completing a Singularity at current bonuses.';
+const DEBT_CATEGORIES = ['primary', 'miscellaneous'] as const;
+type LedgerCategory = QuarkLedgerCategory | 'goldenQuarks';
 
 /**
  * Class: HSQuarkLedger
@@ -20,7 +27,8 @@ const formatQuarks = (value: number) => (value >= 1e15 ? largeFormatter : format
  * Author: XxMolkxX
  */
 export class HSQuarkLedger extends HSModule {
-    #debtRows?: [HTMLTableRowElement, HTMLTableRowElement];
+    #footerDetails: Partial<Record<LedgerCategory, HTMLSpanElement>> = {};
+    #debtHelp?: HTMLTableRowElement;
     #lastSwap = -Infinity;
     #lastBellExpiry = 0;
     #lastEventExpiry = 0;
@@ -28,29 +36,29 @@ export class HSQuarkLedger extends HSModule {
 
     async init(): Promise<void> {
         if (!HSGlobal.exposedPlayer && !window.__HS_PATCH_REPORT?.player) return;
+        HSUI.injectStyle(ledgerCSS, 'hs-quark-ledger-css');
+        window.__HS_beforeDailyQuarkReset = () => this.#update('daily reset');
+        window.__HS_beforeSingularityQuarkSettlement = () => this.#update('Singularity');
         window.setInterval(() => this.#update(), 500);
     }
 
-    #update(): void {
+    #update(reset?: 'daily reset' | 'Singularity'): void {
         if (!HSUtils.isGameRunning()) return;
         const player = HSGlobal.exposedPlayer;
         if (!player?.quarkLedger) return;
-        const showDebt = HSSettings.getSetting('showQuarkDebt').isEnabled();
-        const ledger = document.getElementById('quarkLedgerSummary');
-        if (!showDebt) this.#debtRows?.forEach(row => { row.hidden = true; });
-        const debtVisible = showDebt && Boolean(ledger?.getClientRects().length);
         const now = performance.now();
         const settle = window.__HS_settleQuarksInActiveLoadout;
-        const auto = HSSettings.getSetting('autoQuarkLoadout').isEnabled() && Boolean(settle)
+        const auto = settle && HSSettings.getSetting('autoQuarkLoadout').isEnabled()
             && !HSModuleRegistry.getModule('HSAutosing')?.isAutosingActive()
             && !HSModuleRegistry.getModule('HSHepteractDistributor')?.isDistributing() && HSGameDialogs.isQueueIdle();
+        if (reset && !auto) return;
 
-        const bellExpiry = auto ? pendingBonusExpiry(window.__HS_consumables?.HAPPY_HOUR_BELL?.ends ?? [], Date.now(), this.#lastBellExpiry) : Infinity;
-        const eventExpiry = auto ? this.#readEventExpiry() : Infinity;
-        const expiring = Number.isFinite(Math.min(bellExpiry, eventExpiry));
-        const elapsed = now - this.#lastSwap;
-        const canCollect = auto && (expiring || elapsed >= QUARK_SWAP_COOLDOWN_MS);
-        if (!debtVisible && !canCollect) return;
+        const bellExpiry = auto ? pendingBonusExpiry(window.__HS_consumables?.HAPPY_HOUR_BELL?.ends ?? [], Date.now(), this.#lastBellExpiry) : undefined;
+        const eventExpiry = auto ? this.#readEventExpiry() : undefined;
+        const mode = auto ? quarkCollectionMode(now - this.#lastSwap, reset !== undefined || bellExpiry !== undefined || eventExpiry !== undefined,
+            HSSettings.getSetting('quarkLoadoutDeadlinesOnly').isEnabled()) : undefined;
+        const debtVisible = !reset && this.#updateLedgerDisplay();
+        if (!debtVisible && !mode) return;
 
         const loadout = HSSettings.getSetting('autosingQuarkLoadout').getValue();
         if (typeof loadout !== 'string' || !loadout) {
@@ -76,23 +84,22 @@ export class HSQuarkLedger extends HSModule {
             }
             if (debtVisible) {
                 if (window.__HS_PATCH_REPORT.quarkLedgerNoEventQuote) {
-                    const debt = quarkLedgerDebt(quote(tree, true));
-                    this.#showDebt(formatQuarks(debt.primary), formatQuarks(debt.miscellaneous));
+                    this.#showDebt(quarkLedgerDebt(quote(tree, true)));
                 } else {
                     this.#showDebt('Update your game patch to see Quark debt.');
                 }
             }
-            if (!canCollect || !settle) return;
+            if (!mode || !settle) return;
 
             const active = quote();
             const gain = extraQuarksFromLoadout(active, quote(tree));
-            if (!shouldCollectQuarks(gain, active.credited, elapsed, expiring)) return;
+            if (!shouldCollectQuarks(gain, active.credited, mode)) return;
 
             const ambrosia = HSModuleRegistry.getModule('HSAmbrosia');
             if (!ambrosia) return;
             this.#lastSwap = now;
-            if (Number.isFinite(bellExpiry)) this.#lastBellExpiry = bellExpiry;
-            if (Number.isFinite(eventExpiry)) this.#lastEventExpiry = eventExpiry;
+            this.#lastBellExpiry = bellExpiry ?? this.#lastBellExpiry;
+            this.#lastEventExpiry = eventExpiry ?? this.#lastEventExpiry;
             const refusal = ambrosia.runWithLoadout(String(slotNumber), 'quarkLedger', settle,
                 { requireRestore: true, skipActionOnFailure: true });
             if (refusal) {
@@ -100,48 +107,103 @@ export class HSQuarkLedger extends HSModule {
                 return;
             }
             this.#lastRefusal = undefined;
-            HSLogger.log(`Used the Quark loadout${expiring ? ' before the bonus dropped' : ''}.`, this.context);
+            const reason = reset ? ` before the ${reset}` : mode === 'deadline' ? ' before the bonus dropped' : '';
+            HSLogger.log(`Used the Quark loadout${reason}.`, this.context);
         } catch {
             this.#logRefusal('the game could not quote or settle the selected loadout');
         }
     }
 
-    #readEventExpiry(): number {
+    #readEventExpiry(): number | undefined {
         const api = HSModuleRegistry.getModule('HSGameDataAPI');
-        const event = api?.getVanillaGlobalEvent();
-        if (!event) return Infinity;
-        const expiry = pendingBonusExpiry([event.end], performance.timeOrigin + performance.now(), this.#lastEventExpiry);
-        if (!Number.isFinite(expiry)) return Infinity;
-        const oneMind = event.oneMind > 0 && (api?.goldenQuark.getGQUpgradeEffect('oneMind', 'unlocked')
-            || api?.goldenQuark.getGQUpgradeEffect('halfMind', 'unlocked'));
-        return event.quark > 0 || oneMind ? expiry : Infinity;
+        const globalEvent = api?.getVanillaGlobalEvent();
+        const eventTiming = window.__HS_getQuarkEventTiming?.();
+        const ends: number[] = [];
+        for (const buff of [globalEvent, ...(eventTiming?.pageBuffs ?? [])]) {
+            if (buff && (buff.quark > 0 || (buff.oneMind > 0 && (api?.goldenQuark.getGQUpgradeEffect('oneMind', 'unlocked')
+                || api?.goldenQuark.getGQUpgradeEffect('halfMind', 'unlocked'))))) ends.push(buff.end);
+        }
+        return pendingBonusExpiry(ends, eventTiming?.now ?? performance.timeOrigin + performance.now(), this.#lastEventExpiry);
     }
 
-    #showDebt(primary: string, miscellaneous?: string): void {
+    #updateLedgerDisplay(): boolean {
+        const visible = Boolean(document.getElementById('quarkLedgerSummary')?.getClientRects().length);
+        const quote = window.__HS_calculateSingularityGoldenQuarks;
+        const showReward = quote && visible && HSSettings.getSetting('showSingularityGQPreview').isEnabled()
+            && Boolean(document.getElementById('quarkLedgerTable-goldenQuarks')?.getClientRects().length);
+        const reward = showReward ? quote() : undefined;
+        const rewardText = reward !== undefined && Number.isFinite(reward) ? `On Singularity +${formatQuarks(reward)}` : undefined;
+        this.#showFooterDetail('goldenQuarks', rewardText, GQ_REWARD_DESCRIPTION);
+
+        const showDebt = HSSettings.getSetting('showQuarkDebt').isEnabled();
+        if (!showDebt) this.#hideDebt();
+        return showDebt && visible;
+    }
+
+    #hideDebt(): void {
+        for (const category of DEBT_CATEGORIES) this.#showFooterDetail(category);
+        if (this.#debtHelp) this.#debtHelp.hidden = true;
+    }
+
+    #showDebt(debt: Record<QuarkLedgerCategory, number> | string): void {
+        if (typeof debt === 'string') {
+            this.#hideDebt();
+            this.#showDebtHelp(debt);
+            return;
+        }
+        if (this.#debtHelp) this.#debtHelp.hidden = true;
+        for (const category of DEBT_CATEGORIES) {
+            this.#showFooterDetail(category, `HS debt ${formatQuarks(debt[category])}`, DEBT_DESCRIPTION);
+        }
+    }
+
+    #showFooterDetail(category: LedgerCategory, text?: string, description?: string): void {
+        let detail = this.#footerDetails[category];
+        if (text === undefined) {
+            if (detail && !detail.hidden) {
+                detail.hidden = true;
+                if (category === 'primary') detail.previousElementSibling?.removeAttribute('title');
+            }
+            return;
+        }
+        const reset = document.getElementById(`quarkLedgerReset-${category}`);
+        if (!reset?.parentElement) return;
+        if (!detail?.parentElement?.contains(reset)) {
+            const footer = document.createElement('span');
+            footer.className = 'hs-quark-ledger-footer';
+            detail = document.createElement('span');
+            detail.className = 'hs-quark-ledger-detail';
+            detail.title = description ?? '';
+            reset.replaceWith(footer);
+            if (category === 'primary') {
+                // The game's fitText sizes its text to its parent, so give the countdown its own flex item.
+                const resetSpace = document.createElement('span');
+                resetSpace.className = 'hs-quark-ledger-reset';
+                resetSpace.append(reset);
+                footer.append(resetSpace, detail);
+            } else {
+                footer.append(reset, detail);
+            }
+            this.#footerDetails[category] = detail;
+        }
+        if (category === 'primary' && reset.parentElement?.title !== reset.textContent) {
+            reset.parentElement?.setAttribute('title', reset.textContent);
+        }
+        detail.hidden = false;
+        if (detail.textContent !== text) detail.textContent = text;
+    }
+
+    #showDebtHelp(message: string): void {
         const body = document.querySelector<HTMLTableSectionElement>('#quarkLedgerSummary tbody');
         if (!body) return;
-        if (this.#debtRows?.[0].parentElement !== body) {
-            const insertRow = () => {
-                const row = body.insertRow();
-                row.style.color = 'var(--grey-color, #aaa)';
-                row.title = 'Quarks already awarded above what your Quark loadout would earn with no events or bells.';
-                const label = document.createElement('th');
-                label.scope = 'row';
-                row.appendChild(label);
-                row.insertCell();
-                return row;
-            };
-            this.#debtRows = [insertRow(), insertRow()];
+        if (this.#debtHelp?.parentElement !== body) {
+            this.#debtHelp = body.insertRow();
+            this.#debtHelp.style.color = 'var(--grey-color, #aaa)';
+            this.#debtHelp.insertCell().colSpan = 2;
         }
-        const updateRow = (row: HTMLTableRowElement, label: string, value: string) => {
-            if (row.cells[0].textContent !== label) row.cells[0].textContent = label;
-            if (row.cells[1].textContent !== value) row.cells[1].textContent = value;
-        };
-        const [primaryRow, miscRow] = this.#debtRows;
-        primaryRow.hidden = false;
-        miscRow.hidden = miscellaneous === undefined;
-        updateRow(primaryRow, miscRow.hidden ? 'HS Quark debt' : 'HS Primary Quark debt', primary);
-        updateRow(miscRow, 'HS Miscellaneous Quark debt', miscellaneous ?? '');
+        this.#debtHelp.hidden = false;
+        const cell = this.#debtHelp.cells[0];
+        if (cell.textContent !== message) cell.textContent = message;
     }
 
     #logRefusal(reason: string): void {

@@ -946,11 +946,13 @@
           "where": "Shop → Quark Ledger and Mod Settings → QoL → Quark Ledger",
           "summary": "Shows Quark debt at the no-event, no-bell rate and can briefly equip your Auto-Sing Quark loadout to collect extra Quarks.",
           "details": [
-            "Set a Quark loadout under Auto-Sing → Ambrosia loadouts. Debt shows how far each recorded source is ahead of what that loadout would earn with no events or bells.",
-            "Auto-collection is off by default. It normally needs 1% more Quarks and waits one minute between swaps. It can collect any extra Quarks before a scheduled bell or global event bonus drops.",
+            "Set a Quark loadout under Auto-Sing → Ambrosia loadouts. Debt appears before the Primary and Miscellaneous totals and compares recorded awards with what that loadout would earn with no events or bells.",
+            "The Golden Quarks footer can preview the reward for completing a Singularity at current bonuses.",
+            "Auto-collection is off by default. Normal swaps require 1% more Primary or Miscellaneous Quarks and wait 30 minutes between swaps.",
+            "A scheduled bell or event expiry, the daily Ledger reset or a manual Singularity can trigger a swap for any extra Quarks. Enable Only swap at Quark deadlines to skip normal swaps.",
             "The mod restores your previous tree after collection. The game's loadout switches reset Ambrosia bar progress."
           ],
-          "settings": ["autoQuarkLoadout", "showQuarkDebt"]
+          "settings": ["autoQuarkLoadout", "quarkLoadoutDeadlinesOnly", "showQuarkDebt", "showSingularityGQPreview"]
         },
         {
           "id": "gq-max",

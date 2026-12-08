@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { patchBundle } = require('../lib/patcher.js')
 
-const BROWSER_PATCHES = ['export', 'exportOutput', 'quarkLedger', 'quarkLedgerQuote', 'quarkLedgerNoEventQuote', 'quarkLedgerLoadoutRunes', 'stage', 'rebornELOETA', 'player', 'talismans', 'getMaxChallenges', 'ascensionPayout', 'platonicUpgradeQuote', 'projectedPlatonicUpgradeQuote', 'tack', 'dialogHook',
+const BROWSER_PATCHES = ['export', 'exportOutput', 'quarkLedger', 'quarkLedgerQuote', 'quarkLedgerNoEventQuote', 'quarkLedgerLoadoutRunes', 'quarkLedgerDailyReset', 'quarkLedgerEventPages', 'quarkLedgerSingularity', 'quarkLedgerSingularityReward', 'stage', 'rebornELOETA', 'player', 'talismans', 'getMaxChallenges', 'ascensionPayout', 'platonicUpgradeQuote', 'projectedPlatonicUpgradeQuote', 'tack', 'dialogHook',
     'validateBlueberryTree', 'saveImportHook', 'manualAscension', 'consumables', 'pcoinLevels', 'quarkBonus', 'globalEvent', 'headerModules', 'saveSeedCap', 'headerChallengeSize', 'headerButtons', 'headerLongPress']
 
 const patch = (code, options = {}) => {
@@ -127,6 +127,68 @@ test('quark ledger exposes settlement and reports Ant awards before the primary 
     assert.equal(window.__HS_PATCH_REPORT.quarkLedgerQuote, false);
 });
 
+test('daily Quark Ledger hook runs before settlement and clearing, even if the mod throws', () => {
+    const window = {};
+    const { patched } = patch(`
+        const order = [];
+        const $settle = () => order.push('settle');
+        const $clear = key => order.push(key);
+        const $shop = () => false;
+        const $daily = () => {
+            $settle();
+            $clear('miscellaneous');
+            if (!$shop('shopPrimaryQuarkClock', 'singularityTimeQuarks')) $clear('primary');
+        };
+        return { order, daily: $daily };
+    `);
+    const game = new Function('window', patched)(window);
+    window.__HS_beforeDailyQuarkReset = () => {
+        game.order.push('mod');
+        throw Error('A mod error must leave the daily reset working');
+    };
+    game.daily();
+    assert.equal(window.__HS_PATCH_REPORT.quarkLedgerDailyReset, true);
+    assert.deepEqual(game.order, ['mod', 'settle', 'miscellaneous', 'primary']);
+});
+
+test('Singularity Quark hook follows the eligibility guard and runs before settlement and history', () => {
+    const window = {};
+    const { patched } = patch(`
+        const order = [];
+        const player = { quarkLedger: { awarded: { ants: 10 }, credited: { primary: 0 } },
+            quarksThisSingularity: 0, runeLevels: [0], singularityElevatorLocked: false };
+        const $settle = () => {
+            order.push('settle');
+            player.quarkLedger.credited['primary'] += player.quarkLedger.awarded.ants;
+            player.quarksThisSingularity += 10;
+        };
+        const $reward = () => 100 + player.quarksThisSingularity;
+        const $singularity = () => {
+            if (!player.runeLevels[0]) { order.push('double singularity bug'); return; }
+            const runePurchased = player.runeLevels[0] > 0;
+            $settle(), order.push({ quarks: player.quarksThisSingularity, goldenQuarks: runePurchased ? $reward() : 0 });
+            if (!player.singularityElevatorLocked) order.push('climb');
+        };
+        return { order, player, singularity: $singularity };
+    `);
+    const game = new Function('window', patched)(window);
+    window.__HS_beforeSingularityQuarkSettlement = () => {
+        game.order.push('mod');
+        game.player.quarksThisSingularity += 5;
+        throw Error('A mod error must leave the Singularity working');
+    };
+    assert.equal(window.__HS_PATCH_REPORT.quarkLedgerSingularity, true);
+    assert.equal(window.__HS_PATCH_REPORT.quarkLedgerSingularityReward, true);
+    assert.equal(window.__HS_calculateSingularityGoldenQuarks(), 100);
+    assert.deepEqual(game.order, []);
+    game.singularity();
+    assert.deepEqual(game.order, ['double singularity bug']);
+    game.player.runeLevels[0] = 1;
+    game.singularity();
+    assert.deepEqual(game.order, ['double singularity bug', 'mod', 'settle', { quarks: 15, goldenQuarks: 115 }, 'climb']);
+    assert.equal(window.__HS_calculateSingularityGoldenQuarks(), 115);
+});
+
 test('native Quark quote and loadout settlement recalculate runes and restore the game state', () => {
     const window = {};
     const { patched } = patch(`
@@ -151,10 +213,12 @@ test('native Quark quote and loadout settlement recalculate runes and restore th
             $dirty ||= $previous !== $player.runeLevels[$id];
         };
         const $globals = { isEvent: true };
-        const $eventBuffs = new Map();
+        const $eventBuffs = new Map([['calendar', { end: 1000, quark: 0.2, oneMind: 0 }]]);
+        const $gameClock = () => 500;
         const $syncEvent = () => {
+            const now = $gameClock();
+            for (const[origin, buff] of $eventBuffs) if (now > buff.end) $eventBuffs.delete(origin);
             const previous = $globals.isEvent;
-            for (const [origin, buff] of $eventBuffs) if (Date.now() > buff.end) $eventBuffs.delete(origin);
             if ($globals.isEvent !== previous) return true;
         };
         const $global = () => (1 + $modules.ambrosiaQuarks1.level) * ($globals.isEvent ? 1.5 : 1);
@@ -174,6 +238,8 @@ test('native Quark quote and loadout settlement recalculate runes and restore th
     assert.equal(window.__HS_PATCH_REPORT.quarkLedgerQuote, true);
     assert.equal(window.__HS_PATCH_REPORT.quarkLedgerNoEventQuote, true);
     assert.equal(window.__HS_PATCH_REPORT.quarkLedgerLoadoutRunes, true);
+    assert.equal(window.__HS_PATCH_REPORT.quarkLedgerEventPages, true);
+    assert.deepEqual(window.__HS_getQuarkEventTiming(), { now: 500, pageBuffs: [{ end: 1000, quark: 0.2, oneMind: 0 }] });
     const tree = { ambrosiaQuarks1: 5 };
     const quote = window.__HS_getQuarkLedgerQuote(tree, true);
     assert.deepEqual(quote, { rows: [{ key: 'ants', category: 'primary', awarded: 200, projected: 50 }], credited: { primary: 200 } });

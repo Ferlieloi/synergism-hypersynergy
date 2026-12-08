@@ -2,7 +2,7 @@
   "autoQuarkLoadout": {
     "settingName": "autoQuarkLoadout",
     "settingDescription": "Auto-collect Quark Ledger gains",
-    "settingHelpText": "Briefly loads your Auto-Sing Quark loadout for at least 1% more Primary or Miscellaneous Quarks, at most once per minute. Before a scheduled bell or event bonus drops, it collects any extra Quarks. Each swap resets Ambrosia bar progress.",
+    "settingHelpText": "Briefly loads your Auto-Sing Quark loadout for at least 1% more Primary or Miscellaneous Quarks, with a 30-minute cooldown. It collects any extra Quarks before bonus expiries, the daily reset or a Singularity. Swaps reset Ambrosia bar progress.",
     "settingType": "boolean",
     "enabled": false,
     "platforms": ["steam", "userscript"],
@@ -13,10 +13,24 @@
       "controlEnabledId": "hs-setting-auto-quark-loadout-btn"
     }
   },
+  "quarkLoadoutDeadlinesOnly": {
+    "settingName": "quarkLoadoutDeadlinesOnly",
+    "settingDescription": "Only swap at Quark deadlines",
+    "settingHelpText": "When Quark auto-collection is on, only swap for extra Quarks before a bell or event bonus drops, the daily Ledger resets or a Singularity.",
+    "settingType": "boolean",
+    "enabled": false,
+    "platforms": ["steam", "userscript"],
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "quark-ledger",
+      "controlPage": "qol",
+      "controlEnabledId": "hs-setting-quark-loadout-deadlines-only-btn"
+    }
+  },
   "showQuarkDebt": {
     "settingName": "showQuarkDebt",
     "settingDescription": "Show Quark debt",
-    "settingHelpText": "Shows how many Primary and Miscellaneous Quarks were awarded above what your Auto-Sing Quark loadout would earn with no events or bells.",
+    "settingHelpText": "Shows debt beside the Primary and Miscellaneous totals, based on what your Auto-Sing Quark loadout would earn with no events or bells.",
     "settingType": "boolean",
     "enabled": true,
     "platforms": ["steam", "userscript"],
@@ -25,6 +39,20 @@
       "controlGroup": "quark-ledger",
       "controlPage": "qol",
       "controlEnabledId": "hs-setting-show-quark-debt-btn"
+    }
+  },
+  "showSingularityGQPreview": {
+    "settingName": "showSingularityGQPreview",
+    "settingDescription": "Show Singularity Golden Quark reward",
+    "settingHelpText": "Shows the estimated Golden Quark reward for completing a Singularity in the Golden Quarks Ledger.",
+    "settingType": "boolean",
+    "enabled": true,
+    "platforms": ["steam", "userscript"],
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "quark-ledger",
+      "controlPage": "qol",
+      "controlEnabledId": "hs-setting-singularity-gq-preview-btn"
     }
   },
   "enableHepteractDistributor": {

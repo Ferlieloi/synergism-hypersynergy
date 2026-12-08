@@ -444,6 +444,10 @@ if(!window.__HS_EXPORT_EXPOSED){window.__HS_exportSynergism=${exportFn};` + (exp
   report.quarkLedgerQuote = false;
   report.quarkLedgerNoEventQuote = false;
   report.quarkLedgerLoadoutRunes = false;
+  report.quarkLedgerDailyReset = false;
+  report.quarkLedgerEventPages = false;
+  report.quarkLedgerSingularity = false;
+  report.quarkLedgerSingularityReward = false;
   try {
     const settlement = findEnclosingFunction(
       code,
@@ -477,6 +481,7 @@ if(!window.__HS_EXPORT_EXPOSED){window.__HS_exportSynergism=${exportFn};` + (exp
       "event state for Quark Ledger quote"
     );
     const eventState = syncEvent && /(?<flag>[\w$]+\.isEvent)\s*!==/.exec(code.slice(syncEvent.bodyStart, syncEvent.bodyEnd))?.groups?.flag;
+    const eventTiming = syncEvent && /^\s*(?:let|const|var)\s+[\w$]+\s*=\s*(?<clock>[\w$]+)\(\)\s*;\s*for\s*\(\s*(?:let|const|var)\s*\[[^\]]+\]\s*of\s*(?<buffs>[\w$]+)\s*\)/.exec(code.slice(syncEvent.bodyStart, syncEvent.bodyEnd))?.groups;
     const runeUpdate = ambrosia && findEnclosingFunction(
       code,
       /\.runeLevels\[[\w$]+\]\s*=/g,
@@ -495,9 +500,11 @@ finally{for(const __hsRune of __hsPrevious.keys())__hsRunes[__hsRune]=__hsPrevio
 };
 window.__HS_settleQuarksInActiveLoadout??=()=>__hsWithRuneLevels(${settlement.fnName});
 ` : "";
+      const eventPageReader = eventTiming ? `window.__HS_getQuarkEventTiming??=()=>({now:${eventTiming.clock}(),pageBuffs:Array.from(${eventTiming.buffs}.values())});
+` : "";
       const preview = `
 if(!window.__HS_getQuarkLedgerQuote){
-` + runeScope + `window.__HS_getQuarkLedgerQuote=(__hsTree,__hsIgnoreEvents)=>{
+` + runeScope + eventPageReader + `window.__HS_getQuarkLedgerQuote=(__hsTree,__hsIgnoreEvents)=>{
 const __hsChanges=[];
 ` + (eventState ? `const __hsWasEvent=__hsIgnoreEvents&&${eventState};
 ` : "") + `try{
@@ -522,6 +529,7 @@ return {rows:__hsRows,credited:{...${ledger}.credited}};
       report.quarkLedgerQuote = true;
       report.quarkLedgerNoEventQuote = Boolean(eventState);
       report.quarkLedgerLoadoutRunes = Boolean(withRunes);
+      report.quarkLedgerEventPages = Boolean(eventTiming);
       log("Patched native Quark Ledger quote");
     }
     if (settlement && primaryReset) {
@@ -533,6 +541,49 @@ return {rows:__hsRows,credited:{...${ledger}.credited}};
       log(`Patched quark ledger (settle=${settlement.fnName}, reset=${primaryReset.fnName})`);
     } else {
       warn("Could not patch quark ledger — settlement or primary reset not found");
+    }
+    const dailyReset = findEnclosingFunction(
+      code,
+      /(?<![\w$.])[\w$]+\(\s*["']miscellaneous["']\s*\)/g,
+      ["shopPrimaryQuarkClock", "singularityTimeQuarks"],
+      "daily quark reset"
+    );
+    if (dailyReset) {
+      const hook = "\ntry{window.__HS_beforeDailyQuarkReset?.()}catch(__hsE){}\n";
+      code = code.slice(0, dailyReset.bodyStart) + hook + code.slice(dailyReset.bodyStart);
+      report.quarkLedgerDailyReset = true;
+      log("Patched Quark Ledger collection before the daily reset");
+    }
+    const singularity = settlement && findEnclosingFunction(
+      code,
+      /\.singularityElevatorLocked\b/g,
+      [".runeLevels[", ".quarksThisSingularity", "double singularity bug"],
+      "singularity quark settlement"
+    );
+    if (singularity) {
+      const settleName = settlement.fnName.replace(/\$/g, "\\$");
+      const body = code.slice(singularity.bodyStart, singularity.bodyEnd);
+      const calls = [...body.matchAll(new RegExp(`(?<![\\w$.])${settleName}\\s*\\(\\s*\\)`, "g"))];
+      if (calls.length === 1) {
+        const [call] = calls;
+        const start = singularity.bodyStart + call.index;
+        const withHook = `((()=>{try{window.__HS_beforeSingularityQuarkSettlement?.()}catch(__hsE){}})(),${call[0]})`;
+        code = code.slice(0, start) + withHook + code.slice(start + call[0].length);
+        report.quarkLedgerSingularity = true;
+        log("Patched Quark Ledger collection before Singularity settlement");
+      }
+      const reward = /(?:\bgoldenQuarks|["']goldenQuarks["'])\s*:\s*[\w$]+\s*\?\s*(?<name>[\w$]+)\s*\(\s*\)\s*:\s*0\b/.exec(body)?.groups?.name;
+      if (reward) {
+        const rewardName = reward.replace(/\$/g, "\\$");
+        const definitions = [...code.matchAll(new RegExp(`(?<![\\w$.])${rewardName}\\s*=\\s*(?=\\(\\s*\\)\\s*=>)`, "g"))];
+        if (definitions.length === 1) {
+          const [definition] = definitions;
+          const start = definition.index + definition[0].length;
+          code = code.slice(0, start) + "window.__HS_calculateSingularityGoldenQuarks=" + code.slice(start);
+          report.quarkLedgerSingularityReward = true;
+          log("Exposed the native Singularity Golden Quark reward");
+        }
+      }
     }
   } catch (e) {
     warn("Error while patching quark ledger", e);
@@ -1311,7 +1362,7 @@ function startBrowserLoader(options) {
   const { dev = false } = options || {};
   if (window.HS_LOADER_INITIALIZED) return;
   window.HS_LOADER_INITIALIZED = true;
-  const loaderVersion = "4.16";
+  const loaderVersion = "4.17";
   const startTime = performance.now();
   const log = (...a) => console.log(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, "color:#4af", ...a);
   const warn = (...a) => console.warn(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, "color:#fa4", ...a);
