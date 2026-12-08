@@ -7,7 +7,7 @@ Audit source: [c80bd67dfbd4a0c4629703d8ab7b2ca1ae319d04](https://github.com/Ferl
 ## Coverage
 
 - 115 feature entries in 12 categories.
-- All 102 settings are associated with a feature, including hidden settings.
+- All 104 settings are associated with a feature, including hidden settings.
 - Shared framework modules and development-only tools are identified separately.
 - Source and developer-document references are checked to exist.
 

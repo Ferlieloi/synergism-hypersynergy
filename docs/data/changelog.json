@@ -27,6 +27,78 @@
   ],
   "entries": [
     {
+      "id": "live-2.15.1c",
+      "version": "2.15.1c",
+      "channel": "live",
+      "repository": "Ferlieloi/synergism-hypersynergy",
+      "commit": "f64fe182005e913b43aed6d899fc92aa6788bedb",
+      "previous_commit": "ca37361a8023f4b0cf3881b40f30e0448c38dcfa",
+      "date": "2026-12-08",
+      "date_kind": "published",
+      "status": "published",
+      "release_url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.15.1c",
+      "sources": [
+        {
+          "label": "Published release",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.15.1c"
+        },
+        {
+          "label": "Git tag",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/tree/v2.15.1c"
+        },
+        {
+          "label": "Release build",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/commit/f64fe182005e913b43aed6d899fc92aa6788bedb"
+        }
+      ],
+      "notes": [
+        "Steam players can use Patch & launch to pick up the updated game hooks."
+      ],
+      "changes": [
+        {
+          "type": "changed",
+          "text": "Normal Quark auto-collection swaps now wait 30 minutes and still require a 1% gain in either Ledger category.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/feac4d3a9c948ef2d900329888ff88f9e5a3f3c9"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Auto-collection can claim any extra whole Quarks before the daily Ledger reset, a confirmed manual Singularity, or a timed bell or event bonus expires. Timed event-page buffs such as the Advent Calendar are supported. Enable Only swap at Quark deadlines in Mod Settings → QoL → Quark Ledger to skip normal swaps.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/feac4d3a9c948ef2d900329888ff88f9e5a3f3c9"
+          ]
+        },
+        {
+          "type": "changed",
+          "text": "Quark debt now appears before the Primary and Miscellaneous totals. The Primary footer fits the reset text on one line and shows the full wording on hover.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/feac4d3a9c948ef2d900329888ff88f9e5a3f3c9"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "The Golden Quarks Ledger footer shows a gray preview of the current Singularity reward. Toggle it under Mod Settings → QoL → Quark Ledger.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/feac4d3a9c948ef2d900329888ff88f9e5a3f3c9"
+          ]
+        }
+      ],
+      "contributors": [
+        {
+          "id": "Ferlieloi",
+          "roles": [
+            "changes",
+            "release"
+          ],
+          "commits": [
+            "feac4d3a9c948ef2d900329888ff88f9e5a3f3c9",
+            "f64fe182005e913b43aed6d899fc92aa6788bedb"
+          ]
+        }
+      ]
+    },
+    {
       "id": "live-2.15.1b",
       "version": "2.15.1b",
       "channel": "live",
