@@ -21,7 +21,7 @@ async function main() {
       }));
       build.onLoad({ filter: /hs-heater-optimizer-engine\.ts$/ }, () => ({
         contents: fs.readFileSync(optimizer, 'utf8').replace('return { createResult };',
-          'return { createResult, Loadout, fillStatsAndOptionsFromInput, generateVoucherTable, createLuckScaledResourceEvaluator, findResourceVoucherOpt, trimTable, addLastPriorityVouchers, createCubeLuckEvaluator, createQuarkLuckEvaluator, fullAllAmbLoadout, mergeIndependentTables };'),
+          'return { createResult, Loadout, fillStatsAndOptionsFromInput, generateVoucherTable, createLuckScaledResourceEvaluator, findResourceVoucherOpt, trimTable, addLastPriorityVouchers, createCubeLuckEvaluator, createQuarkLuckEvaluator, fullAllAmbLoadout, improveBarIncomeLoadout, mergeIndependentTables };'),
         loader: 'ts',
       }));
     } }],
@@ -33,7 +33,7 @@ async function main() {
   const { Decimal, inputDefinitions, createHeaterOptimizerEngine, HSHeaterOptimizer } = runtime.exports;
   const { Loadout, fillStatsAndOptionsFromInput, generateVoucherTable, createLuckScaledResourceEvaluator,
     findResourceVoucherOpt, trimTable, addLastPriorityVouchers, createCubeLuckEvaluator,
-    createQuarkLuckEvaluator, fullAllAmbLoadout, mergeIndependentTables } = createHeaterOptimizerEngine();
+    createQuarkLuckEvaluator, fullAllAmbLoadout, improveBarIncomeLoadout, mergeIndependentTables } = createHeaterOptimizerEngine();
   const input = {
     ...Object.fromEntries(inputDefinitions.map(field => [field.key, field.type === 'boolean' ? false : 0])),
     amb: 20_000_000, ramb: 100, blueberries: 30, luckBaseNoAmb: 500,
@@ -60,6 +60,42 @@ async function main() {
     Number.isFinite(actual) && Math.abs(actual - expected) <= 1e-10 * Math.max(1, Math.abs(expected)),
     `${context}: ${actual} != ${expected}`,
   );
+  // Spare Ambrosia can finish unrelated modules without crossing Leo's
+  // five-unassigned-Blueberries threshold or altering a shared search seed.
+  const spare = {
+    ...input, amb: 30_000_000, blueberries: 6, purpleLeoLevel: 25,
+    ambrosiaUpgradeBlueberryCostReductions: {
+      ambrosiaBaseOffering2: 1, ambrosiaBaseObtainium2: 1, ambrosiaInfiniteShopUpgrades1: 1,
+      ambrosiaCubes3: 1, // still costs two berries
+    },
+  };
+  fillStatsAndOptionsFromInput(spare);
+  const cubeSeed = loadout({ ambrosiaPatreon: 1, ambrosiaCubes2: 50, ambrosiaBaseOffering1: 20 });
+  const originalTree = cubeSeed.format;
+  const filled = cubeSeed.withSpareAmbrosia('cube');
+  assert.equal(cubeSeed.format, originalTree);
+  assert.equal(filled.blueberryCost, 1);
+  assert.ok(filled.cost <= spare.amb && filled.getStat('cube') >= cubeSeed.getStat('cube'));
+  assert.equal(filled.upgradeLevels.ambrosiaCubes2, 50);
+  assert.equal(filled.upgradeLevels.ambrosiaCubes3, undefined);
+  assert.equal(filled.upgradeLevels.ambrosiaBaseOffering1, 40);
+  assert.equal(filled.upgradeLevels.ambrosiaBaseObtainium1, 20);
+  assert.equal(filled.upgradeLevels.ambrosiaBaseOffering2, 60);
+  assert.equal(filled.upgradeLevels.ambrosiaBaseObtainium2, 30);
+  assert.equal(filled.upgradeLevels.ambrosiaInfiniteShopUpgrades1, 20);
+  assert.equal(filled.withSpareAmbrosia('cube').format, filled.format);
+
+  fillStatsAndOptionsFromInput({ ...spare, exalt5Unlocked: false });
+  const locked = new Loadout().withSpareAmbrosia('cube');
+  assert.equal(locked.upgradeLevels.ambrosiaBaseOffering2, undefined);
+  assert.equal(locked.upgradeLevels.ambrosiaInfiniteShopUpgrades1, undefined);
+  assert.equal(locked.blueberryCost, 0);
+  fillStatsAndOptionsFromInput({ ...spare, amb: 7 });
+  const partial = new Loadout().withSpareAmbrosia('cube');
+  assert.equal(partial.cost, 5);
+  assert.equal(partial.upgradeLevels.ambrosiaTutorial, 2);
+  assert.equal(partial.withSpareAmbrosia('cube').format, partial.format);
+
   // A later heat must not change the model or cached calculations of an earlier one.
   const first = createHeaterOptimizerEngine();
   const second = createHeaterOptimizerEngine();
@@ -171,6 +207,38 @@ async function main() {
     redBarMaxWithoutTwoMind: 7_500, reactor,
     purple: { purpleHoneyLuck: 110, purpleHoneyPerExtraction: 1, craftRedAmbrosiaCost: 100, craftPurpleHoneyCost: 1 },
   };
+  // The next generation level does not fit, and cutting Luck IV alone
+  // lowers income. A joint exchange can buy all five levels instead.
+  const tightBars = {
+    ...horseInput, horseShoe: undefined, amb: 26_485_000, blueberries: 28,
+    luckBaseNoAmb: 6_000, luckMultNoAmb: 0.3, redLuckBase: 1_500, ramb: 1_700_000,
+    shopAmbrosiaGeneration1: 25, shopAmbrosiaGeneration2: 30,
+    shopAmbrosiaGeneration3: 35, shopAmbrosiaGeneration4: 1_000,
+    shopAmbrosiaLuck2: 50, shopAmbrosiaLuck3: 60, shopAmbrosiaLuck4: 1_000,
+    shopRedLuck1: 1_000, shopRedLuck2: 1_000, shopRedLuck3: 1_000,
+    ambSpeedNoAmbBerries: 40_000, blueBarRequirementBeforeRounding: 6_000_000,
+    rSpeed: 137, redBarMaxWithoutTwoMind: 8_900, fusion: 100,
+  };
+  fillStatsAndOptionsFromInput(tightBars);
+  const original = {
+    ambrosiaPatreon: 1, ambrosiaLuck1: 100, ambrosiaLuck2: 100, ambrosiaLuck3: 100,
+    ambrosiaLuck4: 24, ambrosiaCubeLuck1: 25, ambrosiaQuarkLuck1: 25,
+    ambrosiaFreeLuckUpgrades: 25, ambrosiaFreeRedLuckUpgrades: 4,
+    ambrosiaFreeGenerationUpgrades: 1, ambrosiaBrickOfLead: 13, twoMind: 1,
+  };
+  const seed = loadout(original);
+  const cut = loadout({ ...original, ambrosiaLuck4: 16 });
+  const swap = loadout({ ...original, ambrosiaLuck4: 16, ambrosiaFreeGenerationUpgrades: 5 });
+  assert.ok(seed.cost <= tightBars.amb && swap.cost <= tightBars.amb);
+  assert.ok(loadout({ ...original, ambrosiaFreeGenerationUpgrades: 2 }).cost > tightBars.amb);
+  for (const stat of ['incomeBlue', 'incomeAll']) {
+    assert.ok(cut.getStat(stat) < seed.getStat(stat) && seed.getStat(stat) < swap.getStat(stat), stat);
+    const winner = improveBarIncomeLoadout(seed, stat);
+    assert.ok(winner.getStat(stat) >= swap.getStat(stat), stat);
+    assert.ok(winner.cost <= tightBars.amb && winner.blueberryCost <= tightBars.blueberries);
+    assert.equal(loadout(winner.upgradeLevels).cost, winner.cost, 'prerequisites funded');
+  }
+
   const talisman = { ambrosiaTalismanBonusRuneLevel: 20 };
   const runeDelta = (20 + 10) / 200 * horseShoe.talismanLevelsPerPower;
   for (const exalt of [0, 4, 6, 8]) {
@@ -247,6 +315,29 @@ async function main() {
     { obtOff: true, obtAndOff: true });
   for (const key of ['obt', 'off', 'obtAndOff'])
     assert.equal(levels(resources, key).ambrosiaTalismanBonusRuneLevel, 1, key);
+
+  // The shared Luck table starts at Luck I level 20 (8,000 Ambrosia).
+  // At this budget a tree with two rune levels beats all three
+  // original winners. Talisman Power helps SI even without Horse Shoe.
+  const tightResources = {
+    ...horseInput, amb: 10_000, blueberries: 6, postAoag: true, horseShoe: undefined,
+    runeSiExp: new Decimal('1e100'), runeSiRC: 2, runeSiBonusLevelsTotal: 500,
+    runeSiBonusLevelsTalismanNoAmbrosia: 500, luckBaseNoAmb: 100, bonusRow3: 0,
+  };
+  const traded = optimize(tightResources, { obtOff: true, obtAndOff: true });
+  fillStatsAndOptionsFromInput(tightResources);
+  const alternative = loadout({
+    ambrosiaPatreon: 1, ambrosiaBaseObtainium1: 3, ambrosiaBaseOffering1: 6,
+    ambrosiaTalismanBonusRuneLevel: 2, ambrosiaRuneOOMBonus: 2,
+  });
+  assert.ok(alternative.cost <= tightResources.amb);
+  for (const stat of ['obt', 'off', 'obtAndOff']) {
+    const winner = loadout(levels(traded, stat));
+    assert.ok(winner.getStat(stat) >= alternative.getStat(stat), stat + ' missed an affordable rune trade');
+    assert.equal(winner.cost, traded[stat][0][3], stat + ' prerequisites funded');
+    assert.ok(winner.cost <= tightResources.amb && winner.blueberryCost <= tightResources.blueberries);
+  }
+
   const legacyBars = optimize({ amb: 101, reactor: undefined, horseShoe: undefined }, { luck: true });
   assert.equal(levels(legacyBars, 'luck').ambrosiaTalismanBonusRuneLevel, undefined);
 

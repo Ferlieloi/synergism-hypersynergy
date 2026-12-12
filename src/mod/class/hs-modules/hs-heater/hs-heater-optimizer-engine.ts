@@ -1836,6 +1836,38 @@ export function createHeaterOptimizerEngine(): {
             return JSON.stringify(upgradeLevels)
         }
 
+        // Only finish winners. Search tables and seeds shared with later rows
+        // must keep their original budgets and cheapest-on-ties ordering.
+        withSpareAmbrosia(stat: string, fixedHyperflux = false): Loadout {
+            let current = new Loadout(this);
+            const eligible = new Set(upgradeKeyOrder.filter(name =>
+                effectiveBlueberryCost(name) === 0 && upgrades[name].maxLevel > 0
+                && !(fixedHyperflux && name === 'ambrosiaHyperflux')));
+            while (current.cost < stats.amb) {
+                let next: string | undefined;
+                let cheapest = Infinity;
+                for (const name of eligible) {
+                    const upgrade = upgrades[name];
+                    const level = current.upgradeLevels[name] ?? 0;
+                    if (level >= upgrade.maxLevel) continue;
+                    const price = upgrade.cost(level + 1) - upgrade.cost(level);
+                    if (price >= cheapest || price > stats.amb - current.cost) continue;
+                    // Free prerequisites can be bought in earlier iterations.
+                    // Never open a paid parent just to reach a free child.
+                    if (!level && Object.entries(upgrade.prerequisites).some(([parent, required]) =>
+                        (current.upgradeLevels[parent] ?? 0) < (required ?? 0))) continue;
+                    next = name;
+                    cheapest = price;
+                }
+                if (!next) break;
+                const candidate = new Loadout(current);
+                candidate.upgradeLevels[next] = (candidate.upgradeLevels[next] ?? 0) + 1;
+                if (candidate.compareStat(current, stat) >= 0) current = candidate;
+                else eligible.delete(next);
+            }
+            return current;
+        }
+
         // effectStat: the stat the Effect shows, when it isn't the one "Maxed?"
         // checks (Max SR rows: cubes, maxed on their SR level).
         generateOutput(stat: string = "", maxLoadout: Loadout, p4x4: number | null = null, effectStat: string = stat): HeaterOptimizerRow {
@@ -2952,6 +2984,26 @@ export function createHeaterOptimizerEngine(): {
       'ambrosiaBrickOfLead', 'twoMind', 'ambrosiaTalismanBonusRuneLevel',
     ] as const;
 
+    function affordableLevelChange(base: Loadout, name: string, level: number): Loadout | null {
+      const candidate = new Loadout(base);
+      candidate.upgradeLevels[name] = level;
+      const removeInvalidDependents = (parent: string): void => {
+        for (const dependent of dependentUpgrades[parent] ?? []) {
+          const required = upgrades[dependent].prerequisites[parent] ?? 0;
+          if ((candidate.upgradeLevels[dependent] ?? 0) > 0
+              && (candidate.upgradeLevels[parent] ?? 0) < required) {
+            candidate.upgradeLevels[dependent] = 0;
+            removeInvalidDependents(dependent);
+          }
+        }
+      };
+      removeInvalidDependents(name);
+      candidate.invalidateCaches();
+      candidate.satisfyPrerequisites();
+      return candidate.cost <= stats.amb && candidate.blueberryCost <= stats.blueberries
+        ? candidate : null;
+    }
+
     // Below the all-direct-levels-affordable regime, the old Luck frontier is a
     // useful seed but not the objective: a lower Luck loadout can fill bars more
     // frequently. Revisit every relevant module under the actual bar-income
@@ -2961,37 +3013,18 @@ export function createHeaterOptimizerEngine(): {
       if (!stats.reactor) return seed;
       const talismanHasEffect = Upgrade.horseShoeLevelDeltaAtMax() > 0;
       const score = (loadout: Loadout): number => loadout.getStat(stat);
-      const candidateAt = (base: Loadout, name: string, level: number): Loadout | null => {
-        const candidate = new Loadout(base);
-        candidate.upgradeLevels[name] = level;
-        const removeInvalidDependents = (parent: string): void => {
-          for (const dependent of dependentUpgrades[parent] ?? []) {
-            const required = upgrades[dependent].prerequisites[parent] ?? 0;
-            if ((candidate.upgradeLevels[dependent] ?? 0) > 0
-                && (candidate.upgradeLevels[parent] ?? 0) < required) {
-              candidate.upgradeLevels[dependent] = 0;
-              removeInvalidDependents(dependent);
-            }
-          }
-        };
-        removeInvalidDependents(name);
-        candidate.invalidateCaches();
-        candidate.satisfyPrerequisites();
-        return candidate.cost <= stats.amb && candidate.blueberryCost <= stats.blueberries
-          ? candidate : null;
-      };
+      const modules = barIncomeSearchModules.filter(name => upgrades[name].maxLevel > 0
+        && (name !== 'ambrosiaTalismanBonusRuneLevel' || talismanHasEffect));
       const ascend = (start: Loadout): Loadout => {
         let current = start;
         for (let pass = 0; pass < 4; pass++) {
           let changed = false;
-          for (const name of barIncomeSearchModules) {
-            if (upgrades[name].requiresExalt9 && !stats.exalt9Unlocked) continue;
-            if (name === 'ambrosiaTalismanBonusRuneLevel' && !talismanHasEffect) continue;
+          for (const name of modules) {
             let best = current;
             let bestValue = score(current);
             for (let level = 0; level <= upgrades[name].maxLevel; level++) {
               if (level === (current.upgradeLevels[name] ?? 0)) continue;
-              const candidate = candidateAt(current, name, level);
+              const candidate = affordableLevelChange(current, name, level);
               if (!candidate) continue;
               const value = score(candidate);
               if (value > bestValue * (1 + 1e-12)
@@ -3012,14 +3045,63 @@ export function createHeaterOptimizerEngine(): {
       };
       let best = ascend(seed);
       const starts = [new Loadout()];
-      for (const name of barIncomeSearchModules) {
+      for (const name of modules) {
         if ((seed.upgradeLevels[name] ?? 0) <= 0) continue;
-        const removed = candidateAt(seed, name, 0);
+        const removed = affordableLevelChange(seed, name, 0);
         if (removed) starts.push(removed);
       }
       for (const start of starts) {
         const candidate = ascend(start);
         if (score(candidate) > score(best) * (1 + 1e-12)) best = candidate;
+      }
+
+      return improveByExchanges(best, stat, modules, ascend);
+    }
+
+    function improveByExchanges(
+      seed: Loadout,
+      stat: BarIncomeStat | LuckScaledResourceStat,
+      modules: readonly string[],
+      ascend?: (start: Loadout) => Loadout,
+    ): Loadout {
+      let best = seed;
+      const score = (loadout: Loadout): number => loadout.getStat(stat);
+      // A single cut can lower income even when it would fund a better tree.
+      // Try each higher purchase (including every Time in a Bottle level)
+      // against each paid module, keeping as many of its levels as will fit.
+      // Only the best exchange advances to the next round.
+      for (let round = 0; round < 4; round++) {
+        let winner = best;
+        for (const buy of modules) {
+          for (let level = (best.upgradeLevels[buy] ?? 0) + 1; level <= upgrades[buy].maxLevel; level++) {
+            const raised = new Loadout(best);
+            raised.upgradeLevels[buy] = level;
+            raised.satisfyPrerequisites();
+            // Buying the first level can add a chain of locked prerequisites.
+            if (level === 1 && Object.keys(raised.upgradeLevels).some(
+              name => raised.upgradeLevels[name] > upgrades[name].maxLevel,
+            )) break;
+            const shortfall = raised.cost - stats.amb;
+            const berriesNeeded = raised.blueberryCost - stats.blueberries;
+            if (shortfall <= 0 && berriesNeeded <= 0) {
+              // Bar income already tried direct purchases during ascent.
+              if (!ascend && score(raised) > score(winner) * (1 + 1e-12)) winner = raised;
+              continue;
+            }
+            for (const sell of modules) {
+              if (sell === buy || !best.upgradeLevels[sell]) continue;
+              const budget = raised.getCost(sell) - shortfall;
+              if (budget < 0 || berriesNeeded > effectiveBlueberryCost(sell)) continue;
+              let keep = berriesNeeded > 0 ? 0 : best.upgradeLevels[sell];
+              while (keep > 0 && upgrades[sell].cost(keep) > budget) keep--;
+              const candidate = affordableLevelChange(raised, sell, keep);
+              if (candidate && score(candidate) > score(winner) * (1 + 1e-12))
+                winner = candidate;
+            }
+          }
+        }
+        if (winner === best) break;
+        best = ascend ? ascend(winner) : winner;
       }
       return best;
     }
@@ -5414,6 +5496,7 @@ export function createHeaterOptimizerEngine(): {
                 )
             if (!loadoutRLuck) HSLogger.error('[HeaterDiag] calculateAmb: rLuck - findOpt returned undefined', 'HSHeaterOptimizer');
             const redStat = stats.reactor ? 'incomeRed' : 'rLuck';
+            loadoutRLuck = loadoutRLuck.withSpareAmbrosia(redStat);
             const redOutput = loadoutRLuck.generateOutput(redStat, withBestBrickOfLead(maxLoadout, redStat));
             if (stats.reactor) redOutput.isMaxed = Boolean(barIncomeHighBudget);
             output.rLuck = [redOutput];
@@ -5504,7 +5587,7 @@ export function createHeaterOptimizerEngine(): {
         let optLoadoutAllAmb: Loadout | undefined;
         if (options.calculateAmb && barIncomeHighBudget) {
             loadoutAllAmb = barIncomeHighBudget.incomeAll;
-            const allOutput = loadoutAllAmb.generateOutput('incomeAll', loadoutAllAmb);
+            const allOutput = loadoutAllAmb.withSpareAmbrosia('incomeAll').generateOutput('incomeAll', loadoutAllAmb);
             allOutput.isMaxed = true;
             output.allAmb = [allOutput];
         }
@@ -5626,9 +5709,8 @@ export function createHeaterOptimizerEngine(): {
             })
             if (!loadoutAllAmb || !optLoadoutAllAmb) HSLogger.error('[HeaterDiag] allAmb - findOpt returned undefined', 'HSHeaterOptimizer');
             if (options.calculateAmb) {
-                const allOutput = loadoutAllAmb.generateOutput(
-                  stats.reactor ? 'incomeAll' : 'allAmb', optLoadoutAllAmb,
-                );
+                const allStat = stats.reactor ? 'incomeAll' : 'allAmb';
+                const allOutput = loadoutAllAmb.withSpareAmbrosia(allStat).generateOutput(allStat, optLoadoutAllAmb);
                 if (stats.reactor) allOutput.isMaxed = Boolean(barIncomeHighBudget);
                 output.allAmb = [allOutput];
             }
@@ -5649,7 +5731,9 @@ export function createHeaterOptimizerEngine(): {
             }
             const maxBlueLoadout = new Loadout(maxLoadout)
             maxBlueLoadout.upgradeLevels.ambrosiaBrickOfLead = 0
-            const blueOutput = loadoutLuck.generateOutput(stats.reactor ? 'incomeBlue' : 'luck', maxBlueLoadout)
+            const blueStat = stats.reactor ? 'incomeBlue' : 'luck'
+            loadoutLuck = loadoutLuck.withSpareAmbrosia(blueStat)
+            const blueOutput = loadoutLuck.generateOutput(blueStat, maxBlueLoadout)
             if (stats.reactor) blueOutput.isMaxed = Boolean(barIncomeHighBudget)
             output.luck = [blueOutput]
             calculateRedAmbUpgradeEffects(loadoutLuck.luck)
@@ -5690,10 +5774,12 @@ export function createHeaterOptimizerEngine(): {
             }
             const purpleRouting: NonNullable<HeaterOptimizerResult['purpleRouting']> = {}
 
-            const loadoutHoney = optimizePurple('incomeHoney')
+            const honeySeed = optimizePurple('incomeHoney')
+            const loadoutHoney = honeySeed.withSpareAmbrosia('incomeHoney')
             output.purpleHoney = [purpleOutput(loadoutHoney, 'incomeHoney')]
             purpleRouting.purpleHoney = { ...currentRouting, perHour: loadoutHoney.getStat('incomeHoney') * 3_600 }
-            const loadoutPurpleAmb = optimizePurple('incomePurpleAmb', loadoutHoney)
+            const purpleSeed = optimizePurple('incomePurpleAmb', honeySeed)
+            const loadoutPurpleAmb = purpleSeed.withSpareAmbrosia('incomePurpleAmb')
             output.purpleAmb = [purpleOutput(loadoutPurpleAmb, 'incomePurpleAmb')]
             purpleRouting.purpleAmb = { ...currentRouting, perHour: loadoutPurpleAmb.getStat('incomePurpleAmb') * 3_600 }
 
@@ -5723,10 +5809,13 @@ export function createHeaterOptimizerEngine(): {
                 key: 'purpleHoneyOpt' | 'purpleAmbOpt', seed: Loadout, stat: PurpleIncomeStat, currentPerHour: number,
             ): HeaterOptimizerRow => {
                 const { loadout, routing } = optimizeWithRouting(seed, stat)
-                const { row, value } = withReactorRouting(routing, () => ({
-                    row: loadout.generateOutput(stat, new Loadout(maxPurpleLoadout)),
-                    value: loadout.getStat(stat),
-                }))
+                const { row, value } = withReactorRouting(routing, () => {
+                    const filled = loadout.withSpareAmbrosia(stat)
+                    return {
+                        row: filled.generateOutput(stat, new Loadout(maxPurpleLoadout)),
+                        value: filled.getStat(stat),
+                    }
+                })
                 // Every bar-income module is affordable at full level: more
                 // Ambrosia can't help, whatever search found the loadout.
                 if (barIncomeHighBudget) row.isMaxed = true
@@ -5736,8 +5825,8 @@ export function createHeaterOptimizerEngine(): {
                 purpleRouting[key] = { ...routing, perHour: value * 3_600, currentRoutingPerHour: currentPerHour }
                 return row
             }
-            output.purpleHoneyOpt = [routedOutput('purpleHoneyOpt', loadoutHoney, 'incomeHoney', purpleRouting.purpleHoney.perHour)]
-            output.purpleAmbOpt = [routedOutput('purpleAmbOpt', loadoutPurpleAmb, 'incomePurpleAmb', purpleRouting.purpleAmb.perHour)]
+            output.purpleHoneyOpt = [routedOutput('purpleHoneyOpt', honeySeed, 'incomeHoney', purpleRouting.purpleHoney.perHour)]
+            output.purpleAmbOpt = [routedOutput('purpleAmbOpt', purpleSeed, 'incomePurpleAmb', purpleRouting.purpleAmb.perHour)]
             output.purpleRouting = purpleRouting
             recordCubeExperimentStage("purple", purpleStartedAt)
         }
@@ -5785,7 +5874,7 @@ export function createHeaterOptimizerEngine(): {
                    right: tableLuckQuark.length,
                  })
                  if (!loadoutQuark) HSLogger.error('[HeaterDiag] calculateQuarks - findOpt returned undefined', 'HSHeaterOptimizer');
-                 output.quarks = [loadoutQuark.generateOutput("quark", withBestBrickOfLead(maxLoadout, "quark"))];
+                 output.quarks = [loadoutQuark.withSpareAmbrosia("quark").generateOutput("quark", withBestBrickOfLead(maxLoadout, "quark"))];
                  recordCubeExperimentStage("quarks", quarksStartedAt, {
                    rune: tableCache.tableQuarkRune.length,
                    luck: tableCache.tableLuck.length,
@@ -5800,7 +5889,7 @@ export function createHeaterOptimizerEngine(): {
     ): void {
         const octStartedAt = experimentNow()
         const optimizeOct = () => fillTalismanPower(findCubeLuckOpt(tableCache.tableOctV, tableCache.tableLuckOct, "oct"), "oct");
-        const loadoutOct = optimizeOct();
+        const loadoutOct = optimizeOct().withSpareAmbrosia("oct");
         if (!loadoutOct) HSLogger.error('[HeaterDiag] calculateOct - findOpt returned undefined', 'HSHeaterOptimizer');
         output.oct = [loadoutOct.generateOutput("oct", withBestBrickOfLead(maxLoadout, "oct"))];
 
@@ -5886,12 +5975,28 @@ export function createHeaterOptimizerEngine(): {
         })
     }
 
+    // A trade can cross the separate Luck, rune and voucher tables. Copy the
+    // winner to recompute its exact score without the cached merge estimate.
+    function improveResourceLoadout(seed: Loadout, stat: LuckScaledResourceStat): Loadout {
+        const modules = new Set([
+            ...upgradeEffectKeys.luck, ...upgradeEffectKeys.mLuck, ...upgradeEffectKeys.vouchers,
+            ...(stat === 'off' ? [] : [...upgradeEffectKeys.obt, ...upgradeEffectKeys.mObt, 'ambrosiaFreeObtainiumUpgrades']),
+            ...(stat === 'obt' ? [] : [...upgradeEffectKeys.off, ...upgradeEffectKeys.mOff, 'ambrosiaFreeOfferingUpgrades']),
+        ]);
+        if (!stats.postAoAG) modules.add(stats.exalt > 0 ? 'ambrosiaSingReduction2' : 'ambrosiaSingReduction1');
+        return improveByExchanges(fillTalismanPower(new Loadout(seed), stat), stat, [...modules]);
+    }
+
     function calculateObtainiumAndOfferings(
         tableCache: Record<string, Loadout[]>,
         maxLoadout: Loadout,
         output: HeaterOptimizerResult,
     ): void {
         const obtainiumOfferingStartedAt = experimentNow()
+        const optimizeResource = (table: Loadout[], stat: LuckScaledResourceStat) =>
+            improveResourceLoadout(findResourceVoucherOpt(table, tableCache.tableLuck, tableCache.tableVoucher, stat), stat)
+                .withSpareAmbrosia(stat);
+
         let tableSing    = generateTable([stats.exalt > 0 ? "ambrosiaSingReduction2" : "ambrosiaSingReduction1"], "mOff")
         const tableObtBase = generateDependentChainTable(["ambrosiaBaseObtainium1", "ambrosiaBaseObtainium2"], "obt");
         let tableObt1    = mergeTables(
@@ -5921,7 +6026,7 @@ export function createHeaterOptimizerEngine(): {
             let tableObtRune = mergeIndependentTables(tableObtSing, tableCache.tableObtRune, "obt", true)
             recordCubeExperimentStage("obtainium-rune", offSubstageStartedAt, { frontier: tableObtRune.length })
             offSubstageStartedAt = experimentNow()
-            const loadoutObt = fillTalismanPower(findResourceVoucherOpt(tableObtRune, tableCache.tableLuck, tableCache.tableVoucher, "obt"), "obt");
+            const loadoutObt = optimizeResource(tableObtRune, "obt");
             recordCubeExperimentStage("obtainium-final-search", offSubstageStartedAt, {
               left: tableObtRune.length,
               right: tableCache.tableLuck.length,
@@ -5937,7 +6042,7 @@ export function createHeaterOptimizerEngine(): {
             let tableOffRune = mergeIndependentTables(tableOffSing, tableCache.tableOffRune, "off", true)
             recordCubeExperimentStage("offerings-rune", offSubstageStartedAt, { frontier: tableOffRune.length })
             offSubstageStartedAt = experimentNow()
-            const loadoutOff = fillTalismanPower(findResourceVoucherOpt(tableOffRune, tableCache.tableLuck, tableCache.tableVoucher, "off"), "off")
+            const loadoutOff = optimizeResource(tableOffRune, "off")
             recordCubeExperimentStage("offerings-final-search", offSubstageStartedAt, {
               left: tableOffRune.length,
               right: tableCache.tableLuck.length,
@@ -5955,7 +6060,7 @@ export function createHeaterOptimizerEngine(): {
             let tableObtAndOffRune = mergeIndependentTables(tableObtAndOffSing, tableCache.tableObtAndOffRune, "obtAndOff", true)
             recordCubeExperimentStage("obt-and-off-rune", offSubstageStartedAt, { frontier: tableObtAndOffRune.length })
             offSubstageStartedAt = experimentNow()
-            const loadoutObtAndOff = fillTalismanPower(findResourceVoucherOpt(tableObtAndOffRune, tableCache.tableLuck, tableCache.tableVoucher, "obtAndOff"), "obtAndOff")
+            const loadoutObtAndOff = optimizeResource(tableObtAndOffRune, "obtAndOff")
             recordCubeExperimentStage("obt-and-off-final-search", offSubstageStartedAt, {
               left: tableObtAndOffRune.length,
               right: tableCache.tableLuck.length,
@@ -6008,7 +6113,7 @@ export function createHeaterOptimizerEngine(): {
           .map(loadout => new Loadout(loadout))
         tableSR1Cube.forEach(loadout => loadout.upgradeLevels.ambrosiaSingReduction1 = levelSR1)
         if (unlimitedSR1) {
-            output.sr1 = [withPenaltyReliefTitle(unlimitedSR1.generateOutput("singReduction", maxLoadout, null, "cube"),
+            output.sr1 = [withPenaltyReliefTitle(unlimitedSR1.withSpareAmbrosia("cube").generateOutput("singReduction", maxLoadout, null, "cube"),
               unlimitedSR1.upgradeLevels.ambrosiaSingReduction1 ?? 0)];
         // No cube-optimal loadout reaches ambrosiaHyperflux >= 4 within budget, or no SR1
         // level fits: a cube tree without SR1 would read as a Max SR1 row
@@ -6023,7 +6128,7 @@ export function createHeaterOptimizerEngine(): {
             // Inexact but fast search: SR1's level is set, its cubes are a bonus
             loadoutSR1 = fillTalismanPower(findCubeLuckOpt(tableSR1Cube, tableCache.tableLuckCube, "cube", stats.amb, false, true), "cube")
             if (!loadoutSR1) HSLogger.error('[HeaterDiag] calculateSR: sr1 - findOpt returned undefined', 'HSHeaterOptimizer');
-            output.sr1 = [withPenaltyReliefTitle(loadoutSR1.generateOutput("singReduction", maxLoadout, null, "cube"),
+            output.sr1 = [withPenaltyReliefTitle(loadoutSR1.withSpareAmbrosia("cube").generateOutput("singReduction", maxLoadout, null, "cube"),
               loadoutSR1.upgradeLevels.ambrosiaSingReduction1 ?? 0)];
         }
         tableSR1Cube.length = 0
@@ -6035,7 +6140,7 @@ export function createHeaterOptimizerEngine(): {
         let tableSR2Cube = unlimitedSR2 ? [] : tableCache.tableCubeVoucher.map(loadout => new Loadout(loadout))
         tableSR2Cube.forEach(loadout => loadout.upgradeLevels.ambrosiaSingReduction2 = levelSR2)
         if (unlimitedSR2) {
-            output.sr2 = [withPenaltyReliefTitle(unlimitedSR2.generateOutput("singReduction", maxLoadout, null, "cube"),
+            output.sr2 = [withPenaltyReliefTitle(unlimitedSR2.withSpareAmbrosia("cube").generateOutput("singReduction", maxLoadout, null, "cube"),
               unlimitedSR2.upgradeLevels.ambrosiaSingReduction2 ?? 0)];
         } else if (!levelSR2) {
             // No SR2 level within budget, as for SR1 above
@@ -6046,7 +6151,7 @@ export function createHeaterOptimizerEngine(): {
             // Inexact but fast search, as for SR1
             loadoutSR2 = fillTalismanPower(findCubeLuckOpt(tableSR2Cube, tableCache.tableLuckCube, "cube", stats.amb, false, true), "cube")
             if (!loadoutSR2) HSLogger.error('[HeaterDiag] calculateSR: sr2 - findOpt returned undefined', 'HSHeaterOptimizer');
-            output.sr2 = [withPenaltyReliefTitle(loadoutSR2.generateOutput("singReduction", maxLoadout, null, "cube"),
+            output.sr2 = [withPenaltyReliefTitle(loadoutSR2.withSpareAmbrosia("cube").generateOutput("singReduction", maxLoadout, null, "cube"),
               loadoutSR2.upgradeLevels.ambrosiaSingReduction2 ?? 0)];
         }
         tableSR2Cube.length = 0
@@ -6102,7 +6207,7 @@ export function createHeaterOptimizerEngine(): {
                 }
             }
         }
-        output.ambOct = [loadoutAmbOct.generateOutput("oct", withBestBrickOfLead(maxLoadout, "oct"))];
+        output.ambOct = [loadoutAmbOct.withSpareAmbrosia("ambOct").generateOutput("oct", withBestBrickOfLead(maxLoadout, "oct"))];
         recordCubeExperimentStage("amb-oct", ambOctStartedAt, {
           maxAmbCost: maxAmbForOct!.cost,
           maxAmbBlueberries: maxAmbForOct!.blueberryCost,
@@ -6231,6 +6336,9 @@ export function createHeaterOptimizerEngine(): {
           cube: tableCubeV.length,
           luckCube: tableCache.tableLuckCube.length,
         })
+
+        for (let h = 0; h < loadoutsH.length; h++)
+            loadoutsH[h] = loadoutsH[h]?.withSpareAmbrosia("cube", true)
 
         // The P4x4 thresholds compare the rows without Hyperflux's own
         // Cube effect, at each row's real Blueberry cost.
@@ -6372,7 +6480,7 @@ export function createHeaterOptimizerEngine(): {
               } else {
                   const coinMaximum = new Loadout(maxLoadout);
                   coinMaximum.upgradeLevels.ambrosiaBrickOfLead = 0;
-                  const coinWinner = findCoinsC15Opt();
+                  const coinWinner = findCoinsC15Opt().withSpareAmbrosia('coinsC15');
                   const row = coinWinner.generateOutput('coinsC15', coinMaximum);
                   row.effectTitle = 'Coin income multiplier at the tax cap, compared with no purchased Ambrosia modules. Existing resources and upgrades are held fixed.';
                   output.coinsC15 = [row];
@@ -6576,6 +6684,7 @@ export function createHeaterOptimizerEngine(): {
           if (options.calculateCubes) {
             const cubeSearchStartedAt = experimentNow()
             const loadoutCube = fillTalismanPower(findCubeLuckOpt(tableCache.tableCubeVoucher, tableCache.tableLuckCube, "cube"), "cube")
+              .withSpareAmbrosia("cube")
             recordCubeExperimentStage("cube-final-search", cubeSearchStartedAt, {
               cubeVoucher: tableCache.tableCubeVoucher.length,
               luckCube: tableCache.tableLuckCube.length,

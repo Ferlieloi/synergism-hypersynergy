@@ -2,8 +2,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
-const { spawnSync } = require('node:child_process');
+const http = require('node:http');
+const { once } = require('node:events');
+const { spawn } = require('node:child_process');
+const { BLOCKED_HOSTS } = require('../harness/lib/chrome.cjs');
 const esbuild = require('esbuild');
 
 // Real browser geometry: equal button spacing, responsive capacity, wrapping, and typed width bounds.
@@ -35,10 +37,7 @@ async function main() {
     });
     const css = ['hs-header-cell-settings.css', 'hs-header-edit-settings.css']
         .map(name => fs.readFileSync(path.join(root, 'src/mod/resource/css/module', name), 'utf8')).join('\n');
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-header-layout-'));
-    try {
-        const file = path.join(directory, 'test.html');
-        fs.writeFileSync(file, `<!doctype html><html><head><style>
+    const html = `<!doctype html><html><head><style>
             body {margin:0;background:#151515;color:#eee;font:16px sans-serif}
             #mainHeader {width:2100px} #headerGrid {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));--header-grid-columns:7;width:100%;min-width:1250px;max-width:1250px;justify-items:center}
             html.hs-header-grid-width #headerGrid {max-width:var(--hs-header-grid-width)}
@@ -47,9 +46,17 @@ async function main() {
             .headerStackRow > * {grid-row:1} .resetbtn {width:32px;height:32px;margin-right:5px;background:#2977ab}
             .headerModuleLocked {display:none} .headerButtonSlot {border:1px dashed #999;grid-row:1}
             ${css}</style></head><body><div id="mainHeader"><div id="headerGrid" class="headerRegion"></div><div id="headerTray"></div></div>
-            <div id="hs-header-edit-settings"></div><pre id="result">RUNNING</pre><script>${bundled.outputFiles[0].text}</script><script>
-            window.onerror = error => document.getElementById('result').textContent='FAIL '+error;
-            // Keep scheduled renders deterministic under headless Chromium's virtual clock.
+            <div id="hs-header-edit-settings"></div><script>
+            let reported = false;
+            function report(message) {
+                if (reported) return;
+                reported = true;
+                fetch('/result', {method:'POST', body:message});
+            }
+            window.onerror = message => report('FAIL '+message);
+            window.onunhandledrejection = event => report('FAIL '+(event.reason?.stack || event.reason));
+            </script><script>${bundled.outputFiles[0].text}</script><script>
+            // Keep scheduled renders deterministic without waiting for a visible frame.
             window.requestAnimationFrame = callback => setTimeout(callback,0);
             const check=(value,message)=>{if(!value)throw new Error(message)};
             const close=(a,b,message)=>check(Math.abs(a-b)<1,message+': '+a+' != '+b);
@@ -167,18 +174,65 @@ async function main() {
                 check(window.__HS_canJoinHeaderButtons(layout.regions.headerGrid[0],'e')===false,'reject a button that does not fit');
                 check(window.__HS_moveHeaderButton(layout,'e','headerGrid',{index:0,join:true})===false,'full group is not changed');
                 check(JSON.stringify(layout)===saved,'failed join preserves the layout');
-                document.getElementById('result').textContent='PASS header preview, alignment, button insertion, capacity, wrapping and width controls';
-            })().catch(error=>document.getElementById('result').textContent='FAIL '+error.stack);
-            </script></body></html>`);
-        const run = spawnSync(browser, ['--headless', '--disable-gpu', '--no-sandbox', '--no-first-run', '--no-default-browser-check',
-            '--disable-background-networking', `--user-data-dir=${path.join(directory, 'profile')}`, '--virtual-time-budget=4000',
-            '--dump-dom', pathToFileURL(file).href], {encoding:'utf8',timeout:25000,windowsHide:true,maxBuffer:2e6});
-        if (run.error) throw run.error;
-        const report = run.stdout.match(/<pre id="result">([\s\S]*?)<\/pre>/)?.[1];
-        assert.ok(report?.startsWith('PASS '), report || run.stderr || 'Browser did not return a test result');
-        console.log(report);
+                report('PASS header preview, alignment, button insertion, capacity, wrapping and width controls');
+            })().catch(error=>report('FAIL '+(error.stack || error)));
+            </script></body></html>`;
+    const result = await runFixture(browser, html);
+    assert.ok(result.startsWith('PASS '), result || 'Browser returned an empty test result');
+    console.log(result);
+}
+
+// Some managed browsers block file URLs or never exit after --dump-dom.
+// Serve only this fixture and finish when its assertions report back.
+async function runFixture(browser, html) {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'hs-header-layout-'));
+    const server = http.createServer();
+    let child, timeout;
+    try {
+        server.listen(0, '127.0.0.1');
+        await once(server, 'listening');
+        const origin = `http://127.0.0.1:${server.address().port}`;
+        return await new Promise((resolve, reject) => {
+            server.on('request', (req, res) => {
+                if (req.method === 'GET' && req.url === '/') {
+                    res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'}).end(html);
+                } else if (req.method === 'POST' && req.url === '/result' && req.headers.origin === origin) {
+                    let result = '';
+                    req.setEncoding('utf8');
+                    req.on('data', chunk => { result = (result + chunk).slice(0, 16384); });
+                    req.on('error', reject);
+                    req.on('end', () => {
+                        res.writeHead(204).end();
+                        resolve(result);
+                    });
+                } else {
+                    res.writeHead(404).end();
+                }
+            });
+            child = spawn(browser, ['--headless', '--disable-gpu', '--no-sandbox', '--no-first-run',
+                '--no-default-browser-check', '--disable-background-networking', BLOCKED_HOSTS,
+                `--user-data-dir=${path.join(directory, 'profile')}`, origin + '/'],
+                {stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true});
+            let stderr = '';
+            child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-4096); });
+            child.once('error', reject);
+            child.once('close', (code, signal) => {
+                reject(new Error(`Browser exited before reporting (${signal || code})\n${stderr}`));
+            });
+            timeout = setTimeout(() => reject(new Error(`Header test did not report within 25s\n${stderr}`)), 25000);
+        });
     } finally {
-        // This unique test directory contains only our HTML and disposable browser profile.
+        clearTimeout(timeout);
+        server.close();
+        server.closeAllConnections?.();
+        if (child?.pid && child.exitCode === null && child.signalCode === null) {
+            const closed = once(child, 'close');
+            child.kill();
+            const force = setTimeout(() => child.kill('SIGKILL'), 2000);
+            await closed;
+            clearTimeout(force);
+        }
+        // This unique test directory contains only our disposable browser profile.
         const resolved = path.resolve(directory);
         assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()));
         assert.ok(path.basename(resolved).startsWith('hs-header-layout-'));

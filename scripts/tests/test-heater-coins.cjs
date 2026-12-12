@@ -181,6 +181,22 @@ async function main() {
   assert.ok(result.coinsC15?.[0][0].startsWith('{'));
   assert.equal(result.input, input);
   assert.equal(HSHeaterOptimizer.createHeaterOptimizerResultFromInput({ ...input, amb: 0 }).coinsC15[0][0], 'Unaffordable');
+  // The cheapest coin winner stays in the search. Its importable row can
+  // spend the remainder on unrelated upgrades, including enchanted ones.
+  const spare = { ...input, amb: 30_000_000, postAoag: true, blueberries: 5, purpleLeoLevel: 25,
+    ambrosiaUpgradeBlueberryCostReductions: { ambrosiaBaseOffering2: 1, ambrosiaBaseObtainium2: 1 } };
+  fillStatsAndOptionsFromInput(spare);
+  const primary = findCoinsC15Opt();
+  const [row] = HSHeaterOptimizer.createHeaterOptimizerResultFromInput(spare).coinsC15;
+  const imported = new Loadout();
+  imported.upgradeLevels = JSON.parse(row[0]);
+  assert.equal(imported.upgradeLevels.ambrosiaBaseOffering2, 60);
+  assert.equal(imported.upgradeLevels.ambrosiaBaseObtainium2, 30);
+  assert.equal(imported.blueberryCost, primary.blueberryCost);
+  assert.equal(row[2], imported.blueberryCost);
+  assert.equal(row[3], imported.cost);
+  assert.ok(primary.cost < imported.cost && imported.cost <= spare.amb);
+  assert.ok(imported.compareStat(primary, 'coinsC15') >= 0);
   const engine = createHeaterOptimizerEngine();
   const diagnostics = { stages: [], chainTiers: [], searchPartitions: [], elapsedMs: 0 };
   assert.deepEqual(engine.createResult(input, {}, diagnostics), result);

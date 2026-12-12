@@ -15,6 +15,22 @@ The optimizer (`hs-heater-optimizer*.ts`) runs in a web worker: no DOM, no `HSLo
 Income objectives use the same [sustained Ambrosia calculation](gds.md#sustained-ambrosia-income) as the page and
 header, with each candidate's loadout and routing. Starting tank contents do not affect a candidate's score.
 
+## Spending spare Ambrosia
+
+After choosing a winner, `Loadout.withSpareAmbrosia` uses leftover Ambrosia to add levels even in unrelated branches.
+Only modules with a zero Blueberry price after Purple enchantments qualify. This keeps Leo's unassigned Blueberries intact.
+The cheapest affordable next level goes first, with ties in module definition order. Each purchase must meet the unlock and
+prerequisite requirements and preserve or improve the row's score. Hyperflux stays fixed on H rows.
+The pass works on a copy so other searches can reuse the original tree. Costs, effects and imports use the finished tree.
+
+## Budget-limited bar income
+
+With Reactor data, Blue, Red, All and the Purple rows score sustained income at the routing under consideration.
+When the full-level search is unaffordable, `improveBarIncomeLoadout` first improves one module at a time from several starting trees.
+It then tries funding each higher level by cutting a second module, keeping the highest level of that module that fits both budgets.
+For example, lowering Luck IV by itself loses income, but the refund can buy several levels of Time in a Bottle and improve both Blue and All.
+The best improving exchange gets another single-module search, for up to four exchanges. Vouchers still come last.
+This is a local search. It can miss purchases that require cuts to several modules at once.
 When the Ambrosia budget limits the bar search, Blue Ambrosia starts from the Luck and All Ambrosia trees and keeps the best Blue score.
 
 ## Platonic Tau
@@ -53,6 +69,14 @@ One loadout for Obtainium and Offerings together (a player's request).
 - Its own branch `obtAndOff`, "Obt + Off (slower)", unticked until the player ticks it (`heater.md`, "Branches"). Same worker group as Quarks and Obt/Off (shares their Luck, Rune and Voucher tables). The older branch/section id `obtOff` stays (saved in the setting); its checkbox label is "Obt, Off".
 - Cost (node bench): +7 s (S260), +24 s (S230, 90M), +39 s (S289, Exalt 10). The time is `findResourceVoucherOpt`'s bound pass (left frontier ~3.5× Obt's × 61 voucher rows, each fully scored) and, in Exalt 10, loose bounds (43 groups searched instead of 1). Not sound: a per-row Luck budget for the bound (a Blueberry repair can make an over-budget pair affordable).
 - Autosing Sync Settings: Obt + Off is the second choice for Autosing Obt and Autosing Off.
+
+## Refining Obtainium, Offerings and Obt + Off
+
+After the voucher search, `improveResourceLoadout` re-scores the winning tree from its purchased levels.
+For up to four rounds it checks direct purchases and the same two-module exchanges used for bar income.
+Here vouchers compete with Luck, rune and resource modules. The combined row compares the product at each step.
+Talisman Power participates even without Horse Shoe because it also affects the SI rune.
+This catches trades lost when trimming separate tables, but cannot guarantee a global optimum.
 
 ## Coins in C15 row
 
