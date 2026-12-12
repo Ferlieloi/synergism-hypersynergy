@@ -27,6 +27,71 @@
   ],
   "entries": [
     {
+      "id": "live-2.15.1d",
+      "version": "2.15.1d",
+      "channel": "live",
+      "repository": "Ferlieloi/synergism-hypersynergy",
+      "commit": "d4d9b6bbaaad99d259161718b15631732c5bfabd",
+      "previous_commit": "f64fe182005e913b43aed6d899fc92aa6788bedb",
+      "date": "2026-12-12",
+      "date_kind": "published",
+      "status": "published",
+      "release_url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.15.1d",
+      "sources": [
+        {
+          "label": "Published release",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.15.1d"
+        },
+        {
+          "label": "Git tag",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/tree/v2.15.1d"
+        },
+        {
+          "label": "Release build",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/commit/d4d9b6bbaaad99d259161718b15631732c5bfabd"
+        }
+      ],
+      "notes": [
+        "Run the Heater again and import the new results to update your saved loadouts."
+      ],
+      "changes": [
+        {
+          "type": "fixed",
+          "text": "The Heater can now trade expensive Luck levels for more Time in a Bottle when that improves Ambrosia income.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/195e5174e8e8614fb7a4bb067fa73634d286b433"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "Obtainium, Offerings and combined builds now check for better ways to spend a tight Ambrosia budget on rune and resource upgrades.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/195e5174e8e8614fb7a4bb067fa73634d286b433"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "The Heater spends spare Ambrosia on unlocked modules that cost 0 Blueberries, including those made free by Purple enchantments. This keeps your spare Blueberries for Leo.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/195e5174e8e8614fb7a4bb067fa73634d286b433"
+          ]
+        }
+      ],
+      "contributors": [
+        {
+          "id": "Ferlieloi",
+          "roles": [
+            "changes",
+            "release"
+          ],
+          "commits": [
+            "195e5174e8e8614fb7a4bb067fa73634d286b433",
+            "d4d9b6bbaaad99d259161718b15631732c5bfabd"
+          ]
+        }
+      ]
+    },
+    {
       "id": "live-2.15.1c",
       "version": "2.15.1c",
       "channel": "live",
