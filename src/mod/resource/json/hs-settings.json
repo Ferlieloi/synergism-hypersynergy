@@ -665,6 +665,19 @@
       "controlEnabledId": "hs-setting-persistent-ambrosia-levels-btn"
     }
   },
+  "heaterSpendLeftoverAmbrosia": {
+    "settingName": "heaterSpendLeftoverAmbrosia",
+    "settingDescription": "Heater: spend leftover Ambrosia",
+    "settingHelpText": "Keep extra levels in modules that cost no Blueberries. Turn off to remove extras that do not improve the target on your next heat.",
+    "settingType": "boolean",
+    "enabled": true,
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "ambrosia",
+      "controlPage": "qol",
+      "controlEnabledId": "hs-setting-heater-spend-leftover-ambrosia-btn"
+    }
+  },
   "addTimeAutoLoadouts": {
     "settingName": "addTimeAutoLoadouts",
     "settingDescription": "Add+Time loadouts auto-switch",

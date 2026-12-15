@@ -57,6 +57,16 @@ async function main() {
     Number.isFinite(actual) && Math.abs(actual - expected) <= 1e-10 * Math.max(1, Math.abs(expected)),
     `${context}: ${actual} != ${expected}`,
   );
+  for (const spendLeftoverAmbrosia of [false, true, undefined]) {
+    fillStatsAndOptionsFromInput({ ...input, spendLeftoverAmbrosia });
+    const tree = loadout({ ambrosiaLuck1: 20, ambrosiaQuarks1: 10 });
+    const row = tree.generateOutput('luck', tree);
+    const levels = JSON.parse(row.loadoutJson);
+    assert.equal(levels.ambrosiaQuarks1 ?? 0, spendLeftoverAmbrosia === false ? 0 : 10);
+    assert.equal(levels.ambrosiaLuck1, 20);
+    assert.equal(levels.ambrosiaTutorial, 10);
+    assert.equal(row.cost, loadout(levels).cost);
+  }
   // A later heat must not change the model or cached calculations of an earlier one.
   const first = createHeaterOptimizerEngine();
   const second = createHeaterOptimizerEngine();

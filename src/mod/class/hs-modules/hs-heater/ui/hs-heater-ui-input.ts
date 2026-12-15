@@ -281,6 +281,7 @@ export class HSHeaterUIInput {
             ...this.parseInputBaseRawFromModal(modal),
             ...this.#optimizerMetadata,
             heaterOptions,
+            spendLeftoverAmbrosia: HSSettings.getSetting('heaterSpendLeftoverAmbrosia').isEnabled(),
         };
     }
 

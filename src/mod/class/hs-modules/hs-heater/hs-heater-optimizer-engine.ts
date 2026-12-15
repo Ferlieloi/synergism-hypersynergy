@@ -1789,7 +1789,7 @@ export function createHeaterOptimizerEngine(): {
 
         // effectStat: the stat the Effect shows, when it isn't the one "Maxed?"
         // checks (Max SR rows: cubes, maxed on their SR level).
-        generateOutput(stat: string = "", maxLoadout: Loadout, p4x4: number | null = null, effectStat: string = stat): HeaterOptimizerRow {
+        generateOutput(stat: string = "", maxLoadout: Loadout, p4x4: number | null = null, effectStat: string = stat, objective: string = stat): HeaterOptimizerRow {
 
             this.invalidateCaches()
             if (stat === "")
@@ -1803,6 +1803,30 @@ export function createHeaterOptimizerEngine(): {
                 return unaffordableRow(this);
             }
 
+            const result = spendLeftoverAmbrosia ? this : this.trimFreeModules(objective, effectStat, p4x4);
+            return result.formatOutput(stat, maxLoadout, p4x4, effectStat);
+        }
+
+        private trimFreeModules(stat: string, effectStat: string, p4x4: number | null): Loadout {
+            let result: Loadout = this;
+            // Visit children first so their prerequisites can fall away too.
+            for (const name of [...upgradeKeyOrder].reverse()) {
+                if (!result.upgradeLevels[name] || effectiveBlueberryCost(name) > 0
+                    || name === 'ambrosiaPatreon' || (p4x4 !== null && name === 'ambrosiaHyperflux'))
+                    continue;
+                const candidate = new Loadout(result);
+                candidate.upgradeLevels[name] = 0;
+                candidate.satisfyPrerequisites();
+                if (candidate.cost >= result.cost || candidate.compareStat(this, stat) !== 0)
+                    continue;
+                if (effectStat !== stat && candidate.compareStat(this, effectStat) !== 0)
+                    continue;
+                result = candidate;
+            }
+            return result;
+        }
+
+        private formatOutput(stat: string, maxLoadout: Loadout, p4x4: number | null, effectStat: string): HeaterOptimizerRow {
             let baseLoadout = new Loadout();
             let effectStr: string;
             if (effectStat === 'coinsC15')
@@ -4998,7 +5022,10 @@ export function createHeaterOptimizerEngine(): {
                 : findNaNInputFields(field, path === '' ? key : `${path}.${key}`));
     }
 
+    let spendLeftoverAmbrosia = true;
+
     function fillStatsAndOptionsFromInput(input: HeaterOptimizerInput): void {
+        spendLeftoverAmbrosia = input.spendLeftoverAmbrosia ?? true;
         const {
             amb, ramb, bonusAmbrosiaPerFill, blueberries, purpleLeoLevel,
             luckBaseNoAmb, redLuckBase, luckConversion,
@@ -5934,7 +5961,7 @@ export function createHeaterOptimizerEngine(): {
                 }
             }
         }
-        output.ambOct = [loadoutAmbOct.generateOutput("oct", withBestBrickOfLead(maxLoadout, "oct"))];
+        output.ambOct = [loadoutAmbOct.generateOutput("oct", withBestBrickOfLead(maxLoadout, "oct"), null, "oct", "ambOct")];
         recordCubeExperimentStage("amb-oct", ambOctStartedAt, {
           maxAmbCost: maxAmbForOct!.cost,
           maxAmbBlueberries: maxAmbForOct!.blueberryCost,

@@ -109,6 +109,7 @@ export interface HSSettingsDefinition {
     heaterTypeLoadoutSelections: HeaterTypeLoadoutSelectionsSetting;
     heaterUncheckedBranches: HeaterUncheckedBranchesSetting;
     heaterTickedBranches: HeaterTickedBranchesSetting;
+    heaterSpendLeftoverAmbrosia: HSSettingBase<boolean>;
     heaterWorkers: HeaterWorkersSetting;
 
     // QOL Buttons Settings

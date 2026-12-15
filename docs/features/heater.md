@@ -1,5 +1,7 @@
 # Ambrosia Heater
 
+**QoL → Ambrosia → Heater: spend leftover Ambrosia** defaults on. When off, each new heat trims modules with zero Blueberry cost after reductions to their prerequisite minimum if the target score and displayed effect stay equal. Saved results keep their original trees.
+
 The heater docs: `heater.md` (the panel: heating, results, branches, inputs, Best H), `heater-optimizer.md` (how the optimizer models the game, row scores, speed, known limits).
 
 `hs-modules/hs-heater/`: Ambrosia loadout optimizer. It runs in a web worker built separately (`hs-heater-optimizer-worker.ts`), driven by `HSHeaterOptimizerRunner`.
