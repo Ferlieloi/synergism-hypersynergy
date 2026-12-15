@@ -15,7 +15,8 @@ const reference = JSON.parse(fs.readFileSync(referenceFile, 'utf8'))
 const bundled = esbuild.build({
     stdin: {
         resolveDir: root,
-        contents: `export { HSGameDataAPI } from './src/mod/class/hs-core/gds/hs-gamedata-api';
+        contents: `export { upgradeCosts } from './src/mod/class/hs-core/gds/hs-upgrade-costs';
+            export { HSGameDataAPI } from './src/mod/class/hs-core/gds/hs-gamedata-api';
             export { createQuarkShopCalculationCacheEntries } from './src/mod/class/hs-core/gds/hs-gamedata-api-cache';`,
     },
     bundle: true, write: false, platform: 'node', format: 'cjs',
@@ -97,7 +98,7 @@ async function main() {
     runtime.paths = module.paths
     globalThis.window ??= globalThis
     runtime._compile(outputFiles[0].text, runtime.filename)
-    const { HSGameDataAPI, createQuarkShopCalculationCacheEntries } = runtime.exports
+    const { upgradeCosts, HSGameDataAPI, createQuarkShopCalculationCacheEntries } = runtime.exports
     const newApi = () => new HSGameDataAPI({ moduleName: 'HSGameDataAPI', context: 'HSGameDataAPI' })
 
     const shopCache = createQuarkShopCalculationCacheEntries()
@@ -107,6 +108,63 @@ async function main() {
             assert.ok(Object.hasOwn(shopCache, prefix + key + '_FREE'), `${prefix}${key}_FREE`)
         }
     }
+
+    const enchantments = structuredClone(reference.base)
+    enchantments.singularityChallenges.taxmanLastStand.completions = 1
+    const enchantApi = newApi()
+    for (const [invested, nextCost, maxCost] of [[0, 1, 15], [3, 3, 12], [10, 5, 5], [15, 0, 0]]) {
+        enchantments.ambrosiaUpgrades.ambrosiaTutorial.purpleAmbrosiaInvested = invested
+        feed(enchantApi, enchantments)
+        const { craftRedAmbrosiaCost, craftPurpleHoneyCost } = enchantApi.calculatePurpleAmbrosiaCraftCosts()
+        assert.deepEqual(enchantApi.ambrosia.getPurpleUpgradeCosts('ambrosiaTutorial'), nextCost === 0 ? null : {
+            next: { red: nextCost * craftRedAmbrosiaCost, honey: nextCost * craftPurpleHoneyCost },
+            max: { red: maxCost * craftRedAmbrosiaCost, honey: maxCost * craftPurpleHoneyCost },
+        })
+    }
+
+    const budget = structuredClone(reference.base)
+    budget.quarkLedger ??= {}
+    delete budget.goldenQuarkUpgrades.offeringAutomatic
+    budget.goldenQuarkUpgrades.cookies5 = { goldenQuarksInvested: 1.66e15, freeLevel: 1 }
+    budget.octUpgrades.octeractStarter = { octeractsInvested: 0, freeLevel: 5 }
+    budget.redAmbrosiaUpgrades.freeLevelsRow2 = 30
+    budget.singularityChallenges.taxmanLastStand.completions = 1
+    budget.ambrosiaUpgrades.ambrosiaTutorial.ambrosiaInvested = 4
+    budget.ambrosiaUpgrades.ambrosiaTutorial.purpleAmbrosiaInvested = 3
+    budget.purpleAmbrosiaUpgrades.aries = 3
+    budget.purpleReactorUpgrades.tutorial = 6
+    budget.synthesisUpgrades = { purpleHoneyReduction: { purpleAmbrosia: 5, purpleHoney: 2500 } }
+    const budgetApi = newApi()
+    feed(budgetApi, budget)
+    const categories = upgradeCosts(budgetApi)
+    assert.deepEqual(categories.map(c => c.count), [80, 47, 30, 59, 32])
+    const allRows = categories.flatMap(c => c.groups.flatMap(group => group.rows))
+    const row = key => allRows.find(r => r.translation === key)
+    assert.equal(row('singularity.data.cookies5').cost, 3.32e17)
+    assert.equal(row('octeract.data.octeractStarter').cost, 1e-15)
+    assert.equal(row('redAmbrosia.data.freeLevelsRow2').cost, 280)
+    assert.equal(row('ambrosia.data.ambrosiaTutorial').cost, 12)
+    assert.equal(row('purpleAmbrosia.data.aries').cost, 322)
+    assert.equal(row('purpleReactor.upgrades.tutorial').cost, 114)
+    assert.equal(row('purpleReactor.synthesis.upgrades.purpleHoneyReduction').cost, 495)
+    assert.equal(categories[3].extra.purpleHoney, 247500)
+    assert.ok(allRows.every(r => Number.isFinite(r.cost) && (r.level === r.max ? r.cost === 0 : r.cost > 0)))
+    const craft = budgetApi.calculatePurpleAmbrosiaCraftCosts()
+    assert.deepEqual(categories[3].rates, craft)
+    assert.deepEqual(budgetApi.ambrosia.getBlueUpgradeCosts('ambrosiaTutorial'), { level: 2, maxLevel: 10, next: 5, cost: 96 })
+    assert.equal(budgetApi.ambrosia.getRedUpgradeCosts('freeLevelsRow2').next, 40)
+    assert.equal(budgetApi.ambrosia.getBlueUpgradeCosts('twoMind'), null)
+    const locked = structuredClone(budget)
+    locked.singularityChallenges.taxmanLastStand.completions = 0
+    const lockedApi = newApi()
+    feed(lockedApi, locked)
+    assert.deepEqual(upgradeCosts(lockedApi).map(c => c.name), ['Golden Quarks', 'Octeracts', 'Red Ambrosia'])
+    assert.equal(lockedApi.ambrosia.getPurpleUpgradeCosts('aries'), null)
+    assert.equal(lockedApi.ambrosia.getPurpleUpgradeCosts('ambrosiaTutorial'), null)
+    assert.deepEqual(budgetApi.ambrosia.getPurpleUpgradeCosts('aries'), {
+        next: { red: 3 * craft.craftRedAmbrosiaCost, honey: 3 * craft.craftPurpleHoneyCost },
+        max: { red: 322 * craft.craftRedAmbrosiaCost, honey: 322 * craft.craftPurpleHoneyCost },
+    })
 
     const failures = []
     let checks = 0

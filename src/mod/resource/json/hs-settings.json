@@ -839,6 +839,45 @@
       ]
     }
   },
+  "showAmbrosiaUpgradeCosts": {
+    "settingName": "showAmbrosiaUpgradeCosts",
+    "settingDescription": "Show Ambrosia and Red Ambrosia upgrade costs",
+    "settingHelpText": "Show the next level and total remaining cost in Amb or rAmb on upgrade tooltips.",
+    "settingType": "boolean",
+    "enabled": true,
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "ambrosia",
+      "controlPage": "qol",
+      "controlEnabledId": "hs-setting-ambrosia-upgrade-costs-btn"
+    }
+  },
+  "showEnchantmentRedCost": {
+    "settingName": "showEnchantmentRedCost",
+    "settingDescription": "Show synthesis costs on upgrades and enchantments",
+    "settingHelpText": "Show the next level and total remaining synthesis cost once unlocked.",
+    "settingType": "boolean",
+    "enabled": true,
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "ambrosia",
+      "controlPage": "qol",
+      "controlEnabledId": "hs-setting-enchantment-red-cost-btn"
+    }
+  },
+  "heaterSpendLeftoverAmbrosia": {
+    "settingName": "heaterSpendLeftoverAmbrosia",
+    "settingDescription": "Heater: spend leftover Ambrosia",
+    "settingHelpText": "After optimizing a loadout, spend spare Ambrosia on unlocked modules that cost zero Blueberries. Takes effect on the next Heater run.",
+    "settingType": "boolean",
+    "enabled": true,
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "ambrosia",
+      "controlPage": "qol",
+      "controlEnabledId": "hs-setting-heater-spend-leftover-ambrosia-btn"
+    }
+  },
   "persistentAmbrosiaLevels": {
     "settingName": "persistentAmbrosiaLevels",
     "settingDescription": "Keep tree levels shown",
@@ -1833,7 +1872,7 @@
   "ambrosiaMinibars": {
     "settingName": "ambrosiaMinibars",
     "settingDescription": "Ambrosia minibars (S25+)",
-    "settingHelpText": "Small progress bars for ambrosia, red ambrosia and purple honey (the last two once unlocked).",
+    "settingHelpText": "Small progress bars for each unlocked Ambrosia bar.",
     "settingType": "boolean",
     "hidden": true,
     "enabled": true,
@@ -1864,7 +1903,7 @@
   "ambrosiaRateHeader": {
     "settingName": "ambrosiaRateHeader",
     "settingDescription": "Ambrosia per hour in the header (S25+)",
-    "settingHelpText": "The expected ambrosia, red ambrosia and purple honey per hour for the active loadout, as in the Ambrosia tab.",
+    "settingHelpText": "Expected hourly gains for each unlocked Ambrosia bar with the active loadout.",
     "settingType": "boolean",
     "hidden": true,
     "enabled": true,

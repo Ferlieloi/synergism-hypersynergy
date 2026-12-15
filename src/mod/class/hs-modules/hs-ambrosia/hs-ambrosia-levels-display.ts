@@ -2,7 +2,16 @@ import type { GameData } from "../../../types/data-types/hs-player-savedata";
 import { HSElementHooker } from "../../hs-core/hs-elementhooker";
 import { HSLogger } from "../../hs-core/hs-logger";
 import { HSSettings } from "../../hs-core/settings/hs-settings";
+import { HSModuleRegistry } from "../../hs-core/module/hs-module-registry";
+import { HSUI } from "../../hs-core/hs-ui";
+import type { AmbrosiaUpgradeNames, RedAmbrosiaUpgradeKey } from "../../../types/data-types/hs-gamedata-api-types";
+import { PURPLE_AMBROSIA_UPGRADE_KEYS, type PurpleAmbrosiaUpgradeKey } from "../../hs-core/gds/hs-gamedata-api-purple";
 import type { HSAmbrosiaSlots } from "./hs-ambrosia-parts";
+
+type CostTarget =
+    | { kind: 'blue'; key: AmbrosiaUpgradeNames }
+    | { kind: 'red'; key: RedAmbrosiaUpgradeKey }
+    | { kind: 'purple'; key: PurpleAmbrosiaUpgradeKey };
 
 /**
  * Class: HSAmbrosiaLevelsDisplay
@@ -20,6 +29,8 @@ export class HSAmbrosiaLevelsDisplay {
     #isTabActive: () => boolean;
 
     #blueberryUpgradeContainer: HTMLElement | null = null;
+    #costTarget?: CostTarget;
+    readonly #costFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
     #persistentAmbrosiaLevelsToggleButton: HTMLButtonElement | null = null;
     #persistentAmbrosiaLevelsToggleHandler?: (event: Event) => void;
     #persistentAmbrosiaLevelsSignature?: string;
@@ -32,6 +43,104 @@ export class HSAmbrosiaLevelsDisplay {
 
     async init(): Promise<void> {
         this.#blueberryUpgradeContainer = await HSElementHooker.HookElement('#blueberryUpgradeContainer');
+        // The game reconciles the modal's child nodes on every refresh. Keep the
+        // extra lines outside that tree so mobile purchase buttons retain focus.
+        HSUI.injectStyle(`
+            #modalContent:not(:has(.purpleAmbrosiaEnchantmentModal))::after,
+            #modalContent:has(.purpleAmbrosiaEnchantmentModal) > span:last-of-type::after {
+                content: var(--hs-upgrade-cost, none);
+            }
+            #modalContent .purpleAmbrosiaEnchantmentModal::after {
+                content: var(--hs-enchantment-cost, none);
+            }
+            #modalContent::after,
+            #modalContent:has(.purpleAmbrosiaEnchantmentModal) > span:last-of-type::after,
+            #modalContent .purpleAmbrosiaEnchantmentModal::after {
+                white-space: pre-line;
+                line-height: 1.4;
+                display: block;
+                width: fit-content;
+                margin: 6px auto 0;
+                padding: 3px 10px;
+                border-radius: 6px;
+                background: rgb(255 255 255 / 6%);
+                color: var(--lightgray-color);
+                font-size: .9em;
+                font-variant-numeric: tabular-nums;
+            }
+        `, 'hs-enchantment-cost');
+        const modal = document.getElementById('modalContent');
+        const mobile = document.documentElement.dataset.mobile === 'true';
+        const clear = () => {
+            this.#costTarget = undefined;
+            this.#refreshCosts();
+        };
+        const bind = (button: Element, target: CostTarget) => {
+            const select = () => {
+                if (target === this.#costTarget) return;
+                this.#costTarget = target;
+                this.#refreshCosts();
+            };
+            for (const event of ['mouseenter', 'focus', 'click']) button.addEventListener(event, select);
+            if (!mobile) {
+                button.addEventListener('mouseleave', clear);
+                button.addEventListener('blur', clear);
+            }
+        };
+        this.#blueberryUpgradeContainer?.querySelectorAll('.blueberryUpgrade').forEach(button => {
+            bind(button, { kind: 'blue', key: button.id as AmbrosiaUpgradeNames });
+        });
+        document.querySelectorAll('.redAmbrosiaUpgrade').forEach(button => {
+            const name = button.id.slice('redAmbrosia'.length);
+            const key = (name.charAt(0).toLowerCase() + name.slice(1)) as RedAmbrosiaUpgradeKey;
+            bind(button, { kind: 'red', key });
+        });
+        // The game binds the unlabelled zodiac buttons in upgrade order.
+        document.querySelectorAll('.purpleAmbrosiaUpgrade').forEach((button, index) => {
+            const key = PURPLE_AMBROSIA_UPGRADE_KEYS[index];
+            if (key) bind(button, { kind: 'purple', key });
+        });
+        if (mobile && modal) {
+            // Tapping Buy moves focus into the sheet. Clear only when the game closes it.
+            new MutationObserver(() => {
+                if (this.#costTarget && !modal.hasChildNodes()) clear();
+            }).observe(modal, { childList: true });
+        }
+    }
+
+    #refreshCosts(): void {
+        const modal = document.getElementById('modalContent');
+        if (!modal) return;
+        const target = this.#costTarget;
+        const helper = HSModuleRegistry.getModule('HSGameDataAPI')?.ambrosia;
+        const lines = (next: string, max: string, same: boolean) => {
+            const first = JSON.stringify(`Next level · ${next} [HS]`);
+            return same ? first : `${first} "\\A" ${JSON.stringify(`To max · ${max} [HS]`)}`;
+        };
+        let main = '';
+        let enchantment = '';
+        if (helper && target && target.kind !== 'purple' && HSSettings.getSetting('showAmbrosiaUpgradeCosts').isEnabled()) {
+            const prices = target.kind === 'blue' ? helper.getBlueUpgradeCosts(target.key)
+                : helper.redAmbrosiaUpgradeCalculationCollection[target.key] && helper.getRedUpgradeCosts(target.key);
+            if (prices && prices.level < prices.maxLevel) {
+                const format = (cost: number) => target.kind === 'blue'
+                    ? `◊ ${this.#costFormat.format(cost)} Amb` : `❖ ${this.#costFormat.format(cost)} rAmb`;
+                main = lines(format(prices.next), format(prices.cost), prices.next === prices.cost);
+            }
+        }
+        if (helper && target && target.kind !== 'red' && HSSettings.getSetting('showEnchantmentRedCost').isEnabled()) {
+            const prices = helper.getPurpleUpgradeCosts(target.key);
+            if (prices) {
+                const { next, max } = prices;
+                const format = (cost: typeof next) =>
+                    `❖ ${this.#costFormat.format(cost.red)} rAmb · ☼ ${this.#costFormat.format(cost.honey)} Honey`;
+                const content = lines(format(next), format(max), next.red === max.red && next.honey === max.honey);
+                if (target.kind === 'purple') main = content;
+                else enchantment = content;
+            }
+        }
+        modal.style.setProperty('--hs-upgrade-cost', main);
+        modal.style.setProperty('--hs-enchantment-cost', enchantment);
     }
 
     /** The "Keep tree levels shown" setting, the only record of the 📌/🔎 state. */
@@ -46,6 +155,8 @@ export class HSAmbrosiaLevelsDisplay {
 
     /** The Ambrosia tab was left: the game's display is put back as it is without the mod. */
     onTabLeave(): void {
+        this.#costTarget = undefined;
+        this.#refreshCosts();
         if (this.#persistentAmbrosiaLevelsToggleButton && this.#persistentAmbrosiaLevelsToggleHandler) {
             this.#persistentAmbrosiaLevelsToggleButton.removeEventListener('click', this.#persistentAmbrosiaLevelsToggleHandler);
         }
@@ -194,6 +305,7 @@ export class HSAmbrosiaLevelsDisplay {
 
     /** Refresh the persistent levels when the tree in the save data changed (any source: game, mod, autosing). */
     onGameData(gameData: GameData) {
+        if (this.#costTarget) this.#refreshCosts();
         if (!this.#isTabActive() || !this.#persistentAmbrosiaLevelsEnabled) return;
 
         // The 🔎 view also shows red and purple levels, so they are part of the signature

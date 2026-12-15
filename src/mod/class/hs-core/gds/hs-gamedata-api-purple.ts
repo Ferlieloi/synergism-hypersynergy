@@ -41,7 +41,7 @@ interface PurpleUpgradeDefinition {
 
 // Names and formulas mirror SynergismOfficial/src/Purple.ts. Saved values are
 // cumulative Purple Honey investments, so levels must be reconstructed.
-const purpleReactorUpgradeData: Record<PurpleReactorUpgradeKey, PurpleUpgradeDefinition> = {
+export const purpleReactorUpgradeData: Record<PurpleReactorUpgradeKey, PurpleUpgradeDefinition> = {
     tutorial: { maxLevel: 15, costFormula: (level) => level * (level + 1) / 2 },
     purpleEfficiency1: { maxLevel: 20, costFormula: (level) => 3 * level },
     purpleEfficiency2: { maxLevel: 20, costFormula: (level) => 60 * level },
@@ -78,7 +78,7 @@ const purpleReactorUpgradeData: Record<PurpleReactorUpgradeKey, PurpleUpgradeDef
 
 export const PURPLE_REACTOR_UPGRADE_KEYS = Object.keys(purpleReactorUpgradeData) as PurpleReactorUpgradeKey[];
 
-const purpleAmbrosiaUpgradeData = {
+export const purpleAmbrosiaUpgradeData = {
     aries: { maxLevel: 25, costFormula: (level: number) => level * (level + 1) / 2 },
     taurus: { maxLevel: 10, costFormula: (level: number) => 50 * level },
     gemini: { maxLevel: 10, costFormula: (level: number) => 8 * level },
@@ -115,7 +115,7 @@ export function getPurpleAmbrosiaUpgradeNextCost(upgradeKey: PurpleAmbrosiaUpgra
 
 // Mirrors synthesisUpgradeData in SynergismOfficial/src/Synthesis.ts. Each upgrade saves what was invested
 // in each resource; a level counts once every resource covers its cumulative cost.
-const synthesisUpgradeData = {
+export const synthesisUpgradeData = {
     redAmbrosiaReduction: { maxLevel: 500, cumulativeCost: (level: number) => ({ purpleAmbrosia: level, redAmbrosia: 1_250 * level }) },
     purpleHoneyReduction: { maxLevel: 100, cumulativeCost: (level: number) => ({ purpleAmbrosia: 5 * level, purpleHoney: 2_500 * level }) },
     subatomicShavings: { maxLevel: 100, cumulativeCost: (level: number) => ({ purpleAmbrosia: 20 * level, quarks: 1e26 * level }) },

@@ -108,6 +108,7 @@ export interface HeaterOptimizerInput {
     panthemaLevel: number;
     /** Platonic Tau's power on every cube multiplier (1 when not bought). */
     tauPower: number;
+    spendLeftoverAmbrosia?: boolean;
     heaterOptions: Record<HeaterBranchId, boolean>;
 }
 

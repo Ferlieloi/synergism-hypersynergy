@@ -1839,6 +1839,7 @@ export function createHeaterOptimizerEngine(): {
         // Only finish winners. Search tables and seeds shared with later rows
         // must keep their original budgets and cheapest-on-ties ordering.
         withSpareAmbrosia(stat: string, fixedHyperflux = false): Loadout {
+            if (!spendLeftoverAmbrosia) return this;
             let current = new Loadout(this);
             const eligible = new Set(upgradeKeyOrder.filter(name =>
                 effectiveBlueberryCost(name) === 0 && upgrades[name].maxLevel > 0
@@ -5229,7 +5230,10 @@ export function createHeaterOptimizerEngine(): {
                 : findNaNInputFields(field, path === '' ? key : `${path}.${key}`));
     }
 
+    let spendLeftoverAmbrosia = true;
+
     function fillStatsAndOptionsFromInput(input: HeaterOptimizerInput): void {
+        spendLeftoverAmbrosia = input.spendLeftoverAmbrosia ?? true;
         const {
             amb, ramb, bonusAmbrosiaPerFill, blueberries, purpleLeoLevel,
             luckBaseNoAmb, redLuckBase, luckConversion,

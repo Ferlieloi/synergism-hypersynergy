@@ -136,6 +136,18 @@
           ]
         },
         {
+          "id": "upgrade-costs",
+          "settings": ["showAmbrosiaUpgradeCosts", "showEnchantmentRedCost"],
+          "title": "Upgrade Costs",
+          "where": "HS menu > Tools > Upgrade Costs",
+          "summary": "See purchased levels, remaining costs and totals for Golden Quarks, Octeracts, Red Ambrosia and unlocked synthesis and reactor upgrades.",
+          "details": [
+            "Select a category and use Hide maxed to see what remains. Synthesis estimates use your current rates.",
+            "Under Quality of Life > Ambrosia, choose which next-level and maximum costs appear in upgrade tooltips.",
+            "In the same settings, turn off Heater spending on zero-Blueberry modules to keep spare Ambrosia on the next run."
+          ]
+        },
+        {
           "id": "quick-menu",
           "title": "Quick access menu",
           "where": "Mod icon → quick access menu",
@@ -1209,6 +1221,7 @@
             "The slower joint Obt+Off branch starts unticked; Purple branches follow the save's unlocks."
           ],
           "settings": [
+            "heaterSpendLeftoverAmbrosia",
             "heaterUncheckedBranches",
             "heaterTickedBranches"
           ]

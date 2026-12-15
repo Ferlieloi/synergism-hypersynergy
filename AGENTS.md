@@ -5,6 +5,8 @@ work with; people named elsewhere (Shewchou, Ferlieloi) are the maintainers.
 
 ## Project
 
+**Live mod version: 2.15.2.** At the start of each new chat, compare this version with package.json and check the branch against Live master before editing. If the checkout is behind or on an older feature branch, preserve local work and start from the latest Live master in a clean checkout. Update this version alongside both package files on every Live release.
+
 HyperSynergism is an unofficial quality-of-life mod for the browser/Steam game [Synergism](https://synergism.cc/). It doesn't automate the game, apart from the opt-in autosing module.
 
 - **Vanilla game source (read-only):** `node scripts/tools/update-game.cjs` clones or pulls the official repo into `local/game/SynergismOfficial-master`, fetches the live bundle into `local/game/out.js` and runs `patcher.js` on it. Use it for formulas, save-data shapes and DOM ids; never edit it. GitHub's `master` can be ahead of the deployed game. After a game update: `docs/game/updating.md`.
@@ -23,9 +25,11 @@ Each kind of knowledge has one home. Write it there and nowhere else; elsewhere,
 | One developer's preferences, refusals ("don't propose again"), backlog ideas | that developer's private notes (agent memory, a git-ignored local instructions file) |
 | The design of work in progress | a design doc in `local/`; once done, its rules go to `docs/` and the doc is deleted |
 
-Keep this file short: about 16.5k characters at most; past that, move rules that bite in one place to their doc. Never write release state (pushed, tagged, on Live) anywhere: git knows, and such lines go stale. Read a feature's file before changing that feature. When you edit one, cut the history and test logs that no longer explain a current rule. Every rule in `docs/features/` is a maintainer's decision: change it only when asked. Write down a rejected option only when its reason is a fact about the code, the game or a measurement ("not X: why"; no who, no when), and don't re-propose it. A choice of scope or taste ("not now", "too much work", "keep it as is") isn't written down: re-proposing it costs one line.
+Keep this file short: about 16.5k characters at most; past that, move rules that bite in one place to their doc. Keep the version above current. Use Git for publication history. Read a feature's file before changing that feature. When you edit one, cut the history and test logs that no longer explain a current rule. Every rule in `docs/features/` is a maintainer's decision: change it only when asked. Write down a rejected option only when its reason is a fact about the code, the game or a measurement ("not X: why"; no who, no when), and don't re-propose it. A choice of scope or taste ("not now", "too much work", "keep it as is") isn't written down: re-proposing it costs one line.
 
 ## Commands
+
+- When asked to start the local server, just run `start-dev-server.bat`. Only run checks or troubleshoot if the developer reports a problem.
 
 - No linter. Type check with `npx tsc --noEmit` (esbuild doesn't type-check).
 - `npm test` runs every `.cjs` script in `scripts/tests/` (the Python `test-changelog-validation.py` and `test-build-docs.py` run alone, with `python`); one alone: `npm run test:autosing` / `test:auto-export` / `test:heater` / `test:heater-coins`, or `node scripts/tests/<file>.cjs`. Add a test with a task that touches pure logic (data in, data out: migrations, allocations, formulas, sorting) that was hard to get right or would regress unnoticed; never for UI, DOM, dialogs or timing.

@@ -72,7 +72,14 @@ async function main() {
   fillStatsAndOptionsFromInput(spare);
   const cubeSeed = loadout({ ambrosiaPatreon: 1, ambrosiaCubes2: 50, ambrosiaBaseOffering1: 20 });
   const originalTree = cubeSeed.format;
+  fillStatsAndOptionsFromInput({ ...spare, spendLeftoverAmbrosia: false });
+  assert.equal(cubeSeed.withSpareAmbrosia('cube').format, originalTree);
+  assert.equal(cubeSeed.withSpareAmbrosia('cube', true).format, originalTree);
+  fillStatsAndOptionsFromInput({ ...spare, spendLeftoverAmbrosia: true });
   const filled = cubeSeed.withSpareAmbrosia('cube');
+  assert.notEqual(filled.format, originalTree);
+  fillStatsAndOptionsFromInput(spare);
+  assert.equal(cubeSeed.withSpareAmbrosia('cube').format, filled.format);
   assert.equal(cubeSeed.format, originalTree);
   assert.equal(filled.blueberryCost, 1);
   assert.ok(filled.cost <= spare.amb && filled.getStat('cube') >= cubeSeed.getStat('cube'));

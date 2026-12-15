@@ -1,3 +1,4 @@
+import { purpleAmbrosiaUpgradeData, type PurpleAmbrosiaUpgradeKey } from "./hs-gamedata-api-purple";
 import { redAmbrosiaUpgradeCalculationCollection } from "./hs-gamedata-tables";
 import { EventBuffType } from "../../../types/data-types/hs-event-data";
 import { HSGlobal } from "../hs-global";
@@ -7,6 +8,10 @@ import { calculateAmbrosiaBarIncome } from "./hs-ambrosia-bar-income";
 import type { AmbrosiaBarIncome, AmbrosiaBarIncomeInput } from "../../../types/data-types/hs-ambrosia-income-types";
 import type { HSGameDataAPI } from "./hs-gamedata-api";
 import { digitCount } from './hs-gamedata-utils';
+
+function isPurpleUpgrade(key: string): key is PurpleAmbrosiaUpgradeKey {
+    return Object.prototype.hasOwnProperty.call(purpleAmbrosiaUpgradeData, key);
+}
 
 type PurpleAmbrosiaEnchantmentConfig = {
     type: 'freeLevels' | 'blueberryCostReduction';
@@ -170,6 +175,60 @@ export class AmbrosiaHelper {
             else high = middle - 1;
         }
         return low;
+    }
+
+    getEnchantmentProgress(upgradeName: AmbrosiaUpgradeNames) {
+        const { maxLevel, cost, type } = AmbrosiaHelper.#PURPLE_AMBROSIA_ENCHANTMENTS[upgradeName];
+        return { level: this.calculatePurpleAmbrosiaEnchantmentLevel(upgradeName), maxLevel, cost, type };
+    }
+
+    isPurpleUnlocked(): boolean {
+        return (this.#api.getGameData()?.singularityChallenges?.taxmanLastStand?.completions ?? 0) > 0;
+    }
+
+    #purchasedBlueLevel(data: GameData, key: AmbrosiaUpgradeNames) {
+        const { costPerLevel, maxLevel, costFormula } = this.ambrosiaUpgradeCalculationCollection[key];
+        return this.investToAmbrosiaUpgrade(0, data.ambrosiaUpgrades[key]?.ambrosiaInvested ?? 0,
+            costPerLevel, maxLevel, costFormula);
+    }
+
+    #remainingPrices(level: number, maxLevel: number, price: (n: number) => number) {
+        let cost = 0;
+        for (let n = level; n < maxLevel; n++) cost += price(n);
+        return { level, maxLevel, next: level < maxLevel ? price(level) : 0, cost };
+    }
+
+    getBlueUpgradeCosts(key: AmbrosiaUpgradeNames) {
+        const data = this.#api.getGameData();
+        // Two Mind only costs Blueberries.
+        if (!data || key === 'twoMind' || !this.ambrosiaUpgradeCalculationCollection[key]) return null;
+        const { maxLevel, costFormula, costPerLevel } = this.ambrosiaUpgradeCalculationCollection[key];
+        return this.#remainingPrices(this.#purchasedBlueLevel(data, key), maxLevel, n => costFormula(n, costPerLevel));
+    }
+
+    getRedUpgradeCosts(key: RedAmbrosiaUpgradeKey) {
+        const { maxLevel, costFunction, costPerLevel } = this.redAmbrosiaUpgradeCalculationCollection[key];
+        return this.#remainingPrices(this.calculateRedAmbrosiaUpgradeValue(key), maxLevel, n => costFunction(n, costPerLevel));
+    }
+
+    getPurpleUpgradeCosts(upgradeName: AmbrosiaUpgradeNames | PurpleAmbrosiaUpgradeKey) {
+        if (!this.isPurpleUnlocked()) return null;
+        const { level, maxLevel, cost } = isPurpleUpgrade(upgradeName)
+            ? {
+                level: this.#api.purple.getPurpleAmbrosiaUpgradeLevel(upgradeName),
+                maxLevel: purpleAmbrosiaUpgradeData[upgradeName].maxLevel,
+                cost: purpleAmbrosiaUpgradeData[upgradeName].costFormula,
+            }
+            : this.getEnchantmentProgress(upgradeName);
+        if (level >= maxLevel) return null;
+        const invested = cost(level);
+        const { craftRedAmbrosiaCost, craftPurpleHoneyCost } = this.#api.calculatePurpleAmbrosiaCraftCosts();
+        if (!Number.isFinite(craftRedAmbrosiaCost) || !Number.isFinite(craftPurpleHoneyCost)) return null;
+        const costTo = (target: number) => {
+            const purple = cost(target) - invested;
+            return { red: purple * craftRedAmbrosiaCost, honey: purple * craftPurpleHoneyCost };
+        };
+        return { next: costTo(level + 1), max: costTo(maxLevel) };
     }
 
     getPurpleAmbrosiaEnchantmentMaxLevel(upgradeName: AmbrosiaUpgradeNames): number {
@@ -1446,14 +1505,7 @@ export class AmbrosiaHelper {
             return this.#isTwoMindEnabled(data) ? 1 : 0;
         }
 
-        const investmentParameters = this.ambrosiaUpgradeCalculationCollection[upgradeName] as AmbrosiaUpgradeCalculationConfig<any>;
-        const purchasedLevel = this.investToAmbrosiaUpgrade(
-            0,
-            data.ambrosiaUpgrades[upgradeName].ambrosiaInvested,
-            investmentParameters.costPerLevel,
-            investmentParameters.maxLevel,
-            investmentParameters.costFormula,
-        );
+        const purchasedLevel = this.#purchasedBlueLevel(data, upgradeName);
         const extraLevels = this.#getAmbrosiaUpgradeExtraLevels(upgradeName, purchasedLevel);
         const calculationVars: number[] = [
             data.ambrosiaUpgrades[upgradeName].ambrosiaInvested,

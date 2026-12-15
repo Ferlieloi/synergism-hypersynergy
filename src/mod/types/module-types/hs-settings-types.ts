@@ -81,6 +81,9 @@ export interface HSSettingsDefinition {
     showSingularityGQPreview: HSSettingBase<boolean>;
 
     // Ambrosia Settings
+    showAmbrosiaUpgradeCosts: HSSettingBase<boolean>;
+    showEnchantmentRedCost: HSSettingBase<boolean>;
+    heaterSpendLeftoverAmbrosia: HSSettingBase<boolean>;
     persistentAmbrosiaLevels: PersistentAmbrosiaLevelsSetting;
     addTimeAutoLoadouts: AddTimeAutoLoadoutsSetting;
     autoLoadoutAdd: AutoLoadoutAddSetting;

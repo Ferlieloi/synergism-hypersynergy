@@ -1,3 +1,4 @@
+import { HSUpgradeCosts } from "./hs-upgrade-costs";
 import { HSLogger } from "./hs-logger";
 import { HSModuleRegistry } from "./module/hs-module-registry";
 import { HSUI } from "./hs-ui";
@@ -43,6 +44,7 @@ export class HSToolsTab {
                     HSUIC.Button({ id: 'hs-panel-discord-thread-btn', text: 'Discord Thread' }),
                     HSUIC.Button({ id: 'hs-panel-check-version-btn', text: 'CHECK VERSION' }),
                     this.#buildGridSectionHeader('Other tools'),
+                    HSUIC.Button({ id: 'hs-panel-upgrade-costs-btn', text: 'Upgrade Costs', styles: { gridColumn: '1 / -1' } }),
                     HSUIC.Button({ id: 'hs-panel-exit-exalt-bug-btn', text: 'Fix Exalt Bug' }),
                     HSUIC.Button({ id: 'hs-panel-clear-settings-btn', text: 'CLEAR SETTINGS', styles: { borderColor: 'red' } }),
                     this.#buildGridSectionHeader('Calculation tools'),
@@ -72,6 +74,7 @@ export class HSToolsTab {
         HSBookmarkletNotice.bindToolsSection();
         HSBackup.bindToolsSection();
         HSCalculationTools.bindToolsSection();
+        this.#bindButton('#hs-panel-upgrade-costs-btn', () => HSUpgradeCosts.open());
 
         this.#bindButton('#hs-panel-amb-heater-btn', async () => {
             const dataModule = HSModuleRegistry.getModule('HSGameDataAPI');
