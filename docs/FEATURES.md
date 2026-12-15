@@ -107,6 +107,18 @@ Groups settings, tools, logs and information in the game's visual style.
 
 ![The mod panel's Settings tab, QoL subtab](res/features/mod-panel@2x.webp)
 
+### Upgrade Costs
+
+See purchased levels, remaining costs and totals for Golden Quarks, Octeracts, Red Ambrosia and unlocked synthesis and reactor upgrades.
+
+**Where:** HS menu > Tools > Upgrade Costs
+
+- Select a category and use Hide maxed to see what remains. Synthesis estimates use your current rates.
+- Under Quality of Life > Ambrosia, choose which next-level and maximum costs appear in upgrade tooltips.
+- In the same settings, turn off Heater spending on zero-Blueberry modules to keep spare Ambrosia on the next run.
+
+**Related settings:** [Show Ambrosia and Red Ambrosia upgrade costs](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#showAmbrosiaUpgradeCosts) · [Show synthesis costs on upgrades and enchantments](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#showEnchantmentRedCost)
+
 ### Quick access menu
 
 Opens common tools without navigating the full panel.
@@ -1004,7 +1016,7 @@ Runs only the loadout families you need.
 - Shortcuts select branches needed by your assigned slots, all visible branches, or none. Choices are remembered; choosing a slot type enables its required branch.
 - The slower joint Obt+Off branch starts unticked; Purple branches follow the save's unlocks.
 
-**Related settings:** [Heater unticked branches](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#heaterUncheckedBranches) · [Heater ticked branches](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#heaterTickedBranches)
+**Related settings:** [Heater: spend leftover Ambrosia](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#heaterSpendLeftoverAmbrosia) · [Heater unticked branches](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#heaterUncheckedBranches) · [Heater ticked branches](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#heaterTickedBranches)
 
 ### Common resource loadout optimization
 

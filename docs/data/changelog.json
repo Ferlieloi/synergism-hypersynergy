@@ -27,6 +27,69 @@
   ],
   "entries": [
     {
+      "id": "live-2.15.2",
+      "version": "2.15.2",
+      "channel": "live",
+      "repository": "Ferlieloi/synergism-hypersynergy",
+      "commit": "f8551bc4539fcf3156c47e452dd136575cff3f60",
+      "previous_commit": "d4d9b6bbaaad99d259161718b15631732c5bfabd",
+      "date": "2026-12-15",
+      "date_kind": "published",
+      "status": "published",
+      "release_url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.15.2",
+      "sources": [
+        {
+          "label": "Published release",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.15.2"
+        },
+        {
+          "label": "Git tag",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/tree/v2.15.2"
+        },
+        {
+          "label": "Release build",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/commit/f8551bc4539fcf3156c47e452dd136575cff3f60"
+        }
+      ],
+      "notes": [],
+      "changes": [
+        {
+          "type": "added",
+          "text": "Open HS > Tools > Upgrade Costs to see purchased levels, remaining costs and totals for Golden Quarks, Octeracts, Red Ambrosia, Purple Ambrosia and Honey. Purple categories appear after unlock.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/84b08957e43bb6e9cda9853323f8feaa7c581a58"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Ambrosia tooltips show next-level and total remaining costs. Purple upgrades and enchantments show rAmb and Honey at current synthesis rates.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/84b08957e43bb6e9cda9853323f8feaa7c581a58"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Under Quality of Life > Ambrosia, turn off Heater: spend leftover Ambrosia to skip the final purchases of zero-Blueberry modules. Run the Heater again to apply the change.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/84b08957e43bb6e9cda9853323f8feaa7c581a58"
+          ]
+        }
+      ],
+      "contributors": [
+        {
+          "id": "Ferlieloi",
+          "roles": [
+            "changes",
+            "release"
+          ],
+          "commits": [
+            "84b08957e43bb6e9cda9853323f8feaa7c581a58",
+            "f8551bc4539fcf3156c47e452dd136575cff3f60"
+          ]
+        }
+      ]
+    },
+    {
       "id": "live-2.15.1d",
       "version": "2.15.1d",
       "channel": "live",
