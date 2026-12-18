@@ -7,7 +7,7 @@ function guardBrowserGameElements(getPatchedScript, onBlocked) {
     const gameElements = ['tab-row', 'sub-tab'];
     const assertUnclaimed = () => {
         if (gameElements.some(name => customElements.get(name))) {
-            const error = new Error('The original game registered its UI before the loader started. Enable the userscript at document-start and refresh.');
+            const error = new Error('The original game registered its UI before the loader started.');
             error.hsGameStartedFirst = true;
             throw error;
         }
@@ -51,7 +51,7 @@ export function startBrowserLoader(options) {
     if (window.HS_LOADER_INITIALIZED) return;
     window.HS_LOADER_INITIALIZED = true;
 
-    const loaderVersion = '4.17';
+    const loaderVersion = '4.18';
     const startTime = performance.now();
     const log = (...a) => console.log(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, 'color:#4af', ...a);
     const warn = (...a) => console.warn(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, 'color:#fa4', ...a);
@@ -108,26 +108,44 @@ export function startBrowserLoader(options) {
         else show();
     }
 
+    async function startLimitedMode() {
+        clearLateStartReloads();
+        // Only the second guard (just before injection) can have installed interceptors.
+        if (assertUnclaimed) stopWatchingForGame();
+        window.__HS_LIMITED_MODE = true;
+        warn('Game already running, loading the mod without patches');
+        try {
+            if (!window.hypersynergism) await loadMod();
+            await window.__HS_INIT_PROMISE;
+            // Older mod bundles do not display the limited-mode notification.
+            if (!window.__HS_LIMITED_NOTICE_SHOWN) {
+                showLoaderBanner('HyperSynergism loaded with limited features. The game started first. Refresh to retry.', true);
+            }
+        } catch (error) {
+            warn('Limited mode failed:', error);
+            showLoaderBanner('HyperSynergism could not load in limited mode. Refresh to retry.', true);
+        }
+    }
+
     function recoverFromLateStart() {
         const reloads = readModBooleanSetting('reloadOnLateLoaderStart', true) ? readLateStartReloads() : null;
         if (reloads !== null && reloads < LATE_START_MAX_RELOADS) {
             try {
                 sessionStorage.setItem(LATE_START_KEY, JSON.stringify({ count: reloads + 1, at: Date.now() }));
-            } catch { }
+            } catch {
+                return void startLimitedMode();
+            }
             log(`Game started before the loader: reloading (${reloads + 1}/${LATE_START_MAX_RELOADS})`);
             showLoaderBanner(`HyperSynergism: the game started before the mod's loader. Reloading… (${reloads + 1}/${LATE_START_MAX_RELOADS})`, false);
             setTimeout(() => location.reload(), LATE_START_RELOAD_DELAY_MS);
             return;
         }
-        // A manual refresh gets its automatic reloads again
-        clearLateStartReloads();
-        showLoaderBanner('HyperSynergism could not start: Tampermonkey ran the loader too late. Refresh the page.' +
-            (isFirefox ? '' : ' If it keeps happening, turn on "Allow User Scripts" in Chrome\'s extension details for Tampermonkey.'), true);
+        void startLimitedMode();
     }
 
     const fail = error => {
         window.__HS_LOADER_ERROR = String(error?.message || error);
-        warn('Loader stopped:', error);
+        warn('Loader stopped:', error, document.readyState, Math.round(performance.now()), 'ms since navigation');
         if (error?.hsGameStartedFirst) recoverFromLateStart();
     };
     let assertUnclaimed;
@@ -250,6 +268,14 @@ export function startBrowserLoader(options) {
     });
     mo.observe(document, { childList: true, subtree: true });
 
+    function stopWatchingForGame() {
+        mo.disconnect();
+        if (isFirefox && beforeScriptExecute) {
+            document.removeEventListener('beforescriptexecute', beforeScriptExecute, true);
+        }
+        window.fetch = originalFetch;
+    }
+
     // Also check scripts that may already exist in the DOM at injection time.
     function checkExistingScripts() {
         for (const script of Array.from(document.getElementsByTagName('script'))) {
@@ -371,12 +397,7 @@ export function startBrowserLoader(options) {
 
         // Keep the element guard and insertion hooks: a prepared original can
         // execute even after this point. Only the best-effort observer is done.
-        try { mo.disconnect(); } catch { }
-        if (isFirefox && beforeScriptExecute) {
-            document.removeEventListener('beforescriptexecute', beforeScriptExecute, true);
-        }
-        // Restore fetch — the block on /dist/out*.js is no longer needed.
-        window.fetch = originalFetch;
+        stopWatchingForGame();
         clearLateStartReloads();
         log('Bundle executed; late original game copies remain guarded');
 

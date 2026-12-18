@@ -497,7 +497,9 @@ export class HSSettingsUI {
     // Not hidden, and meant for the platform the mod was loaded on
     static #isShownInPanel(setting: HSSettingBaseWithHidden<HSSettingType>): boolean {
         if (setting.hidden === true) return false;
-        return !setting.platforms || setting.platforms.includes(HSPlatform.get());
+        if (!setting.platforms) return true;
+        return setting.platforms.includes(setting.settingName === 'reloadOnLateLoaderStart'
+            ? HSPlatform.get() : HSPlatform.gameAccess());
     }
 
     static #buildPagesHTML(

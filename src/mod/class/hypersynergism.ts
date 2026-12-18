@@ -91,10 +91,20 @@ export class Hypersynergism {
         hsui?.setPanelControlVisible(true);
         HSGlobal.General.isModFullyLoaded = true;
 
-        void HSUI.Notify(`Hypersynergism v${HSGlobal.General.currentModVersion} loaded`, {
-            position: 'top',
-            notificationType: "success"
-        });
+        if (window.__HS_LIMITED_MODE) {
+            void HSUI.Notify(
+                'HyperSynergism loaded in limited mode. The game started before the loader. Refresh to retry.\n'
+                + 'In Tampermonkey Settings, try Advanced → Content Script API → UserScripts API Dynamic if available.\n'
+                + 'Still happening? Report your browser and Tampermonkey versions with the loader console messages. Click to dismiss.',
+                { notificationType: 'warning', persistent: true }
+            );
+            window.__HS_LIMITED_NOTICE_SHOWN = true;
+        } else {
+            void HSUI.Notify(`Hypersynergism v${HSGlobal.General.currentModVersion} loaded`, {
+                position: 'top',
+                notificationType: "success"
+            });
+        }
 
         HSGithub.startVersionPolling(HSGlobal.Release.checkIntervalMs);
         void this.#onGameLoaded();

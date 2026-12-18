@@ -19,6 +19,11 @@ export class HSPlatform {
         return HSPlatform.#platform;
     }
 
+    // A late userscript still owns the reload setting, but has the same game access as a bookmark.
+    static gameAccess(): HSPlatformName {
+        return window.__HS_LIMITED_MODE ? 'bookmarklet' : HSPlatform.get();
+    }
+
     /**
      * Returns true when the current renderer environment appears to be Steam/Electron.
      * Uses the exposed Steam bridge plus Electron-specific runtime hints.

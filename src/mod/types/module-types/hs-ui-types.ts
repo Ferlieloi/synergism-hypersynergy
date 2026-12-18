@@ -99,6 +99,7 @@ export interface HSNotifyOptions {
     popDuration: number;
     // A minimum: a caller can make a notification last longer, never cut a long text short
     displayDuration: number;
+    persistent?: boolean;
     hideDuration: number;
     notificationType: HSNotifyType;
 }
@@ -108,7 +109,7 @@ export interface HSNotification {
     notificationType: HSNotifyType;
     column: HSNotifyColumn;
     element: HTMLElement;
-    lifetime: Animation;
+    lifetime?: Animation;
     onRemoved: () => void;
 }
 

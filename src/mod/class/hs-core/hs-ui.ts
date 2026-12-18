@@ -1110,7 +1110,7 @@ export class HSUI extends HSModule {
 
     static #removeNotification(notification: HSNotification): void {
         HSUI.#notifications = HSUI.#notifications.filter(n => n !== notification);
-        notification.lifetime.cancel();
+        notification.lifetime?.cancel();
         notification.element.remove();
         notification.onRemoved();
     }
@@ -1119,7 +1119,7 @@ export class HSUI extends HSModule {
     static #makeRoomForNotification(text: string, column: HSNotifyColumn): void {
         const inColumn = () => HSUI.#notifications.filter(n => n.column === column);
         inColumn().filter(n => n.text === text).forEach(n => HSUI.#removeNotification(n));
-        const shown = inColumn();
+        const shown = inColumn().filter(n => n.lifetime);
         if (shown.length < HSUI.#notifyMaxShown) return;
         HSUI.#removeNotification(shown.find(n => n.notificationType !== 'error') ?? shown[0]);
     }
@@ -1162,14 +1162,15 @@ export class HSUI extends HSModule {
         }, popDuration, `linear(0, 0.408 26.7%, 0.882 50.9%, 0.999 57.7%, 0.913 65.3%, 0.893 68.8%, 0.886 72.4%, 0.903 78.5%, 0.986 92.3%, 1)`);
 
         // One animation holds the display time and the fade, so a hover only has to pause it
-        const lifetime = element.animate([{ opacity: 1 }, { opacity: 0 }], { delay: hideStart, duration: hideDuration, fill: 'forwards' });
+        const lifetime = notifyOptions?.persistent ? undefined : element.animate([{ opacity: 1 }, { opacity: 0 }], { delay: hideStart, duration: hideDuration, fill: 'forwards' });
 
         return new Promise(resolve => {
             const notification: HSNotification = { text, notificationType, column, element, lifetime, onRemoved: resolve };
             HSUI.#notifications.push(notification);
 
-            lifetime.onfinish = () => HSUI.#removeNotification(notification);
             element.addEventListener('click', () => HSUI.#removeNotification(notification));
+            if (!lifetime) return;
+            lifetime.onfinish = () => HSUI.#removeNotification(notification);
             element.addEventListener('mouseenter', () => {
                 lifetime.pause();
                 // During the fade: back to full opacity, the fade starts over when the mouse leaves

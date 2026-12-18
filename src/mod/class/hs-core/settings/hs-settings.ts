@@ -188,7 +188,7 @@ export class HSSettings extends HSModule {
     static usesGameData(definition: Pick<HSSettingBase<HSSettingType>, 'usesGameData'>): boolean {
         const usesGameData = definition.usesGameData;
         if (!Array.isArray(usesGameData)) return usesGameData === true;
-        return usesGameData.includes(HSPlatform.get());
+        return usesGameData.includes(HSPlatform.gameAccess());
     }
 
     /** Whether a setting can be turned on only while GDS is on: it needs GDS and doesn't turn GDS on itself. */

@@ -49,5 +49,5 @@ The mod comes from one of two channels: **Live** (Ferlieloi's repository, the de
 
 ## If it doesn't load
 
-- **"The game started before the mod's loader":** the loader reloads the page by itself, up to three times; then refresh it yourself. On a Chrome-based browser, check step 2 (**Allow User Scripts**).
+- **The game starts before the loader.** After three automatic retries, HyperSynergism loads with limited features. Refresh to try again. In Tampermonkey Settings, switch to Advanced and try **Content Script API → UserScripts API Dynamic** if available. If this keeps happening, include the loader console messages and your browser and Tampermonkey versions in your report.
 - **Still stuck:** ask in the [HyperSynergism thread](https://discord.com/channels/677271830838640680/1456904896099127367) on the game's Discord (the link opens once you've [joined the server](https://www.discord.gg/ameCknq)).

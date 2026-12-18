@@ -521,11 +521,11 @@ export class HSGameData extends HSModule {
     }
 
     /**
-     * Whether the engine should run when no pause is held. The GDS setting only exists for bookmarklet players
+     * Whether the engine should run when no pause is held. The GDS setting applies to bookmarks and limited mode
      * (its platforms): everyone else reads the live player at almost no cost, so it always runs, whatever was saved.
      */
     isGDSWanted(): boolean {
-        if (HSPlatform.get() !== 'bookmarklet') return true;
+        if (HSPlatform.gameAccess() !== 'bookmarklet') return true;
         return HSSettings.getSetting('useGameData')?.isEnabled() ?? false;
     }
 

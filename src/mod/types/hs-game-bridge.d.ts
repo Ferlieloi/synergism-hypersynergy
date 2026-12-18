@@ -28,6 +28,8 @@ export interface QuarkLedgerQuote {
 declare global {
     interface Window {
         HS_LOADER_INITIALIZED?: boolean;
+        __HS_LIMITED_MODE?: boolean;
+        __HS_LIMITED_NOTICE_SHOWN?: boolean;
         __HS_REPO?: string;
         __HS_VERSION?: string;
         __HS_PATCH_REPORT?: Record<string, boolean>;
