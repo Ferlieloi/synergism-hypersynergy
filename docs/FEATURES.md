@@ -29,8 +29,8 @@ Retries loading when Tampermonkey starts after the game.
 
 **Where:** Settings → UI → Reload when the loader starts late
 
-- The browser bridge can reload up to three times, then shows a message asking you to refresh.
-- Disable automatic retries to see the refresh message immediately.
+- The loader retries up to three times. If the game still starts first, the mod loads with limited features.
+- Disable automatic retries to use limited mode immediately. Refresh to try again with all features.
 
 **Availability and limits**
 

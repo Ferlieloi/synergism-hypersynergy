@@ -27,6 +27,61 @@
   ],
   "entries": [
     {
+      "id": "live-2.15.2a",
+      "version": "2.15.2a",
+      "channel": "live",
+      "repository": "Ferlieloi/synergism-hypersynergy",
+      "commit": "b245da9d81295faad5ce70d61907310dfa982637",
+      "previous_commit": "f8551bc4539fcf3156c47e452dd136575cff3f60",
+      "date": "2026-12-18",
+      "date_kind": "published",
+      "status": "published",
+      "release_url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.15.2a",
+      "sources": [
+        {
+          "label": "Published release",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.15.2a"
+        },
+        {
+          "label": "Git tag",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/tree/v2.15.2a"
+        },
+        {
+          "label": "Release build",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/commit/b245da9d81295faad5ce70d61907310dfa982637"
+        }
+      ],
+      "notes": [],
+      "changes": [
+        {
+          "type": "fixed",
+          "text": "If the game starts before Tampermonkey, HyperSynergism now loads with limited features after three unsuccessful retries. Turn off Reload when the loader starts late in Settings > UI to skip the retries.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/b245da9d81295faad5ce70d61907310dfa982637"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "An orange warning explains limited mode. Click it to dismiss it, or refresh the page to try again with all features.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/b245da9d81295faad5ce70d61907310dfa982637"
+          ]
+        }
+      ],
+      "contributors": [
+        {
+          "id": "Ferlieloi",
+          "roles": [
+            "changes",
+            "release"
+          ],
+          "commits": [
+            "b245da9d81295faad5ce70d61907310dfa982637"
+          ]
+        }
+      ]
+    },
+    {
       "id": "live-2.15.2",
       "version": "2.15.2",
       "channel": "live",
