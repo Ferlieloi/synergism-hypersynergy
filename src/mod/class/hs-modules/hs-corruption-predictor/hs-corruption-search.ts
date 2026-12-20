@@ -1,5 +1,5 @@
 import workerSource from 'hs-corruption-worker-source';
-import { rankCorruptionResults, shortlistCorruptionLevels, type CorruptionPrediction } from './hs-corruption-prediction';
+import { refineCorruptionWinner, shortlistCorruptionLevels, type CorruptionPrediction } from './hs-corruption-prediction';
 import { corruptionMaxLevel } from './hs-corruption-prediction-model';
 import type { CorruptionSearchInput, CorruptionWorkerRequest, CorruptionWorkerResponse } from './hs-corruption-worker';
 import { scanCorruptionAdaptively } from './hs-corruption-adaptive-scan';
@@ -82,15 +82,19 @@ export async function searchCorruption(input: CorruptionSearchInput, compareCurr
             }));
             return results;
         };
-        if (!prepared.capScores) throw new Error('The corruption worker did not return payout bounds.');
-        const ranked = await scanCorruptionAdaptively(max, prepared.capScores, prepared.observed,
+        const { capScores } = prepared;
+        if (!capScores) throw new Error('The corruption worker did not return payout bounds.');
+        const ranked = await scanCorruptionAdaptively(max, capScores, prepared.observed,
             levels => score(levels, 'scan'));
         if (!ranked.length) return null;
         const shortlist = shortlistCorruptionLevels(ranked, max, prepared.observed?.level);
         const currentLevel = Math.min(input.data.corruptions.used, max);
         const detailLevels = [...new Set(compareCurrent ? [...shortlist, currentLevel] : shortlist)];
         const details = await score(detailLevels, 'detailed');
-        const best = rankCorruptionResults(details.filter(result => shortlist.includes(result.level)))[0] ?? ranked[0];
+        const search = refineCorruptionWinner(shortlist, details, ranked[0], max, level => capScores[level], lanes);
+        let step = search.next();
+        while (!step.done) step = search.next(await score(step.value, 'detailed'));
+        const best = step.value;
         if (!compareCurrent) return { best };
         const current = currentLevel === best.level ? best : details.find(result => result.level === currentLevel);
         return { best, current };

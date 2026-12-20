@@ -19,7 +19,7 @@ export interface CorruptionGrowth {
     state(challenge: number, completions: readonly number[], upgrades: readonly number[]): CorruptionGrowthState;
     awardReset(challenge: number, completions: readonly number[], upgrades: readonly number[], crystal: number): void;
     advance(seconds: number, challenge: number, completions: readonly number[], upgrades: readonly number[],
-        crystal: number, particles: number, speed: number): number;
+        crystal: number, particles: number, speed: number, manualSacrifice?: boolean): number;
 }
 
 const FIRST_RUNES = ['speed', 'duplication', 'prism', 'thrift', 'superiorIntellect'] as const;
@@ -39,7 +39,15 @@ const PRODUCER_UNLOCKS = [AchievementId.AntCrumbsTier5, AchievementId.SacMultTie
     AchievementId.SacMultTier3, AchievementId.SacMultTier4, AchievementId.SacMultTier5, AchievementId.SacMultTier6,
     AchievementId.SacMultTier7, AchievementId.SacMultTier8];
 const ELO_THRESHOLDS = [[100, 100], [100, 1000], [100, 3000], [700, 20000], [Infinity, 100000]];
+// Talismans.ts costs in log10 units, followed by ant sacrifice ELO and reward.
+const CRAFT_ITEMS = [
+    ['talismanShards', 2, 13, 0, 1], ['commonFragments', 4, 14, 300, .4],
+    ['uncommonFragments', 5, 16, 600, .1], ['rareFragments', 6, 18, 1200, .06],
+    ['epicFragments', 7, 20, 2000, .02], ['legendaryFragments', 8, 22, 7500, .0008],
+    ['mythicalFragments', 9, 24, 7500, .0001],
+] as const;
 const ANT_UPDATE = 0.05;
+const TIMER_EPSILON = 1e-9;
 const STAT_UPDATE = 0.5;
 const MIND_DIVISOR = 1e6;
 const log = Math.log10;
@@ -61,7 +69,7 @@ function getStages(elo: number): [number, number] {
 
 /** Only the shortlist advances the reset-sensitive parts of the live snapshot. */
 export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, level: number,
-    calculateState: (api: HSGameDataAPI, data: GameData) => CorruptionGrowthState): CorruptionGrowth {
+    calculateState: (api: HSGameDataAPI, data: GameData) => CorruptionGrowthState, onGrowth?: (stage: GameData) => void): CorruptionGrowth {
     const before = api.createCalculationSnapshot(source);
     const levelReward = before.calculateSynergismLevel();
     const sing = source.highestSingularityCount;
@@ -87,12 +95,18 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
         upgrades: [...source.upgrades],
         ascensionCount: source.ascensionCount + Number(limitedAscensions.enabled),
         ascensionCounter: 0,
+        stats: { ...source.stats, talismanShardsThisAscension: decimal(new Decimal(0)) },
         runeEXP: RUNES.map(key => decimal(getRuneEXP(source, key))),
         blessingEXP: FIRST_RUNES.map(key => decimal(getBlessingEXP(source, key))),
         spiritEXP: FIRST_RUNES.map(key => decimal(getSpiritEXP(source, key))),
         ants: { ...source.ants, upgrades: { ...source.ants.upgrades }, crumbs: decimal(fromLog(ascensionCrumbs)),
             crumbsThisSacrifice: decimal(fromLog(0)), immortalELO: 0, rebornELO: 0 },
     } satisfies GameData;
+    // resetTalismanData('ascension') clears loose resources and the shard
+    // counter used by Constant Upgrade 9, even when talisman levels persist.
+    for (const [key] of CRAFT_ITEMS) stage[key] = decimal(new Decimal(0));
+    // The projected player is private to this run. Consumers read it once the sweep ends.
+    onGrowth?.(stage);
     const snapshot = api.createCalculationSnapshot(stage);
     const ascensionSpeed = before.goldenQuark.getGQUpgradeEffect('oneMind', 'unlocked')
         ? MIND_DIVISOR : snapshot.calculateAscensionSpeedMult();
@@ -171,6 +185,8 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
         ? log(limitedTime.completions >= 10 ? 60 + 10 * (limitedTime.completions - 10) : 10 + 3 * limitedTime.completions) / 60 : 0;
     const singularityClockRate = before.ambrosia.getAmbrosiaUpgradeEffects('ambrosiaBrickOfLead').singularitySpeedMult;
     const offeringFixedLog = offeringCubeLog + levelReward * log(1.01) + Math.max(0, levelReward - 100) * log(1.02)
+        + log(1 + .02 * ach(AchievementId.PrestigeCountTier4) * Math.max(1, Math.floor(log(source.prestigeCount ?? 0)) + 1))
+        + log(1.04) * cube(72) * before.talisman.calculateTalismanRarityTotal()
         + taxmanOfferingLog - parseGameDataDecimal(before.corruption.getCorruptionEffect(level, 'drought')).log10()
         + logProduct([1 + r(119) / 200, 1 + 0.02 * (source.constantUpgrades[3] ?? 0), tokens > 0 ? 1.2 : 1,
             1 + 0.12 * source.challengecompletions[12], 1 + r(200) / 10000,
@@ -187,6 +203,22 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
             1 + 5 * starter, 1 + 0.02 * charge, 1 + 0.08 * storm, 1 + 0.04 * tempest,
             citadelMult(citadel), citadelMult(citadel2),
             1 + before.calculateEventSourceBuff(EventBuffType.Offering)]);
+    // Helper.addTimers('autoPotion') uses real seconds. Potion value itself
+    // scales with global speed, even when Half Mind replaces the reset clock.
+    const gq = before.goldenQuark;
+    const oct = before.octeract;
+    const potionPower = logProduct([7200, Math.max(1, 10 * gq.actualGQUpgradeTotalLevels('potionBuff') ** 2),
+        Math.max(1, 2 * gq.actualGQUpgradeTotalLevels('potionBuff2')),
+        1 + .5 * gq.actualGQUpgradeTotalLevels('potionBuff3'),
+        1 + .02 * oct.actualOcteractUpgradeTotalLevels('octeractAutoPotionEfficiency')]);
+    const potionPeriod = 180 * 1.03 ** -sing / (1 + .04 * oct.actualOcteractUpgradeTotalLevels('octeractAutoPotionSpeed'));
+    let potionTimer = source.autoPotionTimer ?? 0;
+    let potionStock = source.shopUpgrades.offeringPotion ?? 0;
+    const freeBrew = before.getPCoinUpgradeLevel('AUTO_POTION_FREE_POTIONS_QOL');
+    // The seven purchases share one pair of budgets. Only the starting
+    // Obtainium balance is available as an estimate of rebuilt Obtainium.
+    const fragmentShare = source.autoBuyFragment && sing >= 40 ? (source.buyTalismanShardPercent ?? 0) / 100 : 0;
+    let obtainium = parseGameDataDecimal(source.obtainium).log10();
     const autoRune = source.autoSacrificeToggle && before.quarkShop.getShopUpgradeEffects('offeringAuto', 'autoRune');
     const allRunes = !!cube(20);
     const selectedRune = (source as GameData & { autoSacrificeRune?: number | null; autoSacrifice?: number });
@@ -201,8 +233,8 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
         + before.achievement.AchRewards.freeAntUpgrades()) * before.calculateChallenge15Reward('bonusAntLevel');
     const antSpeedBase = 1.1 + (r(101) + r(162)) / 1000;
     // The run advances blessing EXP, using the saved Obtainium balance as its reference.
-    const antBlessingMultiplier = (1 + 6.9 * r(134) / 100) * before.talisman.getTalismanEffects('midas').blessingBonus
-        * (1 + 0.1 * parseGameDataDecimal(source.epicFragments).plus(1).log10() * r(174))
+    const antBlessingMultiplier = () => (1 + 6.9 * r(134) / 100) * before.talisman.getTalismanEffects('midas').blessingBonus
+        * (1 + 0.1 * parseGameDataDecimal(stage.epicFragments).plus(1).log10() * r(174))
         * (1 + 2 * r(194) / 100) * (1 + 0.25 * r(160)) * before.calculateChallenge15Reward('blessingBonus');
     const antConstant = antSpeedCubeLog + logProduct([1 + 0.1 * parseGameDataDecimal(source.ascendShards).plus(1).log10()
         * (source.constantUpgrades[5] ?? 0), before.calculateChallenge15Reward('antSpeed'),
@@ -230,7 +262,7 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
     const stageSpeed = 0.98 + (speedPerks > 0 ? 0.0001 + 0.00009 * (speedPerks - 1) : 0);
 
     let crumbs = ascensionCrumbs, crumbsThisSacrifice = 0, offerings = -Infinity;
-    let antReal = 0, antTime = 0, prestigeTime = 0, runeTime = 0, antTimer = 0;
+    let antReal = 0, antTime = 0, prestigeTime = 0, runeTime = 0;
     let passiveOfferings = 0;
     let clock = 0, refreshedAt = -Infinity, stageIndex = -1, effectiveELO = 0, antSpeedRune = 1, antBlessingLog = 0;
     let cached: CorruptionGrowthState;
@@ -258,11 +290,12 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
         const thrift = ctx.rune.getRuneLevelFromEXP('thrift', getRuneEXP(stage, 'thrift')) + ctx.rune.getRuneFreeLevels('thrift');
         const thriftSpirit = heaterCoinRunePurchasedLevel(getSpiritEXP(stage, 'thrift'), SPIRIT_COSTS[3], 2)
             * heaterCoinRunePurchasedLevel(getBlessingEXP(stage, 'thrift'), BLESSING_COSTS[3], 4)
-            * thrift * (1 + 0.08 * r(164)) * (1 + 2 * r(194) / 100) * ctx.calculateChallenge15Reward('spiritBonus') / 77777700;
+            * thrift * (1 + 0.15 * parseGameDataDecimal(stage.legendaryFragments).plus(1).log10() * r(189))
+            * (1 + 0.08 * r(164)) * (1 + 2 * r(194) / 100) * ctx.calculateChallenge15Reward('spiritBonus') / 77777700;
         const timePenalty = Math.max(0, (source.singChallengeTimer ?? 0) + clock * singularityClockRate - timeLimit) * timePenaltyLog;
         return log(base) + Math.max(0, offeringFixedLog - timePenalty + (ctx.rune.getRuneEffects('antiquities').offeringLog10 ?? 0)
             + logProduct([1 + Math.sqrt(Math.max(0, crystal)) / 5, ctx.rune.getRuneEffects('superiorIntellect').offeringMult ?? 1,
-                1 + c[6] / 50 + (c[8] + c[10]) / 25, 1 + 0.2 * u[38], 1 + 2 * u[75],
+                1 + c[6] / 50 + c[8] / 25 + c[10] / 10, 1 + 0.2 * u[38], 1 + 2 * u[75],
                 1 + sum(c) * r(85) / 10000, antOffering, 1 + thriftSpirit, timerMultiplier]));
     }
 
@@ -282,6 +315,20 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
                     exp[i] = decimal(fromLog(addProductionLogs(parseGameDataDecimal(exp[i]).log10(), budget + salvage)));
                 offerings -= log(2);
             }
+        }
+        if (fragmentShare > 0) {
+            const perItem = log(fragmentShare / CRAFT_ITEMS.length);
+            const offeringBudget = offerings + perItem;
+            const obtainiumBudget = obtainium + perItem;
+            for (const [key, cost, obCost] of CRAFT_ITEMS) {
+                if (offerings < cost || obtainium < obCost) continue;
+                const budget = Math.min(offeringBudget - cost, obtainiumBudget - obCost);
+                const count = budget < 15 ? log(Math.max(1, Math.floor(10 ** budget))) : budget;
+                stage[key] = decimal(fromLog(addProductionLogs(parseGameDataDecimal(stage[key]).log10(), count)));
+                offerings = subtractLogs(offerings, count + cost);
+                obtainium = subtractLogs(obtainium, count + obCost);
+            }
+            stage.stats.talismanShardsThisAscension = stage.talismanShards;
         }
         const budget = offerings - (allRunes ? log(2 * runeCount) : 0);
         if (budget < 0) return;
@@ -318,7 +365,7 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
                 antSpeedRune = ctx.rune.getRuneEffects(rune).antSpeed ?? 1;
                 const runeLevel = ctx.rune.getRuneLevelFromEXP(rune, getRuneEXP(stage, rune)) + ctx.rune.getRuneFreeLevels(rune);
                 const blessingLevel = heaterCoinRunePurchasedLevel(getBlessingEXP(stage, rune), BLESSING_COSTS[4], 4);
-                antBlessingLog = obtainiumLog * Math.log1p(runeLevel * blessingLevel * antBlessingMultiplier / 1e6);
+                antBlessingLog = obtainiumLog * Math.log1p(runeLevel * blessingLevel * antBlessingMultiplier() / 1e6);
                 refreshedAt = clock;
                 stageIndex = challenge;
             }
@@ -331,7 +378,7 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
             awardOfferings(offeringGain(sync(challenge, c, upgrades), crystal, timerMultiplier));
             prestigeTime = 0;
         },
-        advance(seconds, challenge, c, upgrades, crystal, particles, speed) {
+        advance(seconds, challenge, c, upgrades, crystal, particles, speed, manualSacrifice = false) {
             speedLog = speed;
             clock += seconds;
             const resetTime = seconds * (halfMind ? MIND_DIVISOR : 10 ** speed);
@@ -340,7 +387,11 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
             antReal += seconds;
             antTime += resetTime;
             runeTime += seconds;
-            antTimer += seconds;
+            // The game runs the sacrifice check in the tick, then the 50 ms
+            // autobuy callback. Use one clock so rounded visit lengths cannot
+            // put a sacrifice a tick behind a simultaneous purchase.
+            const antUpdate = Math.floor((clock + TIMER_EPSILON) / ANT_UPDATE);
+            const buyAnts = antUpdate > Math.floor((clock - seconds + TIMER_EPSILON) / ANT_UPDATE);
             const freeAnt = freeAntLevels(c);
             const antLevel = (i: AntUpgrades) => purchased[i] + Math.min(purchased[i], freeAnt);
             if (c[8] > 0 || cube(48) > 0) {
@@ -375,8 +426,68 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
                 if (gain >= remaining) gain = remaining + (gain - remaining) * stageSpeed;
                 stage.ants.rebornELO = Math.min(elo, stage.ants.rebornELO + gain);
             }
-            if (antTimer >= ANT_UPDATE - 1e-9) {
-                antTimer %= ANT_UPDATE;
+            if (sing >= 6 && !barDependence.enabled && autoRune) {
+                potionTimer += seconds;
+                const fast = source.toggles?.[42] && potionStock > 0;
+                const period = fast ? Math.min(1, potionPeriod) / 20 : potionPeriod;
+                const count = Math.floor(potionTimer / period);
+                if (count > 0) {
+                    potionTimer %= period;
+                    if (!fast || freeBrew || potionStock >= count) {
+                        if (fast && !freeBrew) potionStock -= count;
+                        const gain = offeringGain(sync(challenge, c, upgrades), crystal, 10 ** speed / 10);
+                        awardOfferings(gain + potionPower + log(count));
+                    }
+                }
+            }
+            if (autoRune && runeTime >= runeInterval && offerings >= 0) {
+                buyRunes(sync(challenge, c, upgrades));
+                runeTime = 0;
+                refreshedAt = -Infinity;
+            }
+            const rebornMax = stage.ants.immortalELO - stage.ants.rebornELO < 0.001;
+            const threshold = antToggles.autoSacrificeThreshold;
+            const modes = [antTime >= threshold, antReal >= threshold - TIMER_EPSILON,
+                effectiveELO - stage.ants.immortalELO >= Math.floor(threshold), rebornMax];
+            const ready = (ach(AchievementId.AntCrumbsTier5) || sing >= 10) && crumbsThisSacrifice >= 40
+                && antReal >= ANT_UPDATE - TIMER_EPSILON;
+            const automatic = antToggles.autoSacrificeEnabled && (!antToggles.onlySacrificeMaxRebornELO || rebornMax)
+                && (modes[antToggles.autoSacrificeMode] || (antToggles.alwaysSacrificeMaxRebornELO && rebornMax));
+            const sacrifice = () => {
+                const [stages] = getStages(stage.ants.rebornELO);
+                const antMultiplier = logProduct([Math.sqrt(1 + antLevel(AntUpgrades.AntSacrifice) / 10), 1 + r(103) / 20,
+                    1 + r(104) / 20, 1 + c[10] / 50, 1 + r(122) / 50, 1 + 0.03 * r(133), 1 + 0.02 * r(163),
+                    1 + r(193) / 100, 1 + 0.25 * upgrades[40], antTime / 10])
+                    + (halfMind ? speed - log(MIND_DIVISOR) : 0) + sacrificeCubeLog + stages * log(1.05);
+                const ctx = sync(challenge, c, upgrades);
+                const prism = ctx.rune.getRuneLevelFromEXP('prism', getRuneEXP(stage, 'prism')) + ctx.rune.getRuneFreeLevels('prism');
+                const blessing = heaterCoinRunePurchasedLevel(getBlessingEXP(stage, 'prism'), BLESSING_COSTS[2], 4);
+                const reward = antMultiplier + logProduct([1 + .25 * ach(AchievementId.Challenge9Tier4),
+                    1 + prism * blessing * antBlessingMultiplier() / 1e6, 1 + before.calculateEventSourceBuff(EventBuffType.AntSacrifice)]);
+                awardOfferings(offeringGain(ctx, crystal, 1) + reward);
+                if (c[9] > 0) {
+                    for (const [key, , , required, multiplier] of CRAFT_ITEMS) {
+                        if (effectiveELO < required) continue;
+                        const gain = reward + stages * log(1.2 / 1.05) + log((effectiveELO - required + 1) * multiplier);
+                        stage[key] = decimal(fromLog(addProductionLogs(parseGameDataDecimal(stage[key]).log10(), gain)));
+                    }
+                    stage.stats.talismanShardsThisAscension = stage.talismanShards;
+                }
+                stage.ants.immortalELO = Math.max(stage.ants.immortalELO, effectiveELO);
+                stage.ants.rebornELO = 0;
+                crumbs = sacrificeCrumbs;
+                crumbsThisSacrifice = 0;
+                // A coarse step can end between two autobuys. Keep the
+                // remainder of a repeating minimum-cooldown sacrifice.
+                antReal = automatic && antToggles.autoSacrificeMode === 1 && threshold <= ANT_UPDATE
+                    && !antToggles.onlySacrificeMaxRebornELO && buyAnts
+                    ? Math.max(0, clock - antUpdate * ANT_UPDATE) : 0;
+                antTime = antReal * (halfMind ? MIND_DIVISOR : 10 ** speed);
+                resetAnts(false);
+                refreshedAt = -Infinity;
+            };
+            if (ready && automatic) sacrifice();
+            if (buyAnts) {
                 if (antToggles.autobuyMasteries) {
                     for (let i = tiers - 1; i >= 0; i--) {
                         const [requirements, costs] = ANT_MASTERY[i];
@@ -401,33 +512,10 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
                 effectiveELO = Math.floor((eloBase + owned[0] + c[10] * 100
                     + 5 * Math.min(200, antLevel(AntUpgrades.AntSacrifice)) + antEloPerk)
                     * Math.max(0.01, eloMult + sum([0.01, 0.01, 0.01, 0.02, 0.02].filter((_, i) => owned[4 + i]))));
-                if (cube(49)) stage.ants.immortalELO = Math.max(elo, effectiveELO);
+                if (cube(49)) stage.ants.immortalELO = Math.max(stage.ants.immortalELO, effectiveELO);
             }
-            const rebornMax = stage.ants.immortalELO - stage.ants.rebornELO < 0.001;
-            const threshold = antToggles.autoSacrificeThreshold;
-            const modes = [antTime >= threshold, antReal >= threshold, effectiveELO - stage.ants.immortalELO >= Math.floor(threshold), rebornMax];
-            if (antToggles.autoSacrificeEnabled && (ach(AchievementId.AntCrumbsTier5) || sing >= 10) && crumbsThisSacrifice >= 40
-                && antReal >= ANT_UPDATE && (!antToggles.onlySacrificeMaxRebornELO || rebornMax)
-                && (modes[antToggles.autoSacrificeMode] || (antToggles.alwaysSacrificeMaxRebornELO && rebornMax))) {
-                const [stages] = getStages(stage.ants.rebornELO);
-                const antMultiplier = logProduct([Math.sqrt(1 + antLevel(AntUpgrades.AntSacrifice) / 10), 1 + r(103) / 20,
-                    1 + r(104) / 20, 1 + c[10] / 50, 1 + r(122) / 50, 1 + 0.03 * r(133), 1 + 0.02 * r(163),
-                    1 + r(193) / 100, 1 + 0.25 * upgrades[40], antTime / 10])
-                    + (halfMind ? speed - log(MIND_DIVISOR) : 0) + sacrificeCubeLog + stages * log(1.05);
-                awardOfferings(offeringGain(sync(challenge, c, upgrades), crystal, 1) + antMultiplier);
-                stage.ants.immortalELO = Math.max(stage.ants.immortalELO, effectiveELO);
-                stage.ants.rebornELO = 0;
-                crumbs = sacrificeCrumbs;
-                crumbsThisSacrifice = 0;
-                antReal = antTime = 0;
-                resetAnts(false);
-                refreshedAt = -Infinity;
-            }
-            if (autoRune && runeTime >= runeInterval && offerings >= 0) {
-                buyRunes(sync(challenge, c, upgrades));
-                runeTime = 0;
-                refreshedAt = -Infinity;
-            }
+            // A manual action occurs between visits, after the game's autobuy.
+            if (manualSacrifice && !antToggles.autoSacrificeEnabled && ready) sacrifice();
             if (c[3] > 0 || stage.highestchallengecompletions[3] > 0) {
                 passiveOfferings += seconds / 2;
                 const earned = Math.floor(passiveOfferings);

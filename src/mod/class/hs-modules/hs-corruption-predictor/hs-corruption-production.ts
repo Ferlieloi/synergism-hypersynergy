@@ -359,7 +359,7 @@ export function createCorruptionProductionRun(options: ProductionOptions): Corru
                 }
             }
         },
-        advance(seconds, c) {
+        advance(seconds, c, manualSacrifice) {
             if (growth) lastCompletions = c;
             const growthState = growth?.state(challenge, c, upgrades);
             const s = growthState?.production ?? stats[challenge];
@@ -529,7 +529,7 @@ export function createCorruptionProductionRun(options: ProductionOptions): Corru
                 const source = log1p(addProductionLogs(generated[3][0], log(owned[3][0])));
                 generated[2][4] = addProductionLogs(generated[2][4], source * mythosConversion + conversionTime);
             }
-            if (growth) currency[3] = growth.advance(seconds, challenge, c, upgrades, crystal, currency[3], speed);
+            if (growth) currency[3] = growth.advance(seconds, challenge, c, upgrades, crystal, currency[3], speed, manualSacrifice);
         },
         amount(challengeId) { return challengeId >= 6 && challengeId <= 8 ? mythos : challengeId <= 5 ? coinsEarned : currency[0]; },
     };

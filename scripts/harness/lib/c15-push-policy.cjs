@@ -4,11 +4,13 @@ function createC15PushPolicy(native, endMilliseconds, options = {}) {
     const {
         lowerChallengeMilliseconds = 1_200,
         warmupSacrificeMilliseconds = 4_500,
-        scoreSacrificeMilliseconds = 10_000,
+        scoreSacrificeMilliseconds,
         finalSacrifices = true
     } = options
-    if (![lowerChallengeMilliseconds, warmupSacrificeMilliseconds, scoreSacrificeMilliseconds]
-        .every(value => Number.isFinite(value) && value > 0) || typeof finalSacrifices !== 'boolean') {
+    const positive = value => Number.isFinite(value) && value > 0
+    if (!positive(lowerChallengeMilliseconds) || !positive(warmupSacrificeMilliseconds)
+        || (scoreSacrificeMilliseconds !== undefined && !positive(scoreSacrificeMilliseconds))
+        || typeof finalSacrifices !== 'boolean') {
         throw new RangeError('C15 push timings must be positive finite milliseconds, and finalSacrifices must be a boolean.')
     }
 
@@ -18,6 +20,10 @@ function createC15PushPolicy(native, endMilliseconds, options = {}) {
     const scoreRecoveryMilliseconds = 250
     const challenges = []
     const sacrifices = []
+    const checkpoints = []
+    let nextCheckpoint = 1000
+    let scoreStarted
+    let plateauAt
     let phase = 'start'
     let pass
     let remainingChallenges
@@ -85,7 +91,13 @@ function createC15PushPolicy(native, endMilliseconds, options = {}) {
 
     function beginScore(elapsed) {
         phase = 'score'
-        nextSacrifice = elapsed + scoreSacrificeMilliseconds
+        scoreStarted = elapsed
+        // One late sacrifice gives the ants time to build up. Leave time for
+        // post-sacrifice production to recover. An explicit interval repeats instead.
+        const recovery = Math.min(10_000, Math.max(1000, (endMilliseconds - elapsed) * 0.1))
+        nextSacrifice = scoreSacrificeMilliseconds === undefined
+            ? Math.max(elapsed + 1000, endMilliseconds - recovery)
+            : elapsed + scoreSacrificeMilliseconds
     }
 
     function sacrifice(elapsed, stage) {
@@ -123,6 +135,26 @@ function createC15PushPolicy(native, endMilliseconds, options = {}) {
     }
 
     function update(elapsed) {
+        // Keep observing after active play stops. A flat record can hide a rising visit score.
+        if (native.score && elapsed >= nextCheckpoint) {
+            const player = native.player()
+            const checkpoint = {
+                elapsedMilliseconds: elapsed, score: native.score(), recordedScore: player.challenge15Exponent,
+                antiquitiesRuneLevel: player.runeLevels[6], completions: player.challengecompletions.slice(1, 11),
+                capped: phase === 'done' && !challengeOrder.some(available)
+            }
+            checkpoints.push(checkpoint)
+            // Three settled observations, with the same rune level, within one part per billion.
+            // This is a practical stopping rule, not a mathematical ceiling.
+            const recent = checkpoints.slice(-3)
+            if (recent.length === 3 && checkpoint.antiquitiesRuneLevel > 0 && checkpoint.score > 0
+                && recent.every(point => point.capped && point.antiquitiesRuneLevel === checkpoint.antiquitiesRuneLevel
+                    && Math.abs(point.score / checkpoint.score - 1) <= 1e-9)) {
+                plateauAt ??= elapsed
+            }
+            const step = elapsed < 5000 ? 1000 : elapsed < 30_000 ? 5000 : elapsed < 120_000 ? 15_000 : 60_000
+            nextCheckpoint = (Math.floor(elapsed / step) + 1) * step
+        }
         if (phase === 'done') return
         if (elapsed >= endMilliseconds) {
             if (attempt) finishChallenge(elapsed)
@@ -167,14 +199,18 @@ function createC15PushPolicy(native, endMilliseconds, options = {}) {
                 phase = 'done'
             } else if (elapsed >= nextSacrifice && native.antReady()) {
                 sacrifice(elapsed, 'score')
-                nextSacrifice = elapsed + scoreSacrificeMilliseconds
+                if (scoreSacrificeMilliseconds === undefined) {
+                    finalSacrificeStop = 'late-sacrifice'
+                    phase = 'done'
+                } else nextSacrifice = elapsed + scoreSacrificeMilliseconds
             }
         }
     }
 
     return {
         update,
-        summary: () => ({ challenges, sacrifices, finalSacrificeStop })
+        plateauReached: () => plateauAt !== undefined,
+        summary: () => ({ challenges, sacrifices, scoreStarted, finalSacrificeStop, checkpoints, plateauAt })
     }
 }
 

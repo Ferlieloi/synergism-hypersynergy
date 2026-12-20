@@ -28,7 +28,7 @@ export interface CorruptionPredictionModel {
 
 export interface CorruptionProductionRun {
     enter: (challenge: number) => void;
-    advance: (seconds: number, completions: readonly number[]) => void;
+    advance: (seconds: number, completions: readonly number[], manualSacrifice?: boolean) => void;
     amount: (challenge: number) => number;
 }
 
@@ -81,7 +81,9 @@ export function predictCorruptionLevel(model: CorruptionPredictionModel, level: 
     const completionsPerTick = model.completionsPerTick ?? Infinity;
     const challengeCompletionsPerTick = model.singleCompletionPerTick ? 1 : completionsPerTick;
     const sweep = Number.isFinite(completionsPerTick) ? LIMITED_COMPLETION_SWEEP : CORRUPTION_SWEEP;
+    let pass = 0;
     for (const duration of sweep) {
+        pass++;
         for (let challenge = 1; challenge <= 10; challenge++) {
             let elapsed = 0;
             if (completions[challenge] < model.caps[challenge]) {
@@ -131,7 +133,9 @@ export function predictCorruptionLevel(model: CorruptionPredictionModel, level: 
             let remaining = duration - elapsed + CORRUPTION_GAP_SECONDS;
             while (remaining > 1e-9) {
                 const seconds = Math.min(remaining, 0.25 / resolution);
-                run.advance(seconds, completions);
+                // Try one manual sacrifice after each of the first two loops.
+                // Keep the last two passes uninterrupted for the final push.
+                run.advance(seconds, completions, challenge === 10 && pass <= 2 && remaining - seconds <= 1e-9);
                 remaining -= seconds;
             }
         }
@@ -181,11 +185,49 @@ export function shortlistCorruptionLevels(ranked: CorruptionPrediction[], maxLev
     return [...shortlist].sort((a, b) => a - b);
 }
 
+/** The quick scan freezes runes and ants, so even the highest level on its
+ * shortlist can cap C10 after growth. Keep climbing from the detailed winner.
+ * Request missing levels in worker-sized batches, but compare in level order
+ * so a second worker can't jump over a dip or break a tie differently. */
+export function* refineCorruptionWinner(shortlist: number[], details: CorruptionPrediction[], fallback: CorruptionPrediction,
+    maxLevel: number, ceiling: (level: number) => number, batchSize = 1
+): Generator<number[], CorruptionPrediction, CorruptionPrediction[]> {
+    // The page can also have a comparison-only level. Reuse it if we reach it.
+    const candidates = details.filter(result => shortlist.includes(result.level));
+    let best = rankCorruptionResults(candidates)[0];
+    if (!best) return fallback;
+
+    const scored = new Map(details.map(result => [result.level, result]));
+    while (best.level < maxLevel) {
+        const next = best.level + 1;
+        if (!scored.has(next)) {
+            const levels: number[] = [];
+            for (let level = next; level <= maxLevel && levels.length < batchSize; level++) {
+                if (scored.has(level) || ceiling(level) <= best.scoreLog10) break;
+                levels.push(level);
+            }
+            if (!levels.length) break;
+            const results = yield levels;
+            for (const result of results) scored.set(result.level, result);
+        }
+        const neighbor = scored.get(next);
+        if (!neighbor || neighbor.scoreLog10 <= best.scoreLog10) break;
+        best = neighbor;
+    }
+    return best;
+}
+
 export function findOptimalCorruption(model: CorruptionPredictionModel): CorruptionPrediction | null {
     validateCorruptionModel(model);
     const levels = Array.from({ length: model.maxLevel + 1 }, (_, level) => level);
     const ranked = rankCorruptionResults(scoreCorruptionLevels(model, levels));
     if (!model.createDetailedProductionRun || !ranked.length) return ranked[0] ?? null;
     const shortlist = shortlistCorruptionLevels(ranked, model.maxLevel, model.observed?.level);
-    return rankCorruptionResults(scoreCorruptionLevels(model, shortlist, true))[0] ?? ranked[0];
+    const details = scoreCorruptionLevels(model, shortlist, true);
+    const caps = corruptionCompletionCeilings(model.caps, model.startingCompletions);
+    const search = refineCorruptionWinner(shortlist, details, ranked[0], model.maxLevel,
+        level => model.rewardLog10(level, caps));
+    let step = search.next();
+    while (!step.done) step = search.next(scoreCorruptionLevels(model, step.value, true));
+    return step.value;
 }

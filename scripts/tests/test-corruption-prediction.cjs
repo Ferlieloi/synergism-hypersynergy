@@ -94,7 +94,7 @@ async function main() {
     runtime._compile(built.outputFiles[0].text, runtime.filename);
     const { cappedCoinRateLog10, challengeRequirementLog10, predictCorruptionLevel, findOptimalCorruption,
         buildCorruptionPredictionModel, corruptionChallengeCaps, canEarnCorruptionTarget, corruptionMaxLevel, CORRUPTION_TARGET_ORDER,
-        scanCorruptionAdaptively, corruptionCompletionCeilings,
+        scanCorruptionAdaptively, corruptionCompletionCeilings, refineCorruptionWinner,
         HSGameDataAPI, buildCorruptionCoinInput,
         snapshotCorruptionData, projectCorruptionTributes, taxedProductionLog10, affordableProductionBuildings, acceleratorCostCurve, acceleratorBoostCostCurve,
         addProductionLogs, createCorruptionProductionRun, createCorruptionGrowth, effectiveFreeProduction } = runtime.exports;
@@ -146,6 +146,45 @@ async function main() {
     };
     assert.equal(predictCorruptionLevel(shortlistModel, 4).completions[10], 0);
     assert.equal(findOptimalCorruption(shortlistModel).level, 4, 'the detailed pass can rescue a neighbor screened out on C10');
+    const visited = [];
+    assert.equal(findOptimalCorruption({
+        ...shortlistModel, maxLevel: 20,
+        createDetailedProductionRun(level) {
+            visited.push(level);
+            return constantProduction(level <= 12 ? 1e10 + 100 : 0)();
+        },
+    }).level, 12, 'growth can sustain C10 many levels above the fast shortlist');
+    assert.deepEqual(visited, Array.from({ length: 14 }, (_, i) => i),
+        'score each level once and stop at the first lost payout');
+
+    // The page can already have a detailed score for the player's current level.
+    // The quickbar must reach the same winner without that comparison.
+    function climb({ lanes, current, limit = 70, ceiling = () => Infinity, score = level => level }) {
+        const row = level => ({ level, scoreLog10: score(level), completions: [] });
+        const initial = [53, 54, 55];
+        const details = initial.map(row);
+        if (current !== undefined) details.push(row(current));
+        const search = refineCorruptionWinner(initial, details, row(54), limit, ceiling, lanes);
+        let step = search.next();
+        const probes = [];
+        while (!step.done) {
+            assert.ok(step.value.length <= lanes);
+            probes.push(...step.value);
+            step = search.next(step.value.map(row).reverse());
+        }
+        return { winner: step.value.level, probes };
+    }
+    for (const lanes of [1, 2]) {
+        const settings = { lanes, score: level => level === 64 ? 60 : level };
+        assert.equal(climb(settings).winner, 63, 'stop at the first decline even if the next result comes back first');
+        const page = climb({ ...settings, current: 60 });
+        assert.equal(page.winner, 63);
+        assert.ok(!page.probes.includes(60), 'reuse the current level when reached');
+        assert.equal(climb({ ...settings, current: 68 }).winner, 63, 'a distant comparison cannot bypass the decline');
+        assert.equal(climb({ lanes, score: level => level === 56 ? 55 : level }).winner, 55, 'ties stop the climb');
+        assert.deepEqual(climb({ lanes, limit: 56 }), { winner: 56, probes: [56] });
+        assert.deepEqual(climb({ lanes, ceiling: () => 55 }), { winner: 55, probes: [] });
+    }
     assert.equal(findOptimalCorruption({ ...shortlistModel, createDetailedProductionRun: constantProduction(0) }).level, 3,
         'a detailed pass with no usable payout falls back to the first scan');
     assert.equal(findOptimalCorruption({
@@ -353,6 +392,48 @@ async function main() {
     assert.equal(growthSample(false, '1e100').after.producedCrumbs, manualGrowth.after.producedCrumbs);
     assert.ok(blessedGrowth.after.producedCrumbs > noObtainiumGrowth.after.producedCrumbs,
         'the Superior Intellect blessing converts Obtainium into ant production');
+    // A real-time sacrifice at the minimum cooldown precedes the 50 ms
+    // ant autobuy. The large batch and the just-short half-tick exercise
+    // the same boundary as a truncated visit followed by its remaining gap.
+    function sampleRebuild(immediate, buyFragments) {
+        const input = structuredClone(finite);
+        input.stats = { ...input.stats, talismanShardsThisAscension: '1e800' };
+        input.rareFragments = '1e700';
+        input.autoSacrificeToggle = true;
+        input.autoBuyFragment = buyFragments;
+        input.buyTalismanShardPercent = 10;
+        input.obtainium = '1e500';
+        input.cubeUpgrades[48] = 1;
+        input.cubeUpgrades[20] = 1;
+        Object.assign(input.ants.toggles, { autobuyUpgrades: true, maxBuyUpgrades: true,
+            autoSacrificeEnabled: immediate, autoSacrificeMode: 1, autoSacrificeThreshold: 0,
+            onlySacrificeMaxRebornELO: false });
+        const original = JSON.stringify(input);
+        let stage;
+        const run = createCorruptionGrowth(api.createCalculationSnapshot(input), input, 0, (_, projected) => {
+            stage = projected;
+            return { globalSpeedLog10: 3, taxExponent: 1 };
+        });
+        const c = Array(11).fill(0);
+        const upgrades = Array(126).fill(0);
+        run.state(0, c, upgrades);
+        assert.ok(stage.stats.talismanShardsThisAscension.eq(0));
+        assert.ok(stage.rareFragments.eq(0));
+        for (const seconds of [0.025, 0.02499999999999984, 0.25, 0.25, 0.025, 0.025, 1]) {
+            run.advance(seconds, 0, c, upgrades, 100, 3, 3);
+        }
+        assert.equal(JSON.stringify(input), original);
+        return stage;
+    }
+    const immediate = sampleRebuild(true, true);
+    assert.equal(immediate.ants.upgrades[2], 47, 'only the sacrifice grant funds the tax autobuyer');
+    assert.equal(immediate.ants.upgrades[14], 0, 'minimum-cooldown sacrifices cannot bank the pre-sacrifice crumbs');
+    const growing = sampleRebuild(false, true);
+    assert.ok(growing.ants.upgrades[2] > immediate.ants.upgrades[2]);
+    assert.ok(growing.stats.talismanShardsThisAscension.gt(0), 'automatic potion income funds fresh shards');
+    assert.ok(growing.rareFragments.gt(0));
+    assert.ok(sampleRebuild(false, false).stats.talismanShardsThisAscension.eq(0), 'respect disabled fragment buying');
+
     const targetData = {
         ...finite, challenge15Exponent: 0, highestchallengecompletions: [...finite.highestchallengecompletions],
         corruptions: { ...finite.corruptions, highestCleared: 4 },

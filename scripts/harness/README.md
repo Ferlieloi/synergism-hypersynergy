@@ -61,6 +61,8 @@ node scripts/harness/c15-push.cjs save.txt 30
 node scripts/harness/c15-push.cjs save.txt 30 plans.json
 node scripts/harness/c15-push.cjs save.txt 30 plans.json --strategy=saved-auto
 node scripts/harness/c15-push.cjs save.txt 30 plans.json --no-final-sac
+node scripts/harness/c15-push.cjs save.txt 30 plans.json --score-sac-ms=10000
+node scripts/harness/c15-push.cjs save.txt 120 plans.json --tick-ms=25 --stop-at-plateau
 node scripts/harness/c15-push.cjs save.txt 30 plans.json --tick-ms=25
 ```
 
@@ -73,13 +75,19 @@ Each entry in `plans.json` assigns raw hepteracts to native forge Auto Craft at 
 ]
 ```
 
-The forge keys are `chronos`, `hyperrealism`, `challenge`, `abyss`, `accelerator`, `acceleratorBoost` and `multiplier`. Check `spent`, `remaining` and the resulting forge balances because native crafting rounds down and can expand a forge. The optional `balances` field sets hypothetical unit balances for sensitivity checks. Use `spend` for a purchase comparison.
+The forge keys are `chronos`, `hyperrealism`, `challenge`, `abyss`, `accelerator`, `acceleratorBoost` and `multiplier`. Check `spent`, `remaining` and the resulting forge balances because native crafting rounds down and can expand a forge. The tool warns about positive budgets that spent nothing and lists those forges in `zeroSpendForges`. The optional `balances` field sets hypothetical unit balances for sensitivity checks. Use `spend` for a purchase comparison.
 
-The default `staged` strategy starts with C10 through C6, then C1 through C5, because reincarnation challenges can reset the lower tier. It gives this pass up to 30% of the visit. If challenges still have room for completions, it schedules up to two warm-up sacrifices in the first half, executing a due sacrifice on the next eligible game update. When a sacrifice yields resources or raises Immortal ELO, the strategy revisits unfinished challenges up to 65% of the visit. The remaining time is for coin production. With Antiquities rune level zero, it also attempts a score sacrifice at 10-second intervals, leaving at least 250 ms for recovery. It checks the rune each time. These timings are heuristics. The Node API accepts `policyOptions` with `lowerChallengeMilliseconds`, `warmupSacrificeMilliseconds` and `scoreSacrificeMilliseconds` to try other timings for the same push.
+The default `staged` strategy starts with C10 through C6, then C1 through C5, because reincarnation challenges can reset the lower tier. It gives this pass up to 30% of the visit. If challenges still have room for completions, it schedules up to two warm-up sacrifices in the first half, executing a due sacrifice on the next eligible game update. When a sacrifice yields resources or raises Immortal ELO, the strategy revisits unfinished challenges up to 65% of the visit.
 
-Use `--no-final-sac` to measure the contribution of those later sacrifices with the same preparation. Use `--strategy=saved-auto` to compare against the save's own challenge and sacrifice settings. The simulator pauses auto-ascension and automatic forge/orb spending so each visit runs for the requested time and uses only the specified budget. The `push` result lists each challenge attempt, starting and ending completions, and the time of each successful sacrifice.
+The remaining time is for coin production. Before Antiquities (AOAG), the default attempts one late score sacrifice. It aims to leave 10% of the scoring phase for recovery, bounded to 1–10 seconds. It waits at least one second and skips attempts within 250 ms of the end. Score sacrifices stop as soon as the rune has a positive level, including purchases during the push. These timings are heuristics. Use `--score-sac-ms=10000` to compare the previous repeating ten-second schedule. The Node API accepts `policyOptions` with `lowerChallengeMilliseconds`, `warmupSacrificeMilliseconds` and `scoreSacrificeMilliseconds` to try other timings.
 
-Read `end.score` for the score produced in this visit and `exit.recordedScore` for the record the game credits. A better push can still fall below the save's previous record. Use `exit.hepteractRewardMultiplier` for the direct C15 hepteract reward after leaving the challenge. `exit.hepteractsEarned` is the native payout calculated on exit. The ending wallet in `exit.stock` may round away a small payout. Estimating total future hepteracts also requires the subsequent farming duration and ascension income.
+Use `--no-final-sac` to measure the contribution of those later sacrifices with the same preparation. Use `--strategy=saved-auto` to compare against the save's own challenge and sacrifice settings. The simulator pauses auto-ascension and automatic forge/orb spending. The `push` result lists each challenge attempt, starting and ending completions, the time of each successful sacrifice and score checkpoints.
+
+With fixed timing, `--stop-at-plateau` treats the duration as a maximum. After active play ends, three checkpoints must have capped lower challenges, the same positive AOAG level and visit scores within one part per billion of the latest score. The simulation exits at the end of that batch. Read `push.plateauAt` in milliseconds and `end.elapsedSeconds` for the actual visit duration. Later upgrades or changes in automation can still raise a score. Repeat without early stopping to check.
+
+Read `end.score` for the score produced in this visit and `exit.recordedScore` for the record the game credits. A better push can still fall below the save's previous record. Use `exit.hepteractRewardMultiplier` for the direct C15 hepteract reward after leaving the challenge.
+
+The wallet after crafting is `remaining`. Entering C15 can pay out the previous ascension using the newly purchased forges. The game reports this amount as `entryHepteractsEarned` (zero when resuming C15). It is already included in `start.stock`. Similarly, `exit.hepteractsEarned` is the payout included in `exit.stock`. A large wallet may round away a small payout. Estimating total future hepteracts also requires the subsequent farming duration and ascension income.
 
 The default clock simulates a game tick every 5 ms. A loaded browser can take larger ticks and complete fewer challenges during a short push. The score and even the order of two purchases can change. To use the same observed timing for each candidate, capture a visit from the save, then replay its trace. Compare the capture with the replay baseline using the same strategy. Their lower challenge attempts, sacrifices, ending score and exit reward should agree.
 
@@ -88,6 +96,18 @@ node scripts/harness/c15-capture.cjs save.txt 30 --strategy=staged > timing.json
 node scripts/harness/c15-push.cjs save.txt 30 plans.json --trace=timing.json
 node scripts/harness/c15-push.cjs save.txt 30 plans.json --trace=timing.json --no-final-sac
 ```
+
+Use the full capture file to check that the game build matches. A raw event array has no build information. Game 4.4.2 records both Quark ledger updates as a single `quarks` event each second and checks for a new day at local midnight. Game 4.4.1 polls for a new day every 30 seconds.
+
+### Comparing future hepteracts
+
+```sh
+node scripts/harness/c15-push.cjs save.txt 30 plans.json --tick-ms=25 --farm-seconds=30 --horizon-seconds=3600
+```
+
+Start outside ascension challenges with a working automatic lower-challenge sweep. Use actual spending and a fixed tick duration dividing both the push and farm sample. Allow at least the push plus one sample in the horizon. Each plan, including holding, gets a second run with the same purchases followed by a normal ascension that skips C15. The simulator restores the saved challenge sweep, retry and ant sacrifice toggles for farming. It measures one ordinary ascension per branch with automatic ascensions and forge/orb purchases disabled. A missing C10 completion or zero farm payout leaves the comparison unranked.
+
+`income.rankedPlans` compares gross entry and exit payouts minus actual spend plus measured hepteracts per second for the remaining horizon. `push` distinguishes entering C15 from farming immediately. `netGain` is relative to farming immediately with no purchase. `breakEvenSeconds` is the earliest projected time a completed plan catches that baseline, or null if it never does. When the comparison is complete, a null `bestPlan` means immediate farming without a purchase wins or ties. The rate assumes the measured run repeats unchanged, including fractional cycles. Check other farm lengths and tick durations before relying on close rankings. The projection omits later purchases, progression, wallet saturation and changes in loadouts.
 
 ## Pitfalls
 

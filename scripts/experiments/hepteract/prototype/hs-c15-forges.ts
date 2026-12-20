@@ -1,0 +1,158 @@
+import type { HSGameDataAPI } from '../../hs-core/gds/hs-gamedata-api';
+import { parseGameDataDecimal, parseGameDataNumber } from '../../hs-core/gds/hs-gamedata-utils';
+import type { GameData, HepteractKeys } from '../../../types/data-types/hs-player-savedata';
+import { HEPTERACT_DATA, expandHepteract, hepteractCapacities } from '../hs-hepteracts/hs-hepteract-state';
+import type { C15GameData } from './hs-corruption-production';
+
+const keys = ['chronos', 'hyperrealism', 'challenge', 'abyss', 'accelerator', 'acceleratorBoost', 'multiplier'] as const;
+type Key = Exclude<HepteractKeys, 'quark'>;
+type Amounts = Partial<Record<Key, number>>;
+type Forge = { balance: number; capacity: number; expansions: number; unlocked: boolean };
+type Wallet = { stock: number; hepteractCostMultiplier: number; forge: Record<Key, Forge> };
+
+
+// Use the original save or the unrounded wallet captured immediately before the
+// no-buy reset. The payout from entering C15 cannot fund this purchase.
+export function readC15Wallet(api: HSGameDataAPI, start: GameData): Wallet {
+    const ctx = api.createCalculationSnapshot(start);
+    const double = start.singularityChallenges.limitedAscensions.completions > 0;
+    const forge = {} as Record<Key, Forge>;
+    for (const key of keys) {
+        const { BAL: balance, TIMES_CAP_EXTENDED: expansions } = start.hepteracts[key];
+        const capacity = hepteractCapacities(key, expansions, double).finalCapacity;
+        const unlock = key === 'chronos' || key === 'hyperrealism' ? 'hepteractsUnlocked' : `${key}HepteractUnlocked` as const;
+        forge[key] = { balance, capacity, expansions, unlocked: !!ctx.calculateChallenge15Reward(unlock) };
+    }
+    return { stock: start.wowAbyssals, hepteractCostMultiplier: ctx.calculateSingularityDebuff('Hepteract Costs'), forge };
+}
+
+// The manual path pays the secondary material costs in Hepteracts.ts.
+// Cube conversion affordability and the eventual debit differ in 4.4.2.
+const cubeKeys = ['wowCubes', 'wowTesseracts', 'wowHypercubes', 'wowPlatonicCubes'] as const;
+type Cube = typeof cubeKeys[number];
+const cubeCosts: Partial<Record<Key, Partial<Record<Cube,number>>>> = {
+    challenge: { wowPlatonicCubes: 1e11, wowCubes: 1e22 }, abyss: { wowCubes: 69 },
+    accelerator: { wowTesseracts: 1e14 }, acceleratorBoost: { wowHypercubes: 1e10 },
+};
+const decimalCosts: Partial<Record<Key, ['offerings' | 'obtainium', number]>> = {
+    chronos: ['obtainium', 1e115], hyperrealism: ['offerings', 1e80], multiplier: ['obtainium', 1e130],
+};
+
+// Platonic.ts. Only these upgrades spend Abyss. Each also costs 1 obtainium
+// times the price multiplier. Manual purchases pay both decimal currencies.
+const upgrades = {
+    15: { cap: 1, growth: 1, abyss: 1, offerings: 1e80, cubes: [1e23, 1e15, 1e14, 1e12] },
+    17: { cap: 20, growth: 10, abyss: 2, offerings: 1e113, cubes: [0, 0, 1e19, 0] },
+    18: { cap: 40, growth: 500, abyss: 4, offerings: 1e116, cubes: [0, 0, 1e19, 0] },
+    19: { cap: 50, growth: 200, abyss: 64, offerings: 1e121, cubes: [0, 0, 1e21, 0] },
+    20: { cap: 1, growth: 1, abyss: 2 ** 30 - 1, offerings: 1e130, cubes: [1e45, 1e28, 1e25, 1e25] },
+};
+type Upgrade = keyof typeof upgrades;
+type Step = { craft: Key; units: number } | { expand: Key } | { upgrade: Upgrade };
+export type Candidate = { spend?: Amounts; upgrades?: Upgrade[]; fundAbyss?: boolean };
+
+export function manualPlatonicPrice(id: Upgrade, level: number, penalty: number) {
+    const info = upgrades[id];
+    if (!info || !Number.isInteger(level) || level < 0 || level >= info.cap) throw new Error('Unavailable PU' + id);
+    const factor = (info.cap === 1 ? 1 : info.growth ** ((level / (info.cap - 1)) ** 1.25)) * penalty;
+    if (!(factor > 0) || !Number.isFinite(factor * info.offerings)) throw new Error('Invalid Platonic cost.');
+    return { abyss: Math.floor(info.abyss * factor), offerings: Math.floor(info.offerings * factor),
+        obtainium: Math.floor(factor), cubes: info.cubes.map(cost => Math.floor(cost * factor)) };
+}
+
+// Prepare once per unchanged starting save. The returned function never mutates
+// the control or spends an ascension payout that has not been earned yet.
+export function prepareC15Forges(api: HSGameDataAPI, start: GameData, entry: C15GameData,
+    wallet = readC15Wallet(api, start)) {
+    if (entry.currentChallenge.ascension !== 15 || start.singularityCount !== entry.singularityCount
+        || start.currentChallenge.ascension !== 0 || !Number.isFinite(wallet.stock) || wallet.stock < 0
+        || entry.autoPlatonicUpgradesToggle || start.platonicUpgrades.some((n,i)=>n !== entry.platonicUpgrades[i]))
+        throw new Error('Use a matching no-purchase control with automatic Platonic purchases off.');
+    const platonicPrice = api.createCalculationSnapshot(start).calculateSingularityDebuff('Platonic Costs');
+    const price = wallet.hepteractCostMultiplier;
+    if (!(price > 0 && Number.isFinite(price))) throw new Error('Invalid forge price.');
+    return (plan: Candidate) => {
+        if (!plan || typeof plan !== 'object' || Array.isArray(plan)
+            || Object.keys(plan).some(k => !['spend','upgrades','fundAbyss'].includes(k)))
+            throw new Error('Invalid manual plan. Use spend, upgrades and fundAbyss.');
+        const { spend = {}, upgrades: chosen = [], fundAbyss = false } = plan;
+        if (!spend || typeof spend !== 'object' || Array.isArray(spend)
+            || !Array.isArray(chosen) || chosen.some(id => !Number.isInteger(id) || !(id in upgrades)) || typeof fundAbyss !== 'boolean') throw new Error('Invalid Platonic plan.');
+        let total = 0;
+        for (const [k,v] of Object.entries(spend)) {
+            if (!keys.includes(k as Key) || !Number.isFinite(v) || v < 0) throw new Error('Invalid forge budget.');
+            total += v;
+        }
+        if (total > wallet.stock) throw new Error('Insufficient starting wallet.');
+        const steps: Step[] = [];
+        const spentByType: Amounts = {};
+        const levels = [...entry.platonicUpgrades];
+        const next = { ...entry, hepteracts: { ...entry.hepteracts }, platonicUpgrades: levels };
+        const cubes = Object.fromEntries(cubeKeys.map(k=>[k,parseGameDataNumber(start[k])])) as Record<Cube,number>;
+        const decimal = { obtainium: parseGameDataDecimal(start.obtainium), offerings: parseGameDataDecimal(start.offerings) };
+        let remaining = wallet.stock;
+        function craft(key: Key, budget: number, target?: number) {
+            const initial = wallet.forge[key];
+            if (!initial.unlocked) throw new Error('Locked forge ' + key);
+            const forge = { ...next.hepteracts[key] };
+            const conversion = HEPTERACT_DATA[key].conversion;
+            const unit = conversion * price;
+            const cost = decimalCosts[key];
+            const other = cubeCosts[key] ?? {};
+            const double = start.singularityChallenges.limitedAscensions.completions > 0;
+            const state = { balance: forge.BAL, ...hepteractCapacities(key, forge.TIMES_CAP_EXTENDED, double) };
+            if (!(state.balance >= 0 && state.balance <= state.finalCapacity && state.baseCapacity > 0)
+                || !Number.isFinite(state.finalCapacity) || !(unit > 0 && Number.isFinite(unit)))
+                throw new Error('Invalid starting forge.');
+            while (target === undefined || state.balance < target) {
+                let affordable = Math.floor(Math.min(remaining,budget) / unit);
+                if (cost) affordable = Math.min(affordable,decimal[cost[0]].div(price * cost[1]).floor().toNumber(),1e300);
+                for (const k of cubeKeys) if (other[k]) affordable = Math.min(affordable,Math.floor(cubes[k] / other[k]!));
+                if (!(affordable > 0)) break;
+                if (state.balance === state.finalCapacity) {
+                    // A normal budget plan never sacrifices more balance than it can
+                    // replace. Expanding is a separate manual click.
+                    if (affordable < state.baseCapacity) break;
+                    expandHepteract(state);
+                    if (!Number.isFinite(state.finalCapacity)) throw new Error('Forge capacity overflow.');
+                    forge.TIMES_CAP_EXTENDED++;
+                    steps.push({expand:key});
+                }
+                const amount = Math.min(affordable,state.finalCapacity-state.balance,(target ?? Infinity)-state.balance);
+                if (!(amount > 0 && Number.isInteger(amount))) throw new Error('Invalid craft amount.');
+                const debit = amount * conversion * price;
+                state.balance = Math.min(state.finalCapacity, state.balance + amount);
+                remaining = Math.max(0,remaining-debit);
+                budget = Math.max(0,budget-debit);
+                spentByType[key] = (spentByType[key] ?? 0) + debit;
+                if (cost) decimal[cost[0]] = decimal[cost[0]].sub(parseGameDataDecimal(amount).times(price).times(cost[1]));
+                for (const k of cubeKeys) if (other[k]) cubes[k] = Math.max(0,cubes[k]-amount*price*other[k]!);
+                steps.push({craft:key,units:amount});
+                if (state.balance < state.finalCapacity) break;
+            }
+            forge.BAL = state.balance;
+            next.hepteracts[key] = forge;
+        }
+        for (const key of keys) if (spend[key]) craft(key,spend[key]!);
+        for (const id of chosen) {
+            const cost = manualPlatonicPrice(id,levels[id],platonicPrice);
+            if (fundAbyss && next.hepteracts.abyss.BAL < cost.abyss) craft('abyss',remaining,cost.abyss);
+            const shortage = (k: string) => { throw new Error('PU'+id+' needs more '+k); };
+            if (next.hepteracts.abyss.BAL < cost.abyss) shortage('Abyss');
+            for (const k of ['offerings','obtainium'] as const) {
+                if (decimal[k].lt(cost[k])) shortage(k);
+                decimal[k] = decimal[k].sub(cost[k]);
+            }
+            cubeKeys.forEach((key,i)=>{
+                if (cubes[key] < cost.cubes[i]) shortage(key);
+                cubes[key] -= cost.cubes[i];
+            });
+            next.hepteracts.abyss = { ...next.hepteracts.abyss, BAL: next.hepteracts.abyss.BAL-cost.abyss };
+            levels[id]++;
+            steps.push({upgrade:id});
+        }
+        const spent = Object.values(spentByType).reduce((sum,n)=>sum+n,0);
+        next.wowAbyssals = Math.max(0, entry.wowAbyssals - spent);
+        return { entry:next, remaining, spent, spentByType, steps, cubes, decimal };
+    };
+}

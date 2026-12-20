@@ -62,6 +62,31 @@ test('daily rollover and periodic updates run before the active push policy obse
     ])
 })
 
+test('calendar builds use native midnight instead of the 30 s poll and update ledgers before the policy', () => {
+    let elapsed = 29_995
+    const calls = []
+    const record = kind => () => calls.push([elapsed, kind])
+    const actions = {
+        setElapsed: time => { elapsed = time },
+        tick() {}, slow() {}, fast() {},
+        dailyDelay: () => (elapsed < 30_003 ? 30_003 : 86_430_003) - elapsed,
+        daily: record('daily'),
+        talismans: record('talismans'),
+        quarks: record('quarks'),
+        afterTick: record('policy')
+    }
+    advanceC15Simulation(elapsed, 30_000, actions)
+    advanceC15Simulation(elapsed, 31_000, actions)
+    assert.deepEqual(calls.slice(0, 5), [
+        [30_000, 'talismans'], [30_000, 'quarks'], [30_000, 'policy'], [30_003, 'daily'], [30_003, 'policy']
+    ])
+    assert.deepEqual(calls.filter(([, name]) => name === 'daily' || name === 'quarks'),
+        [[30_000, 'quarks'], [30_003, 'daily'], [31_000, 'quarks']])
+    for (const delay of [0, -1, NaN, Infinity]) {
+        assert.throws(() => advanceC15Simulation(0, 1000, { dailyDelay: () => delay }), /daily reset deadline/)
+    }
+})
+
 test('handles a zero-length replay and rejects invalid time ranges', () => {
     assert.deepEqual(recordReplay([[0, 0], [200, 200]]), { ticks: [], callbacks: [], simulatedSeconds: 0 })
     for (const range of [[-1, 0], [5, 0], [NaN, 0], [0, NaN], [0, Infinity], [Infinity, Infinity]]) {
@@ -85,12 +110,14 @@ test('a trace keeps real callback order and does not synthesize ticks at batch b
         { atMilliseconds: 12, kind: 'tick', dtMilliseconds: 2.5 },
         { atMilliseconds: 12, kind: 'fast' },
         { atMilliseconds: 19, kind: 'tick', dtMilliseconds: 9.5 },
-        { atMilliseconds: 20, kind: 'talismans' }
+        { atMilliseconds: 20, kind: 'talismans' },
+        { atMilliseconds: 20, kind: 'quarks' }
     ]
     const calls = []
     const actions = {
         setElapsed: time => calls.push(['clock', time]),
         tick: seconds => calls.push(['tick', seconds]),
+        quarks: () => calls.push(['quarks']),
         slow: () => calls.push(['slow']),
         fast: () => calls.push(['fast']),
         talismans: () => calls.push(['talismans']),
@@ -104,6 +131,6 @@ test('a trace keeps real callback order and does not synthesize ticks at batch b
     calls.length = 0
     assert.equal(advanceC15Trace(trace, next, 21, actions), trace.length)
     assert.deepEqual(calls, [
-        ['clock', 19], ['tick', 0.0095], ['policy', 19], ['clock', 20], ['talismans'], ['policy', 20], ['clock', 21]
+        ['clock', 19], ['tick', 0.0095], ['policy', 19], ['clock', 20], ['talismans'], ['quarks'], ['policy', 20], ['clock', 21]
     ])
 })

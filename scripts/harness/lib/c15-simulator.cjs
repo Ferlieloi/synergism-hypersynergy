@@ -10,17 +10,18 @@ const { startGameServer, interceptGameServer, waitGameReady } = require('./game.
 const { advanceC15Simulation, advanceC15Trace, installC15ReplayClock, createC15Replay } = require('./c15-replay.cjs')
 const { createC15PushPolicy } = require('./c15-push-policy.cjs')
 const { createC15Capture } = require('./c15-capture.cjs')
+const { compareC15Branches } = require('./c15-income.cjs')
 
 const C15_FORGE_KEYS = ['chronos', 'hyperrealism', 'challenge', 'abyss', 'accelerator', 'acceleratorBoost', 'multiplier']
 const MAX_SEED = 2 ** 32 - 1
 const DEFAULT_SEED = 1
 const PUSH_TIMINGS = ['lowerChallengeMilliseconds', 'warmupSacrificeMilliseconds', 'scoreSacrificeMilliseconds']
-const TRACE_EVENTS = ['tick', 'fast', 'slow', 'talismans', 'daily']
+const TRACE_EVENTS = ['tick', 'fast', 'slow', 'talismans', 'daily', 'quarks']
 
 function validateC15SimulationOptions(options) {
     const {
         save, seconds, candidates = [], seed = DEFAULT_SEED, timestamp, onProgress,
-        strategy = 'staged', policyOptions, tickMilliseconds = 5, trace
+        strategy = 'staged', policyOptions, tickMilliseconds = 5, trace, farmSeconds, horizonSeconds, stopAtPlateau = false
     } = options ?? {}
     if (typeof save !== 'string' || save.trim().length === 0) throw new TypeError('An encoded game save is required.')
     if (typeof seconds !== 'number' || seconds < 0 || !Number.isSafeInteger(Math.floor(seconds * 1000))) {
@@ -31,7 +32,23 @@ function validateC15SimulationOptions(options) {
         throw new RangeError('The timestamp must be positive milliseconds since the Unix epoch.')
     }
     if (!Array.isArray(candidates)) throw new TypeError('Candidates must be an array.')
+    if (farmSeconds !== undefined || horizonSeconds !== undefined) {
+        if (!(farmSeconds > 0) || !Number.isSafeInteger(farmSeconds * 1000)
+            || !Number.isFinite(horizonSeconds) || horizonSeconds < seconds + farmSeconds) {
+            throw new RangeError('Provide a positive farm sample in seconds and a horizon covering the push and sample.')
+        }
+        if (trace !== undefined || !Number.isSafeInteger(seconds * 1000)
+            || seconds * 1000 % tickMilliseconds || farmSeconds * 1000 % tickMilliseconds) {
+            throw new Error('Compare farming with a fixed tick duration dividing the push and sample lengths.')
+        }
+        if (candidates.some(candidate => candidate?.balances !== undefined)) {
+            throw new Error('Use actual spending to compare farming income.')
+        }
+    }
     if (strategy !== 'staged' && strategy !== 'saved-auto') throw new TypeError('The strategy must be staged or saved-auto.')
+    if (typeof stopAtPlateau !== 'boolean' || (stopAtPlateau && (strategy !== 'staged' || trace !== undefined))) {
+        throw new TypeError('Early stopping requires a staged push with fixed timing.')
+    }
     if (!Number.isSafeInteger(tickMilliseconds) || tickMilliseconds < 1) {
         throw new RangeError('The tick duration must be a positive whole number of milliseconds.')
     }
@@ -87,7 +104,8 @@ function validateC15SimulationOptions(options) {
         return { name, ...(spend !== undefined ? { spend: { ...spend } } : {}), ...(balances !== undefined ? { balances: { ...balances } } : {}) }
     })
     return { save: save.trim(), seconds, candidates: scenarios, seed, timestamp, onProgress,
-        strategy, policyOptions, tickMilliseconds, trace: events }
+        strategy, policyOptions, tickMilliseconds, trace: events, traceBundleSha256: options.traceBundleSha256,
+        farmSeconds, horizonSeconds, stopAtPlateau }
 }
 
 // Anchor on the work each native function does. All bindings and the cadence are resolved from
@@ -129,6 +147,8 @@ async function patchC15ReplayBundle(bundle, { capture = false } = {}) {
         /\.wowAbyssals-=(?<debit>[\w$]+\*[\w$]+\*[\w$]+\[[\w$]+\]\.HEPTERACT_CONVERSION),/g, body(nativeCraft))
     const payout = match('native ascension hepteract payout',
         /\.wowAbyssals=Math\.min\(1e300,[\w$]+\.wowAbyssals\+(?<payout>[\w$]+\.wowHepteracts)\)/g)
+    const reset = find('ascension reset', /\.wowAbyssals=Math\.min\(1e300,/g,
+        ['.wowHepteracts', '.coinsThisAscension=', '.highestchallengecompletions'])
     const maxChallenge = match('lower-challenge completion cap',
         /\.currentChallenge\.ascension,[\w$]+=(?<cap>[\w$]+)\([\w$]+\);/g, body(submit)).groups.cap
     const antReady = match('ant sacrifice prerequisites',
@@ -141,11 +161,44 @@ async function patchC15ReplayBundle(bundle, { capture = false } = {}) {
         body(constants)
     ).groups
     const reloadBody = body(reload)
-    const daily = match('daily check',
-        /(?<interval>[\w$]+)\(\(\)=>\{[\w$]+\.timeWarp\|\|(?<daily>[\w$]+)\(\)\},(?:3e4|30000)\)/g,
-        reloadBody
-    )
-    if (daily.groups.interval !== periodic.interval) throw new Error('The game bundle changed its C15 replay timer registry.')
+    const daily = find('daily reset check', /\.dayCheck\b/g, ['Date.parse(', '.getDate()', '.toISOString()'])
+    const dailyEdits = []
+    let dailyDelay
+    let startDailyTimer = ''
+    if (!reloadBody.includes('.timeWarp||' + daily.fnName + '()')) {
+        const delay = find('time until local midnight', /\.getDate\(\)\+1\)/g, ['.getFullYear()', '.getMonth()', '.getTime()-'])
+        dailyDelay = delay.fnName
+        const scheduler = find('daily reset scheduler', /\.timeWarp\b/g, [daily.fnName + '()', '!==void 0', '(1e3)'])
+        const resetCall = daily.fnName + '()'
+        const start = scheduler.bodyStart + body(scheduler).indexOf(resetCall)
+        const registration = scheduler.fnName + '()'
+        const at = reloadBody.indexOf(registration)
+        if (at < 0 || at !== reloadBody.lastIndexOf(registration)) throw new Error('Expected one daily reset timer on reload.')
+        // Keep the immediate day check on load. Start the timeout with the measured visit.
+        dailyEdits.push({ start: reload.bodyStart + at, end: reload.bodyStart + at + registration.length, text: '0' })
+        if (capture) {
+            dailyEdits.push({ start, end: start + resetCall.length,
+                text: 'window.__HS_C15_CAPTURE.interval("daily",' + daily.fnName + ')' })
+            startDailyTimer = registration + ';'
+        }
+    } else {
+        const poll = match('daily check interval',
+            /(?<interval>[\w$]+)\(\(\)=>\{[\w$]+\.timeWarp\|\|(?<daily>[\w$]+)\(\)\},(?:3e4|30000)\)/g, reloadBody)
+        if (poll.groups.interval !== periodic.interval || poll.groups.daily !== daily.fnName) {
+            throw new Error('The game bundle changed its C15 replay timer registry.')
+        }
+        const start = reload.bodyStart + poll.index
+        dailyEdits.push({ start, end: start + poll[0].length, text: capture ? interval('daily', daily.fnName, 30000) : '0' })
+    }
+    let quarks
+    if (bundle.includes('.goldenQuarkLedger.awarded')) {
+        const ordinary = find('quark ledger', /\.quarkLedger\.credited\b/g, ['.quarkLedger.awarded', '.quarksThisSingularity'])
+        const golden = find('golden quark ledger', /\.goldenQuarkLedger\.awarded\b/g,
+            ['.goldenQuarkLedger.base', '.goldenQuarks+=', '.multiplier()', 'for('])
+        const calls = ordinary.fnName + '(),' + golden.fnName + '()'
+        if (!body(constants).includes('(' + calls + ')},1e3)')) throw new Error('Unexpected quark ledger timer.')
+        quarks = '()=>{' + calls + '}'
+    }
     const decompression = match('save decoding', /(?<lz>[\w$.]+)\.decompressFromBase64\(/g, reloadBody).groups.lz
     const validation = match('successful save load',
         /if\(!(?<validate>[\w$]+\([\w$]+\))\)\{[\w$]+\(\);return\}/g,
@@ -160,8 +213,18 @@ async function patchC15ReplayBundle(bundle, { capture = false } = {}) {
         window.__HS_C15_REPLAY ??= (${createC15Replay.toString()})({
             player: () => ${score.player},
             tick: dt => ${tack.fnName}(dt * ${periodic.global}.testingDtMultiplier),
-            fast: ${periodic.fast}, slow: ${periodic.slow}, talismans: ${periodic.talismans}, daily: ${daily.groups.daily},
-            enter: () => ${enter.fnName}(15),
+            fast: ${periodic.fast}, slow: ${periodic.slow}, talismans: ${periodic.talismans},
+            daily: ${daily.fnName}, dailyDelay: ${dailyDelay}, quarks: ${quarks},
+            enter: () => {
+                window.__HS_C15_LAST_PAYOUT = 0;
+                ${enter.fnName}(15);
+                return window.__HS_C15_LAST_PAYOUT;
+            },
+            ascend: () => {
+                window.__HS_C15_LAST_PAYOUT = 0;
+                ${reset.fnName}("ascension");
+                return window.__HS_C15_LAST_PAYOUT;
+            },
             submit: async () => {
                 window.__HS_C15_LAST_PAYOUT = 0;
                 await ${submit.fnName}("ascensionChallenge", true);
@@ -203,9 +266,9 @@ async function patchC15ReplayBundle(bundle, { capture = false } = {}) {
     // Keep game progression and saves on the replay clock. Leave startup, reload, and account
     // request handling intact. The close-visuals branch of constantIntervals is still needed.
     const periodicRegistration = match('constant timer registration', /[\s\S]+?(?=,[\w$]+\(\)\|\|[\w$]+\(\)\s*$)/g, body(constants))
-    const interval = (kind, fn, delay) =>
-        `${periodic.interval}(()=>{${periodic.global}.timeWarp||window.__HS_C15_CAPTURE.interval("${kind}",${fn})},${delay})`
-    const dailyRegistration = capture ? interval('daily', daily.groups.daily, 30000) : '0'
+    function interval(kind, fn, delay) {
+        return `${periodic.interval}(()=>{${periodic.global}.timeWarp||window.__HS_C15_CAPTURE.interval("${kind}",${fn})},${delay})`
+    }
     let constantRegistration = hook + '0'
     let tickEdit = { start: liveTick.bodyStart, text: 'if(window.__HS_C15_CLOCK)return;' }
     if (capture) {
@@ -223,11 +286,13 @@ async function patchC15ReplayBundle(bundle, { capture = false } = {}) {
             window.__HS_C15_CAPTURE ??= (${createC15Capture.toString()})(window.__HS_C15_REPLAY, window.__HS_C15_CLOCK, () => {
                 ${previous} = ${clock}();
                 ${average} = 0;
+                ${startDailyTimer}
             });
         ` + [
             interval('slow', periodic.slow, 200),
             interval('fast', periodic.fast, periodic.fastDelay),
-            interval('talismans', periodic.talismans, 250)
+            interval('talismans', periodic.talismans, 250),
+            ...(quarks ? [interval('quarks', quarks, 1000)] : [])
         ].join(',')
     }
     const wallClockStart = wallClock.index + wallClock[0].length - wallClock.groups.start.length
@@ -241,7 +306,7 @@ async function patchC15ReplayBundle(bundle, { capture = false } = {}) {
         { start: validationStart, end: validationStart + validation.groups.validate.length, text: `(window.__HS_C15_VALIDATED=${validation.groups.validate})` },
         { start: debitStart, end: debitStart + debit.groups.debit.length, text: `(window.__HS_C15_LAST_DEBIT=${debit.groups.debit})` },
         { start: payoutStart, end: payoutStart + payout.groups.payout.length, text: `(window.__HS_C15_LAST_PAYOUT=${payout.groups.payout})` },
-        { start: reload.bodyStart + daily.index, end: reload.bodyStart + daily.index + daily[0].length, text: dailyRegistration }
+        ...dailyEdits
     ].sort((a, b) => b.start - a.start).reduce((source, edit) =>
         source.slice(0, edit.start) + edit.text + source.slice(edit.end ?? edit.start), bundle)
 }
@@ -287,7 +352,9 @@ async function runC15Scenario(server, profile, options, candidate) {
         const status = await cdp.evaluate('window.__HS_C15_LOAD')
         if (status.error) throw new Error(status.error)
         const end = options.seconds * 1000
+        const farmMilliseconds = options.farmSeconds && options.farmSeconds * 1000
         const configuration = { endMilliseconds: end, strategy: options.strategy, policyOptions: options.policyOptions,
+            farmOnly: options.farmOnly, farmMilliseconds,
             tickMilliseconds: options.tickMilliseconds, trace: options.trace }
         const preparation = await cdp.evaluate(`(() => {
             const preparation = window.__HS_C15_REPLAY.prepare(${JSON.stringify(candidate)}, ${JSON.stringify(configuration)});
@@ -295,6 +362,12 @@ async function runC15Scenario(server, profile, options, candidate) {
             return preparation;
         })()`)
         if (!preparation) throw new Error('The browser did not return a starting state for the Challenge 15 push.')
+        const measureFarm = async () => {
+            const farm = await cdp.evaluate(`window.__HS_C15_REPLAY.farm(${farmMilliseconds})`)
+            if (!farm) throw new Error('The browser did not finish the farming sample.')
+            return farm
+        }
+        if (options.farmOnly) return { name: candidate.name, ...preparation, farm: await measureFarm() }
 
         if (options.capture) {
             await cdp.waitFor('!!window.__HS_C15_CAPTURE.result()', end + 30000)
@@ -308,8 +381,8 @@ async function runC15Scenario(server, profile, options, candidate) {
             : Math.max(1, Math.floor(1000 / options.tickMilliseconds)) * options.tickMilliseconds
         for (let elapsed = 0; elapsed < end || (elapsed === 0 && options.trace?.length);) {
             elapsed = Math.min(end, elapsed + batchMilliseconds)
-            await cdp.evaluate(`window.__HS_C15_REPLAY.advance(${elapsed})`)
-            if (elapsed === end) break
+            const plateau = await cdp.evaluate(`window.__HS_C15_REPLAY.advance(${elapsed})`)
+            if (elapsed === end || (options.stopAtPlateau && plateau)) break
         }
         await cdp.evaluate(`(() => {
             window.__HS_C15_REPLAY.finish().then(
@@ -322,6 +395,7 @@ async function runC15Scenario(server, profile, options, candidate) {
         const { result, error } = await cdp.evaluate('window.__HS_C15_FINISH')
         if (error) throw new Error(error)
         if (!result?.end || !result?.exit) throw new Error('The browser did not return a finished Challenge 15 push.')
+        if (farmMilliseconds) result.farm = await measureFarm()
         return { name: candidate.name, ...preparation, ...result }
     } catch (error) {
         const pageError = cdp?.logs.find(line => line.startsWith('EXCEPTION: '))?.split('\n')[0]
@@ -344,6 +418,9 @@ async function removeReplayDirectory(root, directory) {
 async function runC15Harness(options) {
     const bundle = fs.readFileSync(mustExist(paths.gameBundle, 'run node scripts/tools/update-game.cjs'))
     const bundleSha256 = createHash('sha256').update(bundle).digest('hex')
+    if (options.traceBundleSha256 !== undefined && options.traceBundleSha256 !== bundleSha256) {
+        throw new Error('This trace was captured on a different game build. Capture a new trace with the current game bundle.')
+    }
     const replayAssets = path.join(path.dirname(paths.gameBundle), 'replay-assets', bundleSha256)
     const gameDir = process.env.HS_GAME_DIR || replayAssets
     mustExist(path.join(gameDir, 'index.html'), 'run node scripts/tools/update-game.cjs --replay-assets or set HS_GAME_DIR to matching game assets')
@@ -353,24 +430,31 @@ async function runC15Harness(options) {
     const directory = fs.mkdtempSync(path.join(replayRoot, randomUUID()))
     try {
         await server.ready
-        const scenarios = [{ name: 'hold' }, ...options.candidates]
+        const plans = [{ name: 'hold' }, ...options.candidates]
+        const scenarios = options.farmSeconds ? [...plans, ...plans] : plans
         const results = []
         for (const [index, candidate] of scenarios.entries()) {
             options.onProgress?.({ name: candidate.name, index, total: scenarios.length })
             const profile = path.join(directory, String(index))
             try {
-                results.push(await runC15Scenario(server, profile, options, candidate))
+                results.push(await runC15Scenario(server, profile, { ...options, farmOnly: index >= plans.length }, candidate))
             } finally {
                 await removeReplayDirectory(directory, profile)
             }
         }
-        const [baseline, ...candidates] = results
+        const [baseline, ...candidates] = results.slice(0, plans.length)
         if (options.capture) {
             return { seconds: options.seconds, seed: options.seed, strategy: options.strategy, bundleSha256, ...baseline }
         }
         const timing = options.trace ? { kind: 'trace', events: options.trace.length }
             : { kind: 'fixed', tickMilliseconds: options.tickMilliseconds }
-        return { seconds: options.seconds, seed: options.seed, strategy: options.strategy, timing, bundleSha256, baseline, candidates }
+        const output = { seconds: options.seconds, seed: options.seed, strategy: options.strategy, timing, bundleSha256,
+            stopAtPlateau: options.stopAtPlateau, policyOptions: options.policyOptions, baseline, candidates }
+        if (options.farmSeconds) {
+            output.farmOnly = results.slice(plans.length)
+            output.income = compareC15Branches(output, options.horizonSeconds)
+        }
+        return output
     } finally {
         server.close()
         await removeReplayDirectory(replayRoot, directory)

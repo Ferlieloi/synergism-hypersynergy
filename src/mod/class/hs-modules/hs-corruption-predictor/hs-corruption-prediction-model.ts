@@ -65,7 +65,7 @@ export function corruptionChallengeCaps(api: HSGameDataAPI, data: GameData): num
 }
 
 export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameData, target: CorruptionTarget = 'hepteracts',
-    payout?: AscensionPayout): CorruptionPredictionModel {
+    payout?: AscensionPayout, onGrowth?: (stage: GameData) => void): CorruptionPredictionModel {
     assertCorruptionPredictionMode(data);
     if (!(data.challengecompletions[11] > 0)) throw new Error('Complete Challenge 11 to unlock corruption levels.');
     const shards = parseGameDataDecimal(data.ascendShards);
@@ -133,7 +133,7 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
         : undefined;
     const createRun = (level: number, detailed: boolean) => createCorruptionProductionRun({
         data, stats: states.map(s => s.production), speedLog10: states.map(s => s.globalSpeedLog10), freeCrystalProducers,
-        growth: detailed ? createCorruptionGrowth(api, data, level, calculateState) : undefined,
+        growth: detailed ? createCorruptionGrowth(api, data, level, calculateState, onGrowth) : undefined,
         constructionPenalty: api.corruption.getCorruptionEffectNumber(level, 'construction'),
         viscosity: api.corruption.getCorruptionEffectNumber(level, 'viscosity'),
         recession: api.corruption.getCorruptionEffectNumber(level, 'recession'),
