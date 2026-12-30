@@ -63,6 +63,7 @@ Prefer the game's state (`HSGlobal.exposedPlayer`, GDS data) or signals it keeps
 - **`Confirm`, `Alert`, `InfoAlert`, `Prompt` and `PurchasePrompt` share one first-in, first-out queue** in `#confirmationBox`. Game actions chain dialogs after an `await`; every ambrosia loadout load shows an `Alert`. A dialog left open blocks every dialog behind it and freezes autosing.
 - **The patcher's dialog hook and `HSGameDialogs` answer dialogs** (mod sessions, orphans, autosing, hidden dialogs). Read the doc before changing either or any code that answers dialogs.
 - Ambrosia loadouts can be written without SAVE mode or dialogs (`player.blueberryLoadouts[n] = tree`).
+- **Promo codes**: header clicks forward to the game's Settings buttons; optional result suppression identifies only the code's own dialogs, with Time skipped only when Cx11 is maxed. `docs/features/promo-codes.md`.
 
 ### Mod code (`docs/dev/code.md`)
 - Every feature is an `HSModule` subclass, registered once in `hs-core/module/hs-module-definitions.ts`. Modules use `HSModuleRegistry.getModule('ClassName')`, whose return type follows the name; `HSModuleManager` handles construction and initialization. Details: `docs/dev/code.md`.

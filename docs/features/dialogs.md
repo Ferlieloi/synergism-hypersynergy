@@ -20,6 +20,8 @@
 
 ## Mod code that answers or fills dialogs
 
+- The [promo-code setting](promo-codes.md) answers only recognized promo-code dialogs through `HSGameDialogs`, independently of the remembered-dialog list. Explicit sessions, autosing and the dialog lock retain priority.
+
 - **Mod code that answers or fills dialogs.** All of it goes through `HSGameDialogs`, except where noted:
   - `act` (synchronous click, its dialogs answered): ambrosia slot loads by Auto-Loadout and the heater results' slot row (`#reloadLoadoutSlot`, Alert dismissed; the loadout is loaded synchronously, so Auto-Loadout's switch from its capture listener is in place before the game's code listener runs, whoever clicked), hepteract quick expand (Cap then Craft Max, Confirm OK and Alerts dismissed; refused while a dialog is open; the player's `#toggle35` is no longer changed), Add x10 (Prompt `10`, Alert dismissed), autosing's stop inside Exalt 2, autosing's Exalt exit at start (started inside an Exalt: a `window.confirm` asks the player first, then the active Exalt's icon is clicked, Confirm OK and Alert dismissed), Quick Import's slot reload.
   - A `prompt: { ok }` answer claims only the first Prompt of its `act`: e.g. Add x10's sum Prompt (calculator not maxed) is shown to the player.

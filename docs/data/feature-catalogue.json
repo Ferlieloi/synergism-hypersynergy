@@ -277,6 +277,18 @@
           ]
         },
         {
+          "id": "hide-promo-code-results",
+          "title": "Hide promo code results",
+          "where": "Settings → UI → Hide promo code results",
+          "summary": "Skip Daily and Add reward dialogs, and skip the Time game when Cx11 is maxed.",
+          "details": [
+            "Works from the header and the game's Settings buttons. Add still asks how many codes to use and, if required, its arithmetic question. Time still shows the timing game before Cx11 is maxed."
+          ],
+          "settings": [
+            "hidePromoCodeResults"
+          ]
+        },
+        {
           "id": "notification-opacity",
           "title": "Notification opacity",
           "where": "Settings → UI → Notification opacity",
@@ -305,6 +317,12 @@
         "src/mod/class/hs-modules/hs-loadout-icons/hs-header-loadout-icons.ts"
       ],
       "features": [
+        {
+          "id": "header-promo-codes",
+          "title": "Clickable promo codes",
+          "where": "Daily, Add and Time code counters in the game header",
+          "summary": "Redeem the corresponding code without opening the game's Settings tab."
+        },
         {
           "id": "header-editor",
           "title": "Header pencil and editor shortcut",

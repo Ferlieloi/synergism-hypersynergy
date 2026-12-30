@@ -1,5 +1,6 @@
 import { HSLogger } from "../hs-logger";
 import { HSHiddenDialogs, HSHideableDialogKind } from "./hs-hidden-dialogs";
+import { HSPromoCodeDialogs } from "./hs-promo-code-dialogs";
 
 export type HSDialogKind = 'confirm' | 'alert' | 'infoAlert' | 'prompt' | 'purchasePrompt';
 
@@ -133,6 +134,7 @@ export class HSGameDialogs {
     static init(): void {
         if (HSGameDialogs.#initialized) return;
         HSGameDialogs.#initialized = true;
+        HSPromoCodeDialogs.install();
 
         HSGameDialogs.#hookPatched = !!window.__HS_DIALOG_HOOK_PATCHED;
         window.__HS_dialogOrigin = (kind: HSDialogKind, firstArg?: unknown) => HSGameDialogs.#getOrigin(kind, firstArg);
@@ -267,10 +269,9 @@ export class HSGameDialogs {
                 origin = { autosing };
             } else {
                 const keys = HSHiddenDialogs.identify(kind, firstArg);
-                origin = { autosing, lockHeld: !!HSGameDialogs.#lockHolder };
+                origin = { autosing, lockHeld: !!HSGameDialogs.#lockHolder, text: firstArg };
                 if (keys) {
                     origin.keys = keys;
-                    origin.text = firstArg;
                 }
             }
             HSGameDialogs.#origins.add(origin);
@@ -326,11 +327,16 @@ export class HSGameDialogs {
                 // Prompts and PurchasePrompts: the mod can't guess their value
                 if (kind === 'confirm') answer = 'ok';
                 else if (kind === 'alert') answer = 'dismiss';
-            } else if (!origin.lockHeld && origin.keys && HSGameDialogs.#isHideable(kind)
-                && HSHiddenDialogs.isHidden(kind, origin.keys)) {
-                // A dialog the player chose to hide. Not while a run() holds the lock: that feature may read it
-                answer = kind === 'confirm' ? 'ok' : 'dismiss';
-                HSHiddenDialogs.onHidden(kind, origin.keys, origin.text);
+            } else if (!origin.lockHeld && HSGameDialogs.#isHideable(kind)) {
+                const promo = HSPromoCodeDialogs.answer(kind, origin.text);
+                if (promo) {
+                    answer = kind === 'confirm' ? 'ok' : 'dismiss';
+                    HSLogger.log(`Promo code ${kind} answered: ${promo}`, HSGameDialogs.#context);
+                } else if (origin.keys && HSHiddenDialogs.isHidden(kind, origin.keys)) {
+                    // A dialog the player chose to hide. Not while a run() holds the lock: that feature may read it
+                    answer = kind === 'confirm' ? 'ok' : 'dismiss';
+                    HSHiddenDialogs.onHidden(kind, origin.keys, origin.text);
+                }
             }
 
             if (answer === undefined || answer === 'show') {
@@ -465,6 +471,13 @@ export class HSGameDialogs {
         }
         // A session's dialog is answered by #answerShownByDom. Autosing with an older patcher: by auto-confirm
         if (HSGameDialogs.#autosingActive || HSGameDialogs.#claimsShown(kind)) return;
+        const promo = !HSGameDialogs.#lockHolder && HSPromoCodeDialogs.answer(kind, text);
+        if (promo) {
+            HSGameDialogs.#lastShownDialog = null;
+            (document.getElementById(HSGameDialogs.#domIds[kind].ok) as HTMLButtonElement | null)?.click();
+            HSLogger.log(`Promo code ${kind} answered: ${promo}`, HSGameDialogs.#context);
+            return;
+        }
         const keys = HSHiddenDialogs.identify(kind, text);
         // Not while a run() holds the lock: that feature may read the dialog
         if (!HSGameDialogs.#lockHolder && keys && HSHiddenDialogs.isHidden(kind, keys)) {

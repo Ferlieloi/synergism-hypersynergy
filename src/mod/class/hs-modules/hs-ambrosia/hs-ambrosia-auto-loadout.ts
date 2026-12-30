@@ -249,9 +249,12 @@ export class HSAmbrosiaAutoLoadout {
             // and Alerts (claimed through the click event). An instant answer only pays out with Cube Upgrade
             // Cx11 (cubeUpgrades[61]) at 100: below, the winning window is at least 6 s away, so it always loses.
             // Cx11 goes back to 0 at every singularity: checked at each click, the dialogs are shown meanwhile.
-            // Without the save (bookmarklet): always answered at once.
+            // When the promo-code setting is on, its translation-based policy handles the Time dialogs instead,
+            // including the bookmarklet (where the maxed-Cx11 message is the only safe evidence).
             const cx11Level = HSGlobal.exposedPlayer?.cubeUpgrades?.[61];
-            if (cx11Level === undefined || (cx11Level ?? 0) >= 100) {
+            if (HSSettings.getSetting('hidePromoCodeResults')?.isEnabled()) {
+                this.#switchLoadoutForCode(timeLoadoutBtn, timeLoadout);
+            } else if (cx11Level === undefined || (cx11Level ?? 0) >= 100) {
                 HSGameDialogs.act('autoLoadoutTime', { confirm: 'ok', alert: 'dismiss' }, () => this.#switchLoadoutForCode(timeLoadoutBtn, timeLoadout));
             } else {
                 HSUI.Notify('Auto-Loadout Time: Cx11 is not maxed, so the time code is shown for you to time it (an instant answer would always lose)', { notificationType: 'default' });

@@ -48,6 +48,7 @@ Code: `hs-core/header/hs-header-modules.ts`; patcher "header modules" patch (`__
   waits in `#headerTray` before the unlock entry is added (the cache throws over a missing id).
 - `unregister` (setting off, autosing) takes the module out of both layouts and the unlock map; its place stays noted.
 - Edit mode needs nothing from the mod: the game's capture listener swallows clicks inside modules.
+- Daily, Add and Time code modules redeem their codes with a click; see [promo codes](promo-codes.md).
 - **No "it's in the tray" notification any more** (`notifyIfInTray` and the settings'
   `byPlayer` are gone): the settings are switched from the edit mode's "[HS] Header" block, in front of the tray.
 - `register` sets `headerModuleLocked` itself: the game only re-checks locks at its next `revealStuff()` (a tab change,

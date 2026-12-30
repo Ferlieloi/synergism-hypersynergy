@@ -334,6 +334,19 @@
       "controlEnabledId": "hs-setting-hide-game-dialogs-notify-btn"
     }
   },
+  "hidePromoCodeResults": {
+    "settingName": "hidePromoCodeResults",
+    "settingDescription": "Hide promo code results",
+    "settingHelpText": "Hide Daily and Add reward dialogs, and skip the Time game and its rewards when Cx11 is maxed. Amount and arithmetic prompts, errors and the Time game before Cx11 is maxed still appear.",
+    "settingType": "boolean",
+    "enabled": false,
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "dialogs-notifications",
+      "controlPage": "ui",
+      "controlEnabledId": "hs-setting-hide-promo-code-results-btn"
+    }
+  },
   "compactChallengeText": {
     "settingName": "compactChallengeText",
     "settingDescription": "Compact progress text in the game's challenge modules",

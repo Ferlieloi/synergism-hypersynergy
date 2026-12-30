@@ -87,6 +87,21 @@ export class HSDialogIdentity {
         return HSDialogIdentity.#textByKey.get(key);
     }
 
+    /** Match a known translation at the start of a composite dialog, or the whole dialog by default. */
+    static matches(key: string, text: unknown, allowSuffix = false): boolean {
+        if (typeof text !== 'string') return false;
+        if (HSDialogIdentity.#lang !== HSDialogIdentity.#currentLang()) {
+            void HSDialogIdentity.ensureBuilt();
+            return false;
+        }
+        const template = HSDialogIdentity.getText(key);
+        if (!template) return false;
+        const chunks = template.split(/\{\{[^}]*\}\}/);
+        if (chunks.reduce((sum, chunk) => sum + HSDialogIdentity.#weight(chunk), 0) < HSDialogIdentity.MIN_FIXED_CHARS) return false;
+        const source = chunks.map(chunk => HSDialogIdentity.#escapeRegex(chunk)).join('[\\s\\S]*?');
+        return new RegExp(`^${source}${allowSuffix ? '(?=\\s|$)' : '$'}`).test(HSDialogIdentity.normalize(text));
+    }
+
     /**
      * The same plain text for a translation and for the dialog the game built from it. The game's i18next
      * post-processors (i18n.ts) change texts after the lookup: ColorText turns `<<color|text>>` into a span,

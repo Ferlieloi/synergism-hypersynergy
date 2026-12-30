@@ -44,6 +44,7 @@ export interface HSSettingsDefinition {
     // UI Settings
     hideGameDialogs: HideGameDialogsSetting;
     hideGameDialogsNotify: HideGameDialogsNotifySetting;
+    hidePromoCodeResults: HSSettingBase<boolean>;
     hiddenVanillaTabs: HiddenVanillaTabsSetting;
     editGameHeader: HSSettingBase<string>;
     compactChallengeText: HSSettingBase<boolean>;

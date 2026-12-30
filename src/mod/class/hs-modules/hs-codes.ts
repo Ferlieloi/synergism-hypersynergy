@@ -1,6 +1,7 @@
 import { HSGameDialogs } from "../hs-core/dialogs/hs-game-dialogs";
 import { HSElementHooker } from "../hs-core/hs-elementhooker";
 import { HSLogger } from "../hs-core/hs-logger";
+import { HSUI } from "../hs-core/hs-ui";
 import { HSModule, type HSModuleOptions } from "../hs-core/module/hs-module";
 import { HSModuleRegistry } from "../hs-core/module/hs-module-registry";
 
@@ -50,8 +51,53 @@ export class HSCodes extends HSModule {
         this.#codeBoxLabel = await HSElementHooker.HookElement<HTMLLabelElement>('#promptWrapper > #prompt > label') ?? undefined;
 
         this.#observe();
+        this.#hookHeaderCodes();
         await this.#hookCodeInfoRefresh();
         this.isInitialized = true;
+    }
+
+    // Keep the game's own code redemption and the settings buttons' Auto-Loadout listeners in one path.
+    #hookHeaderCodes(): void {
+        HSUI.injectStyle('#mainHeader:not(.headerEditMode) .hs-promo-code-button { cursor: pointer; }', 'hs-promo-code-header-css');
+        for (const code of ['daily', 'add', 'time'] as const) {
+            const header = document.getElementById(`${code}CodeHeader`);
+            const button = document.getElementById(`${code}Code`) as HTMLButtonElement | null;
+            if (!header || !button) continue;
+            const activate = () => {
+                if (header.closest('.headerEditMode') || header.closest('#headerTray')) return;
+                if (button.disabled || !HSGameDialogs.isQueueIdle() || HSModuleRegistry.getModule('HSAutosing')?.isAutosingActive()) {
+                    HSLogger.log(`Header ${code} code refused: button unavailable, dialog open or autosing active`, this.context);
+                    return;
+                }
+                // Daily already used and Add with no uses write their errors to the Settings info line,
+                // rather than opening a dialog. Refresh its hover text first so even a repeated error is visible.
+                const info = document.getElementById('promocodeinfo');
+                if (code !== 'time') button.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+                const before = info?.textContent;
+                button.click();
+                if (code !== 'time' && info?.textContent && info.textContent !== before && HSGameDialogs.isQueueIdle()) {
+                    void HSUI.Notify(info.textContent, { notificationType: 'warning' });
+                }
+            };
+            header.classList.add('hs-promo-code-button');
+            header.setAttribute('role', 'button');
+            header.setAttribute('aria-labelledby', button.id);
+            header.tabIndex = 0;
+            header.addEventListener('click', activate);
+            header.addEventListener('keydown', event => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                if (header.closest('.headerEditMode') || header.closest('#headerTray')) return;
+                event.preventDefault();
+                event.stopPropagation();
+            });
+            header.addEventListener('keyup', event => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                if (header.closest('.headerEditMode') || header.closest('#headerTray')) return;
+                event.preventDefault();
+                event.stopPropagation();
+                activate();
+            });
+        }
     }
 
     // The game writes the code info (#promocodeinfo) only on mouseover of the code buttons. When a code's dialogs
