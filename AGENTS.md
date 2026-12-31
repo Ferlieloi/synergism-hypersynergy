@@ -7,7 +7,7 @@ work with; people named elsewhere (Shewchou, Ferlieloi) are the maintainers.
 
 **Live mod version: 2.15.2a.** At the start of each new chat, compare this version with package.json and check the branch against Live master before editing. If the checkout is behind or on an older feature branch, preserve local work and start from the latest Live master in a clean checkout. Update this version alongside both package files on every Live release.
 
-HyperSynergism is an unofficial quality-of-life mod for the browser/Steam game [Synergism](https://synergism.cc/). It doesn't automate the game, apart from the opt-in autosing module.
+HyperSynergism is an unofficial quality-of-life mod for the browser/Steam game [Synergism](https://synergism.cc/). It doesn't generally automate the game; opt-in Auto-Sing and bounded conveniences such as Auto-craft Orbs are exceptions.
 
 - **Vanilla game source (read-only):** `node scripts/tools/update-game.cjs` clones or pulls the official repo into `local/game/SynergismOfficial-master`, fetches the live bundle into `local/game/out.js` and runs `patcher.js` on it. Use it for formulas, save-data shapes and DOM ids; never edit it. GitHub's `master` can be ahead of the deployed game. After a game update: `docs/game/updating.md`.
 - **`docs/` (committed):** `game/` how the game behaves, `features/` one file per feature with its rules and decisions, `dev/` procedures (`code.md`, `releasing.md`, `tricks.md`). The rest is the player website and wiki, generated from `docs/data/` (`feature-catalogue.json` and the players' guides in `guides/`): edit those, never the generated pages (`docs/dev/publishing-guide.md`; the site: `docs/features/website.md`, then `website-pages.md`). The site reads the mod's files (settings, the mod's icons), never the reverse: the mod's build reads nothing in `docs/`. People are named there (Shewchou, Ferlieloi), never "the user": each developer's agent would read that as its own user. No personal data.
@@ -86,6 +86,7 @@ Prefer the game's state (`HSGlobal.exposedPlayer`, GDS data) or signals it keeps
 - **Heater** (`hs-modules/hs-heater/`): Ambrosia loadout optimizer in a web worker, which can't import `HSLogger`. `docs/features/heater.md` (start there; also `heater-optimizer.md`).
 - **Hepteract Distributor**: many of its choices were reversed at least once; update the panel's `HELP_LINES` with it. `docs/features/hepteract-distributor.md`.
 - **Quark Ledger loadout** uses Auto-Sing's Quark slot for debt and opt-in settlement. Rules for expiry and preserving the active tree: `docs/features/quark-ledger.md`.
+- **Auto-craft Orbs** (`docs/features/auto-orbs.md`): opt-in, at game load/day reset, tops up to vanilla bonus cap with a hard 0.1% raw hepteract budget.
 - **Version check**: `compareVersionTags` and the release helper's `compareVersions` must sort the same way. `docs/features/version-check.md`.
 - **Backup**: a backup file is untrusted. `docs/features/backup.md`.
 - Others, one doc each in `docs/features/`: quickbars (`HSQuickbarManager`), GQ distributor, auto export, subtab memory, tools tab, platonic tooltip, Singularity search fields (perks, GQ, octeracts), log, Best Purple buys (`purple-advisor.md`).

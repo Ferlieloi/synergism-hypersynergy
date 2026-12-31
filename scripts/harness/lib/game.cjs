@@ -5,7 +5,7 @@ const http = require('node:http')
 const { once } = require('node:events')
 const path = require('node:path')
 const { paths, mustExist } = require('./env.cjs')
-const { sleep } = require('./cdp.cjs')
+const { sleep, trace, ignoreEvaluationError } = require('./cdp.cjs')
 
 // The live player object, exposed by the patcher under a Symbol key
 const PLAYER = 'window[window.symp]'
@@ -69,43 +69,44 @@ async function interceptGameServer(cdp, origin, { fallbacks = {}, blockExternal 
     cdp.on('Fetch.requestPaused', ({ requestId, request }) => {
         const url = new URL(request.url)
         if (blockExternal && url.origin === origin) {
-            cdp.send('Fetch.continueRequest', { requestId })
-            return
+            return cdp.send('Fetch.continueRequest', { requestId })
         }
         const key = request.method + ' ' + request.url.replace(/\?.*/, '')
         counts[key] = (counts[key] || 0) + 1
         if (blockExternal && url.hostname !== 'synergism.cc' && !url.hostname.endsWith('.synergism.cc')) {
-            cdp.send('Fetch.failRequest', { requestId, errorReason: 'NameNotResolved' })
-            return
+            return cdp.send('Fetch.failRequest', { requestId, errorReason: 'NameNotResolved' })
         }
         const hit = replies.find(([re]) => re.test(request.url))
-        if (request.method === 'OPTIONS') cdp.send('Fetch.fulfillRequest', { requestId, responseCode: 204, responseHeaders: cors })
-        else if (hit && request.method === 'GET') cdp.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [...cors, { name: 'Content-Type', value: 'application/json' }], body: hit[1] })
-        else cdp.send('Fetch.failRequest', { requestId, errorReason: 'NameNotResolved' })
+        if (request.method === 'OPTIONS') return cdp.send('Fetch.fulfillRequest', { requestId, responseCode: 204, responseHeaders: cors })
+        else if (hit && request.method === 'GET') return cdp.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [...cors, { name: 'Content-Type', value: 'application/json' }], body: hit[1] })
+        else return cdp.send('Fetch.failRequest', { requestId, errorReason: 'NameNotResolved' })
     })
     const patterns = (blockExternal ? ['http://*', 'https://*'] : ['*synergism.cc*'])
         .map(urlPattern => ({ urlPattern, requestStage: 'Request' }))
-    const enabled = await cdp.send('Fetch.enable', { patterns })
-    if (enabled.error) throw new Error(`Could not intercept browser requests: ${enabled.error.message}`)
+    await cdp.send('Fetch.enable', { patterns })
     return { counts, answered: replies.length }
 }
 
 // Presses OK on the queued dialog shown, if any. Returns what it did.
-const answerDialog = cdp => cdp.evaluate(`(() => { const box = document.getElementById('confirmationBox'); if (!box || getComputedStyle(box).display === 'none') return '';
-    const text = box.innerText.slice(0, 120); for (const id of ['ok_confirm', 'ok_alert', 'ok_prompt']) { const b = document.getElementById(id); if (b && b.offsetParent) { b.click(); return id + ': ' + text; } } return 'open: ' + text; })()`).catch(() => '')
+const answerDialog = (cdp, timeoutMs) => cdp.evaluate(`(() => { const box = document.getElementById('confirmationBox'); if (!box || getComputedStyle(box).display === 'none') return '';
+    const text = box.innerText.slice(0, 120); for (const id of ['ok_confirm', 'ok_alert', 'ok_prompt']) { const b = document.getElementById(id); if (b && b.offsetParent) { b.click(); return id + ': ' + text; } } return 'open: ' + text; })()`, timeoutMs).catch(error => { ignoreEvaluationError(error); return '' })
 
 // Waits for the game to finish loading. With synergism.cc blocked the game asks a PseudoCoin Confirm that holds the
 // loading screen, and a save imported with its offline time runs its offline progress first: both are answered here.
 // until: an extra condition (an expression). Throws when the game never gets there: a wait that gives up silently
 // makes a test "pass" on a game that never loaded.
 async function waitGameReady(cdp, { until = 'true', ms = 90000, onDialog = () => { } } = {}) {
+    trace(`Waiting for game readiness (up to ${ms} ms)`)
     const end = Date.now() + ms
+    const remaining = () => Math.max(1, end - Date.now())
     while (Date.now() < end) {
-        const answered = await answerDialog(cdp)
+        const answered = await answerDialog(cdp, remaining())
         if (answered) onDialog(answered)
-        await cdp.evaluate(`document.getElementById('exitOffline')?.offsetParent && document.getElementById('exitOffline').click()`).catch(() => { })
-        if (await cdp.evaluate(`!document.body.classList.contains('loading') && (${until})`).catch(() => false)) return
-        await sleep(300)
+        if (Date.now() >= end) break
+        await cdp.evaluate(`document.getElementById('exitOffline')?.offsetParent && document.getElementById('exitOffline').click()`, remaining()).catch(ignoreEvaluationError)
+        if (Date.now() >= end) break
+        if (await cdp.evaluate(`!document.body.classList.contains('loading') && (${until})`, remaining()).catch(ignoreEvaluationError)) { trace('Game ready'); return }
+        await sleep(Math.min(300, remaining()))
     }
     throw new Error('the game never finished loading' + (until !== 'true' ? ` (${until})` : ''))
 }
@@ -134,7 +135,9 @@ function withoutOfflineTime(base64) {
 async function importSave(cdp, base64, dir, { offline = false } = {}) {
     const file = path.join(dir, 'save.txt')
     fs.writeFileSync(file, offline ? base64 : withoutOfflineTime(base64))
+    trace('Importing save through file input')
     await cdp.setFiles('#importfile', [file])
+    trace('Save submitted to game')
 }
 
 // Writes an HS backup's modData (settings, strategies, slots...) and gamePrefs into localStorage, before the mod loads.
@@ -166,8 +169,11 @@ async function restoreModData(cdp, backup, { settings: overrides = {}, debugLogs
 
 // Injects build/hypersynergism.js as the loader would, and waits for the mod panel's settings
 async function injectMod(cdp) {
-    await cdp.evaluate(`new Promise(r => { window.HS_LOADER_INITIALIZED = true; const s = document.createElement('script'); s.src = '/mod.js'; s.onload = r; document.head.appendChild(s); })`)
+    trace('Injecting mod script')
+    await cdp.evaluate(`new Promise((resolve, reject) => { window.HS_LOADER_INITIALIZED = true; const s = document.createElement('script'); s.src = '/mod.js'; s.onload = resolve; s.onerror = () => reject(new Error('Could not load /mod.js')); document.head.appendChild(s); })`)
+    trace('Mod script loaded; waiting for settings panel')
     await cdp.waitFor(`!!document.querySelector('[id^="hs-setting-"]')`, 60000)
+    trace('Mod settings ready')
 }
 
 module.exports = { PLAYER, startGameServer, interceptGameServer, answerDialog, waitGameReady, readSaveFile, decodeSave, importSave, restoreModData, injectMod }

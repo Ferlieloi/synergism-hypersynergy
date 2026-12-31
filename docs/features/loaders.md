@@ -28,6 +28,12 @@ Sometimes Tampermonkey runs the userscript late (its own content script fetches 
 
 `__HS_LIMITED_MODE` keeps the userscript identity and reload setting, with bookmarklet game access for GDS and feature settings. A persistent orange notification replaces the success toast. It suggests Tampermonkey’s Dynamic mode when available and asks for browser and extension versions with console messages if the problem persists. Older mod bundles get a closable loader banner.
 
+## Browser: a script download failed
+
+A failed download of the bridge's loader script, the shared loader (`patcher.js`), the game bundle or the mod script triggers a page reload 1.5 s later, up to three automatic reloads in total. The console retains the original error (and URL where available); the page shows the failing stage and retry count. After the third reload fails, or if session storage is unavailable, the banner is closable and asks for a manual refresh. The download budget (`hs-loader-download-reloads` in `sessionStorage`) is separate from the late-start budget, has no time expiry, and is cleared when the mod script loads or the retries are exhausted. The game may remain running without the mod if the mod script fails. Script evaluation, patching and initialization errors are not download failures and do not trigger this recovery. The existing late-start setting only controls late-start reloads. Steam's download behavior is unchanged.
+
+Previously installed bridge scripts cannot recover their own download until replaced; they still get recovery for later download stages from the updated bootstrap and patcher. The bridge metadata version is unchanged so players' edited repository/version choices are not overwritten.
+
 ## How patchBundle finds and reports its patches
 
 - **Writing a patch.** Anchor it on what the code does: string literals (translation keys, ids like `"Exalt9x1"`) and

@@ -3,6 +3,7 @@ import { HSGlobal } from "../../hs-core/hs-global";
 import { HSLogger } from "../../hs-core/hs-logger";
 import { HSModuleRegistry } from "../../hs-core/module/hs-module-registry";
 import { HSUI } from "../../hs-core/hs-ui";
+import { escapeLogText } from '../../hs-utils/hs-escape';
 import { HSUtils } from "../../hs-utils/hs-utils";
 import { HSGameDialogs } from "../../hs-core/dialogs/hs-game-dialogs";
 
@@ -28,6 +29,7 @@ interface HSQuickImportSummary {
 export class HSAmbrosiaQuickImport {
     #context: string;
     #slots: HSAmbrosiaSlots;
+    #quickImportBusy = false;
 
     // Import through the game's dialogs (no exposedPlayer): up to 16 lines, each waiting up to ~1.5 s for its dialogs
     static readonly #GAME_IMPORT_TIME_LIMIT_MS = 120000;
@@ -125,13 +127,84 @@ export class HSAmbrosiaQuickImport {
     }
 
     async #handleQuickImport() {
-        let text: string | undefined;
+        if (this.#quickImportBusy) {
+            HSLogger.warn('Quick Import refused: another import is in progress.', this.#context);
+            return;
+        }
+        this.#quickImportBusy = true;
         try {
-            text = await navigator.clipboard.readText();
-            // clipboard length hidden
+            let text: string | undefined;
+            try {
+                text = await navigator.clipboard.readText();
+            } catch (error) {
+                HSLogger.warn(`Quick Import: clipboard read blocked or unavailable (${escapeLogText(String(error))}). Offering manual paste.`, this.#context);
+                text = await this.#requestManualPaste();
+            }
+            if (text !== undefined) await this.#importText(text);
+        } finally {
+            this.#quickImportBusy = false;
+        }
+    }
 
-            if (!text || typeof text !== 'string') {
-                HSUI.Notify('Clipboard does not contain valid loadout data', {
+    /** The browser may deny clipboard.readText (e.g. Firefox or blocked site permissions). */
+    #requestManualPaste(): Promise<string | undefined> {
+        return new Promise(resolve => {
+            const dialog = document.createElement('dialog');
+            dialog.id = 'hs-quick-import-paste';
+            dialog.setAttribute('aria-labelledby', 'hs-quick-import-paste-title');
+            Object.assign(dialog.style, {
+                background: '#202020', color: '#eee', border: '1px solid #888', padding: '20px',
+                width: '550px', maxWidth: '90vw', boxSizing: 'border-box', margin: 'auto', textAlign: 'left'
+            });
+            dialog.innerHTML = `
+                <h3 id="hs-quick-import-paste-title">Quick Import: clipboard access blocked</h3>
+                <p>Your browser did not allow automatic clipboard reading. Paste your loadouts below with Ctrl+V (Cmd+V on Mac), or allow clipboard access if your browser offers that site permission.</p>
+                <label for="hs-quick-import-text">Loadouts (one per line)</label>
+                <textarea id="hs-quick-import-text" rows="7" style="width:100%;box-sizing:border-box;resize:vertical" autofocus></textarea>
+                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
+                    <button type="button" class="hs-paste-cancel">Cancel</button>
+                    <button type="button" class="hs-paste-import">Import</button>
+                </div>`;
+            const field = dialog.querySelector<HTMLTextAreaElement>('textarea')!;
+            let settled = false;
+            const finish = (text?: string) => {
+                if (settled) return;
+                settled = true;
+                dialog.remove();
+                if (text === undefined) HSLogger.log('Quick Import manual paste cancelled.', this.#context);
+                resolve(text);
+            };
+            dialog.querySelector('.hs-paste-cancel')?.addEventListener('click', () => finish());
+            dialog.querySelector('.hs-paste-import')?.addEventListener('click', () => finish(field.value));
+            dialog.addEventListener('cancel', event => { event.preventDefault(); finish(); });
+            dialog.addEventListener('close', () => finish());
+            document.body.append(dialog);
+            try { dialog.showModal(); }
+            catch {
+                HSUI.Notify('Clipboard access blocked. Allow clipboard access or use the game import button.', { notificationType: 'error' });
+                finish();
+            }
+        });
+    }
+
+    /** The heater already owns the text, so its Import All does not need the clipboard. */
+    async importText(text: string): Promise<void> {
+        if (this.#quickImportBusy) {
+            HSLogger.warn('Quick Import refused: another import is in progress.', this.#context);
+            HSUI.Notify('Another Quick Import is in progress.', { notificationType: 'warning' });
+            return;
+        }
+        this.#quickImportBusy = true;
+        try { await this.#importText(text); }
+        finally { this.#quickImportBusy = false; }
+    }
+
+    async #importText(text: string): Promise<void> {
+        try {
+
+            if (!text.trim()) {
+                HSLogger.warn('Quick Import refused: no loadout data.', this.#context);
+                HSUI.Notify('No loadout data to import', {
                     notificationType: 'warning'
                 });
                 return;
@@ -142,6 +215,7 @@ export class HSAmbrosiaQuickImport {
 
             // Validate we have between 1 and 16 loadouts
             if (lines.length === 0 || lines.length > 16) {
+                HSLogger.warn(`Quick Import refused: invalid number of loadout lines (${lines.length}).`, this.#context);
                 HSUI.Notify(`Invalid number of loadouts: ${lines.length}. Expected 1 - 16.`, {
                     notificationType: 'warning'
                 });
@@ -165,12 +239,13 @@ export class HSAmbrosiaQuickImport {
             // summary: imported/skipped/failed
             if (isSingleLoadout && importedCount === 0 && failures.length === 1) {
                 // One line: its reason fits in the notification
+                HSLogger.warn(`Quick Import refused: ${escapeLogText(failures[0].reason)}`, this.#context);
                 HSUI.Notify(`Quick Import failed: ${failures[0].reason}`, { notificationType: 'warning' });
             } else if (failures.length > 0) {
                 const failureSummary = failures.map(f => `#${f.index}: ${f.reason}`).join('; ');
                 // Short user-facing notification; detailed info logged for debugging
                 HSUI.Notify(`Imported ${importedCount} loadout(s); ${failures.length} failed (see logs)`, { notificationType: 'warning' });
-                HSLogger.debug(() => `Quick Import detailed failures: ${failureSummary}`, this.#context);
+                HSLogger.warn(`Quick Import detailed failures: ${escapeLogText(failureSummary)}`, this.#context);
             } else if (isSingleLoadout && importedCount === 1 && singleSlotNumber !== undefined) {
                 HSUI.Notify(`Loadout imported to slot ${singleSlotNumber}`, { notificationType: 'success' });
             } else {
@@ -184,9 +259,9 @@ export class HSAmbrosiaQuickImport {
                         ? err
                         : 'Unknown error';
 
-            HSLogger.error(`Quick Import failed: ${msg}`, this.#context);
+            HSLogger.error(`Quick Import failed: ${escapeLogText(msg)}`, this.#context);
             // Log detailed error context for debugging
-            HSLogger.debug(() => `Quick Import exception message: ${msg}; clipboardLen=${text?.length ?? 'n/a'}`, this.#context);
+            HSLogger.debug(() => `Quick Import exception message: ${escapeLogText(msg)}; clipboardLen=${text?.length ?? 'n/a'}`, this.#context);
 
             HSUI.Notify('Quick Import failed', { notificationType: 'error' });
         }

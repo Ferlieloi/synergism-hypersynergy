@@ -301,6 +301,9 @@ export class HSSettingActions {
             (mod) => mod.disableAutomationQuickbar()
         ),
 
+        compactQuarkHeaderAction: async (params: HSSettingActionParams) => {
+            document.documentElement.classList.toggle('hs-compact-quark-header', params.disable !== true);
+        },
         matchOcteractIconSizeAction: async (params: HSSettingActionParams) => {
             document.documentElement.classList.toggle('hs-match-octeract-icon-size', params.disable !== true);
         },

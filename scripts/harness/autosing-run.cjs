@@ -77,6 +77,7 @@ const P = game.PLAYER
 
         // Clicked, not set from SETTINGS: a backup older than the setting doesn't hold it
         if (process.env.STEP_TIMINGS !== '0') await evaluate(`document.querySelector('#hs-setting-auto-sing-step-timings-btn.hs-disabled')?.click()`)
+        await evaluate(`document.querySelector('#hs-setting-autosing-quark-warning:not(.hs-disabled)')?.click()`)
         note('start autosing')
         await evaluate(`document.getElementById('hs-setting-auto-sing-enabled').click()`)
         if (process.env.HEAT === '1') await heatRoutine(cdp, out)

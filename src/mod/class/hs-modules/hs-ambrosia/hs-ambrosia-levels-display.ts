@@ -125,7 +125,7 @@ export class HSAmbrosiaLevelsDisplay {
             if (prices && prices.level < prices.maxLevel) {
                 const format = (cost: number) => target.kind === 'blue'
                     ? `◊ ${this.#costFormat.format(cost)} Amb` : `❖ ${this.#costFormat.format(cost)} rAmb`;
-                main = lines(format(prices.next), format(prices.cost), prices.next === prices.cost);
+                main = JSON.stringify(`To max · ${format(prices.cost)} [HS]`);
             }
         }
         if (helper && target && target.kind !== 'red' && HSSettings.getSetting('showEnchantmentRedCost').isEnabled()) {

@@ -128,6 +128,12 @@ None of them writes `player.headerLayouts` (checked at the merge). All per brows
   (a grid stat's box centred with its content at its start; a stack stretched with its content at the top). A click
   on the pressed button clears it. Rejected: Center storing nothing (players click Center to really centre a short
   text). With Half and no vertical stored, Top shows pressed (it is applied).
+- **Compact quark modules**: Quarks and Golden Quarks use their content width instead of the game's 150px minimum,
+  reserving 8 digits plus the icon gap at the value's font size to avoid bouncing between ordinary scientific
+  notation values. Wide modules keep their selected span and width; fixed grid columns are unchanged. The setting
+  `compactQuarkHeader` (on by default, class `hs-compact-quark-header` on `<html>`) only changes placed modules,
+  not the tray. Explicit Right alignment also aligns the icon/value within each currency row (alone or in a stack),
+  even with compact width off. With no alignment selected and the setting off, the game's appearance is unchanged.
 - **Aligned button groups** (Live v2.14.7): a stack of the game's reset buttons (`.headerStackRow`) with a cell
   alignment becomes a wrapping flex row of its visible buttons in their saved order, 5px apart (Center spaces them
   evenly, `space-around`), a live preview in edit mode. A button dropped into an aligned group goes before the button

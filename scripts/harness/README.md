@@ -89,6 +89,13 @@ node scripts/harness/c15-push.cjs save.txt 30 plans.json --trace=timing.json
 node scripts/harness/c15-push.cjs save.txt 30 plans.json --trace=timing.json --no-final-sac
 ```
 
+## Concurrent runs and stalled browsers
+
+- In parallel (including from another coding chat), use different `PORT`, `HTTP_PORT` and `TAG` values where the script supports them. Fixed-profile scripts must run sequentially, or use separate worktrees. A worktree isolates output and profiles, not TCP ports or CPU/RAM. The C15 simulator already uses ephemeral ports and per-run profiles. Never run two fresh launches against the same profile.
+- If a run stalls, check the `[harness]` lines on stderr: browser PID, DevTools port, navigation, game readiness, file import and mod injection. DevTools errors name the failed command and its request ID without printing request data. Only stop a process you own, by PID.
+- Page discovery and WebSocket startup share a 30-second budget (`HS_CDP_STARTUP_MS`). DevTools requests have a 60-second default limit (`HS_CDP_REQUEST_MS`); increase it deliberately for slow runs. `waitFor` and `waitGameReady` also enforce their own deadlines. A disconnect rejects pending commands immediately, and a protocol error is reported rather than treated as success.
+- Concurrent browser runs may still slow each other down, especially benchmarks. Run them sequentially for comparable timing. The debug-port preflight detects an occupied port, but is not a reservation: do not launch two runs with the same port at the same time.
+
 ## Pitfalls
 
 - **A leftover Chrome on a debug port** gets driven instead of the new one: the scripts refuse to start then. Stop it
