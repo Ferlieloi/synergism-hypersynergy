@@ -3,14 +3,23 @@
 // allows 60 requests per hour per IP, shared with the developer's own browser.
 const { spawn, execFileSync } = require('node:child_process')
 const fs = require('node:fs')
+const net = require('node:net')
+const { once } = require('node:events')
+const { trace } = require('./cdp.cjs')
 const { chromePath } = require('./env.cjs')
 
 const BLOCKED_HOSTS = '--host-resolver-rules=MAP synergism.cc ~NOTFOUND, MAP *.synergism.cc ~NOTFOUND, MAP api.github.com ~NOTFOUND'
 
 async function launchChrome({ port, profile, width = 1600, height = 1000, args = [], fresh = false }) {
     // A leftover Chrome on the debug port would be driven instead of this one
-    if (port && await fetch(`http://127.0.0.1:${port}/json`).then(() => true, () => false)) {
-        throw new Error(`port ${port} already in use: a leftover Chrome? Stop it by its PID`)
+    if (port) {
+        const probe = net.createServer(socket => socket.destroy())
+        try {
+            probe.listen({ port, host: '127.0.0.1', exclusive: true })
+            await once(probe, 'listening')
+        } catch (error) {
+            throw new Error(`Cannot use debug port ${port} (${error.code ?? error.message}). Choose a different PORT for concurrent runs.`)
+        } finally { if (probe.listening) await new Promise(resolve => probe.close(resolve)) }
     }
     // An old profile holds the last run's save: the game would run its offline progress at load, before any import
     if (fresh) {
@@ -24,12 +33,22 @@ async function launchChrome({ port, profile, width = 1600, height = 1000, args =
         '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
         ...args, 'about:blank',
     ], { stdio: 'ignore', detached: process.platform !== 'win32' })
+    await once(proc, 'spawn')
+    trace(`Started browser PID ${proc.pid} (debug port ${port || 'automatic'})`)
+    proc.once('exit', (code, signal) => trace(`Browser PID ${proc.pid} exited (${signal ?? code})`))
     // The whole tree: Chrome's child processes outlive a plain kill
     const kill = () => {
+        if (proc.exitCode !== null || proc.signalCode !== null) return
         try {
-            if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' })
+            if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore', timeout: 10000 })
             else process.kill(-proc.pid, 'SIGKILL')
-        } catch { }
+        } catch (error) {
+            if (proc.exitCode === null && proc.signalCode === null) {
+                trace(`Could not confirm cleanup of browser PID ${proc.pid}: ${error.message}`)
+                // Do not keep the harness alive solely because its browser could not be reaped.
+                proc.unref()
+            }
+        }
     }
     return { pid: proc.pid, port, kill }
 }
