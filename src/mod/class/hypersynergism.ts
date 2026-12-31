@@ -100,7 +100,7 @@ export class Hypersynergism {
             );
             window.__HS_LIMITED_NOTICE_SHOWN = true;
         } else {
-            void HSUI.Notify(`Hypersynergism v${HSGlobal.General.currentModVersion} loaded`, {
+            void HSUI.Notify(`Hypersynergism v${HSGlobal.General.displayModVersion} loaded`, {
                 position: 'top',
                 notificationType: "success"
             });
@@ -327,7 +327,7 @@ export class Hypersynergism {
         const hsui = HSModuleRegistry.getModule('HSUI');
 
         if (hsui) {
-            hsui.updateTitle(`Hypersynergism v${HSGlobal.General.currentModVersion}`);
+            hsui.updateTitle(`Hypersynergism v${HSGlobal.General.displayModVersion}`);
 
             HSToolsTab.build(hsui);
             HSSettingsUI.buildTab(hsui, HSSettings.getUIDependencies());

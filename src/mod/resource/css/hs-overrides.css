@@ -18,3 +18,22 @@
 #hs-red-progress-text {
    display: none;
 }
+
+/* Match the native Appearance controls on the header and tab editor buttons. */
+html.hs-style-edit-buttons .appearanceSettings .appearanceSetting:has(> button + button) {
+   display: grid;
+   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+html.hs-style-edit-buttons .appearanceSettings .appearanceSetting:has(> button + button)::before {
+   content: 'Edit layout';
+   grid-column: 1 / -1;
+   color: var(--pink-color);
+}
+
+html.hs-style-edit-buttons .appearanceSettings .appearanceSetting:has(> button + button) > button {
+   border: 2px solid var(--white-color);
+   width: 100%;
+   min-width: 0;
+   margin: auto 0 0;
+}

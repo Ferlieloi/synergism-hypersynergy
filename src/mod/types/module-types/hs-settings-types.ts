@@ -59,6 +59,7 @@ export interface HSSettingsDefinition {
     autoDismissOfflinePopup: AutoDismissOfflinePopupSetting;
     reloadOnLateLoaderStart: ReloadOnLateLoaderStartSetting;
     rememberSubtabs: RememberSubtabsSetting;
+    styleEditButtons: HSSettingBase<boolean>;
     statsForNerdsGroups: HSSettingBase<boolean>;
     singularitySearch: SingularitySearchSetting;
 

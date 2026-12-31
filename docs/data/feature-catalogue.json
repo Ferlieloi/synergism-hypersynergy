@@ -321,7 +321,22 @@
           "id": "header-promo-codes",
           "title": "Clickable promo codes",
           "where": "Daily, Add and Time code counters in the game header",
-          "summary": "Redeem the corresponding code without opening the game's Settings tab."
+          "summary": "Redeem the corresponding code without opening the game's Settings tab.",
+          "details": [
+            "Click a code counter to redeem it. Unavailable codes still report an error, and clicking does not redeem a code while editing the header."
+          ]
+        },
+        {
+          "id": "appearance-edit-buttons",
+          "title": "Styled editor buttons",
+          "where": "Game Settings, Appearance",
+          "summary": "Match Edit header and Edit tabs to the other Appearance buttons.",
+          "details": [
+            "The buttons sit side by side under an Edit layout title and use the same theme-aware border as the surrounding controls. Disable the setting to restore the original style."
+          ],
+          "settings": [
+            "styleEditButtons"
+          ]
         },
         {
           "id": "header-editor",

@@ -120,6 +120,10 @@ export class HSSettingActions {
             await HSHeaderEditSettings.openEditor();
         },
 
+        styleEditButtonsAction: async (params: HSSettingActionParams) => {
+            document.documentElement.classList.toggle('hs-style-edit-buttons', params.disable !== true);
+        },
+
         compactChallengeTextAction: async (params: HSSettingActionParams) => {
             HSHeaderChallengeProgress.setEnabled(params.disable !== true);
         },

@@ -78,6 +78,7 @@ settings sync; no patcher feature.
   the top. Mobile not checked.
 
 ### Edit button
+- **Settings > Appearance:** `styleEditButtons` (UI > Header & tabs, on by default) places the game's header and tab edit buttons side by side under an Edit layout title with the native theme-aware borders. Off leaves the original game styling.
 - A faint ✎ right of the mod icon (`#hs-header-edit-button`, fixed at left 48px / top 10px, 18×35px, opacity 0.3, 1
   on hover) that opens edit mode through `HSHeaderEditSettings.openEditor()` (also the panel's "Edit game header"
   button): many players don't know the game's header can be edited. Right of the mod icon, not under it (over the

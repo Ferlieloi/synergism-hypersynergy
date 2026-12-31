@@ -20,6 +20,7 @@ interface HSGlobalRelease {
 
 interface HSGlobalGeneral {
     currentModVersion: string;
+    readonly displayModVersion: string;
     isModFullyLoaded: boolean;
     modGithubUrl: string;
     modWebsiteUrl: string;
@@ -119,6 +120,7 @@ interface IHSGlobal {
 
 // Build-time injected by esbuild via `define`.
 declare const HS_BUILD_VERSION: string;
+declare const HS_DEV_BUILD: boolean;
 
 /**
  * Class: HSGlobal
@@ -155,6 +157,8 @@ export const HSGlobal: IHSGlobal = class {
     static General = {
         // Version number bumping should be done in package.json.version
         currentModVersion: (typeof HS_BUILD_VERSION !== 'undefined') ? HS_BUILD_VERSION : '0.0.0',
+        // The local build is recognizable in the UI without changing release tags or request headers.
+        get displayModVersion() { return this.currentModVersion + (typeof HS_DEV_BUILD !== 'undefined' && HS_DEV_BUILD ? ' local' : ''); },
         isModFullyLoaded: false,
 
         get modGithubUrl() { return `https://github.com/${HSGlobal.Release.githubOwner}/synergism-hypersynergy/`; },

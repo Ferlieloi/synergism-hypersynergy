@@ -463,6 +463,20 @@
       "controlEnabledId": "hs-setting-singularity-header-elevator-btn"
     }
   },
+  "styleEditButtons": {
+    "settingName": "styleEditButtons",
+    "settingDescription": "Style header and tab edit buttons",
+    "settingHelpText": "Match the Edit header and Edit tabs buttons to the other Appearance controls in the game's Settings tab.",
+    "settingType": "boolean",
+    "enabled": true,
+    "settingAction": "styleEditButtonsAction",
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "header-tabs",
+      "controlPage": "ui",
+      "controlEnabledId": "hs-setting-style-edit-buttons-btn"
+    }
+  },
   "rememberSubtabs": {
     "settingName": "rememberSubtabs",
     "settingDescription": "Remember last used subtab",

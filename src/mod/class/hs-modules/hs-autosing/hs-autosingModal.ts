@@ -792,7 +792,7 @@ export class HSAutosingModal {
         // Set static stats DOM fields once
         this.#setTextEl(this.#singTargetSpan,    `S${this.#singTarget}`);
         this.#setTextEl(this.#singHighestSpan,   `S${this.#singHighest}`);
-        this.#setTextEl(this.#footerVersionSpan, `v${this.#modVersion}`);
+        this.#setTextEl(this.#footerVersionSpan, `v${HSGlobal.General.displayModVersion}`);
         this.#setTextEl(this.#footerStrategySpan, this.#strategyName);
         this.#setTextEl(this.#footerLoadoutsSpan, this.#loadoutsOrder.join(', '));
         if (exposureParts) this.#showPatchState(exposureParts);
