@@ -114,7 +114,7 @@ See purchased levels, remaining costs and totals for Golden Quarks, Octeracts, R
 **Where:** HS menu > Tools > Upgrade Costs
 
 - Select a category and use Hide maxed to see what remains. Synthesis estimates use your current rates.
-- Under Quality of Life > Ambrosia, choose which next-level and maximum costs appear in upgrade tooltips.
+- Under Quality of Life > Ambrosia, toggle total remaining costs on Ambrosia and Red Ambrosia upgrades, or next-level and total synthesis costs on Purple Ambrosia upgrades and enchantments.
 - In the same settings, turn off Heater spending on zero-Blueberry modules to keep spare Ambrosia on the next run.
 
 **Related settings:** [Show Ambrosia and Red Ambrosia upgrade costs](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#showAmbrosiaUpgradeCosts) · [Show synthesis costs on upgrades and enchantments](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#showEnchantmentRedCost)
@@ -231,6 +231,16 @@ Preserves useful alert results without reopening a modal.
 
 **Related settings:** [Show as notifications](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hideGameDialogsNotify)
 
+### Hide promo code results
+
+Skip Daily and Add reward dialogs, and skip the Time game when Cx11 is maxed.
+
+**Where:** Settings → UI → Hide promo code results
+
+- Works from the header and the game's Settings buttons. Add still asks how many codes to use and, if required, its arithmetic question. Time still shows the timing game before Cx11 is maxed.
+
+**Related settings:** [Hide promo code results](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hidePromoCodeResults)
+
 ### Notification opacity
 
 Makes the game's notifications less intrusive.
@@ -246,6 +256,24 @@ Makes the game's notifications less intrusive.
 Open the game's header editor with the pencil beside the mod icon, or Settings → UI → Edit game header. HS options live beside the game's module tray, not in a separate quickbar settings page.
 
 **Sources for this category:** [header-edit-mode.md](https://github.com/Ferlieloi/synergism-hypersynergy/blob/master/docs/features/header-edit-mode.md) · [header-elevator.md](https://github.com/Ferlieloi/synergism-hypersynergy/blob/master/docs/features/header-elevator.md) · [header-loadouts.md](https://github.com/Ferlieloi/synergism-hypersynergy/blob/master/docs/features/header-loadouts.md) · [header-modules.md](https://github.com/Ferlieloi/synergism-hypersynergy/blob/master/docs/features/header-modules.md) · [hs-header-keep-on-import.ts](https://github.com/Ferlieloi/synergism-hypersynergy/blob/master/src/mod/class/hs-core/header/hs-header-keep-on-import.ts) · [hs-header-loadout-icons.ts](https://github.com/Ferlieloi/synergism-hypersynergy/blob/master/src/mod/class/hs-modules/hs-loadout-icons/hs-header-loadout-icons.ts)
+
+### Clickable promo codes
+
+Redeem the corresponding code without opening the game's Settings tab.
+
+**Where:** Daily, Add and Time code counters in the game header
+
+- Click a code counter to redeem it. Unavailable codes still report an error, and clicking does not redeem a code while editing the header.
+
+### Styled editor buttons
+
+Match Edit header and Edit tabs to the other Appearance buttons.
+
+**Where:** Game Settings, Appearance
+
+- The buttons sit side by side under an Edit layout title and use the same theme-aware border as the surrounding controls. Disable the setting to restore the original style.
+
+**Related settings:** [Style header and tab edit buttons](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#styleEditButtons)
 
 ### Header pencil and editor shortcut
 
@@ -317,6 +345,9 @@ Aligns cell content left, center or right, and top, center or bottom.
 - Choices are remembered separately for desktop and mobile by cell position.
 - Click the selected alignment again to remove the override and restore the game's layout.
 - Stacked reset-button groups wrap in their saved order and honor the cell's horizontal alignment.
+- Quark and Golden Quark rows honor Right alignment, even when stacked. Under Layout, turn on Compact quark modules to reduce their width.
+
+**Related settings:** [Compact quark modules](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#compactQuarkHeader)
 
 ### Half-height cells
 
@@ -721,6 +752,24 @@ Spends stock so final hepteract balances follow your configured ratios.
 
 **Related settings:** [Hepteract Distributor](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#enableHepteractDistributor) · [Distribute on manual ascension](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hepteractDistributorOnAscension) · [Hepteract Distributor saved ratios](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hepteractDistributorRatios) · [Hepteract Distributor panel open](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hepteractDistributorOpen)
 
+### Hepteract Optimiser
+
+Plan your next ascension and purchases to reach the AOAG rune sooner, then grow Hepteract income.
+
+**Where:** Hepteract Forge → Distributor → Optimiser
+
+- Start the optimiser to see a suggested ascension time, corruption level and spending plan. It recalculates from your actual balance when you ascend.
+- Auto-buy can spend the full wallet after a manual Ascend or Shift+A with C10. This includes crafting resets. You decide when to ascend, push challenges and buy the rune.
+- From S10, Auto-buy includes Smart open on supported game builds. It opens surplus cubes while keeping Ambrosia holding bonuses.
+- Without instant Powder, select Last ascension of the day before your final manual reward to price Orbs for midnight.
+- Workers defaults to Auto. Choose a lower number to leave more CPU time for the game.
+
+**Availability and limits**
+
+- Auto-buy requires a patched game and at least one singularity. EX7 supports advice only. Post-AOAG planning is for ordinary runs.
+
+**Related settings:** [Hepteract optimiser workers](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hepteractOptimiserWorkers)
+
 ### Keep a scaling Hepteract reserve
 
 Sets aside stock before Orbs and ratio-based crafting.
@@ -731,6 +780,21 @@ Sets aside stock before Orbs and ratio-based crafting.
 - Leave the field empty to keep nothing. The reserve is fixed once for the current distribution.
 
 **Related settings:** [Hepteract Distributor: hepteracts never spent, as how many powers of ten below the stock's own](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hepteractDistributorKeep)
+
+### Auto-craft Overflux Orbs
+
+Tops up Orbs to the base Cube-to-Quark bonus cap after game load and daily reset.
+
+**Where:** Settings → QoL → Hepteracts
+
+- Uses at most 0.1% of the current raw Hepteract balance per trigger. If the stock cannot reach the cap, it crafts only what fits.
+- The target follows highest Singularity: 1e78 at S100–199 and 1e88 at S200+. Off by default.
+
+**Availability and limits**
+
+- Requires the patched game with dialog hook and an unlocked Forge. Waits for AutoSing, the Distributor and player dialogs to finish.
+
+**Related settings:** [Auto-craft Orbs](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#autoCraftOrbs)
 
 ### Buy Overflux Orbs first
 
@@ -908,7 +972,7 @@ Imports one to sixteen newline-separated loadouts from the clipboard.
 
 **Availability and limits**
 
-- Clipboard read access is required. Importing into the active slot reloads its tree, resetting Ambrosia bar progress. For bookmarklet players, importing is refused while AutoSing runs.
+- If automatic clipboard reading is blocked, paste the loadouts into the manual import window instead. Importing into the active slot reloads its tree, resetting Ambrosia bar progress. For bookmarklet players, importing is refused while AutoSing runs.
 
 ### Keep Ambrosia upgrade levels visible
 
@@ -1189,6 +1253,7 @@ Repeats singularities according to an editable strategy and farming target.
 **Where:** Settings → Auto-Sing → Start/Stop Auto-Sing
 
 - Choose the singularity to farm and a strategy appropriate to your save. Start validates the required game state and settings.
+- New runs warn that AutoSing is no longer useful for farming Quarks. Don't show again disables future warnings; restore them in Auto-Sing settings.
 - AutoSing manages progression, the AOAG phase, end-of-singularity actions and the Exalt entry/exit used by its farming cycle.
 - It restores the player's accessible tab/subtab after its own navigation; importing another save stops AutoSing.
 - It keeps its speed when the game is in another tab. Chrome's Energy Saver can still freeze a hidden tab after 5 minutes: turn it off in chrome://settings/performance, or keep the game window in view.
@@ -1200,7 +1265,7 @@ Repeats singularities according to an editable strategy and farming target.
 - Intended for S216+ after completing EXALT6 at least once. The code refuses a highest singularity below 40, warns below 216, and expects EXALT2 access for its cycle. A supplied strategy is not guaranteed to finish on every save.
 - For bookmarklet players, AutoSing writes its target into the game's Elevator target and leaves it there after the run.
 
-**Related settings:** [Start/Stop Auto-Sing (S216+)](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#startAutosing) · [Singularity to farm](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#singularityNumber)
+**Related settings:** [Start/Stop Auto-Sing (S216+)](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#startAutosing) · [Show Quark farming warning](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#autosingQuarkWarning) · [Singularity to farm](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#singularityNumber)
 
 ### Pause, resume, restart, stop and Finish & Stop
 

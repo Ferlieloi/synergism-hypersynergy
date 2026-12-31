@@ -27,6 +27,140 @@
   ],
   "entries": [
     {
+      "id": "live-2.16.0",
+      "version": "2.16.0",
+      "channel": "live",
+      "repository": "Ferlieloi/synergism-hypersynergy",
+      "commit": "0e8729b3ea18f55d5ba225ba63679996ae984095",
+      "previous_commit": "b245da9d81295faad5ce70d61907310dfa982637",
+      "date": "2026-12-31",
+      "date_kind": "published",
+      "status": "published",
+      "release_url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.16.0",
+      "sources": [
+        {
+          "label": "Published release",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.16.0"
+        },
+        {
+          "label": "Git tag",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/tree/v2.16.0"
+        },
+        {
+          "label": "Release build",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/commit/0e8729b3ea18f55d5ba225ba63679996ae984095"
+        }
+      ],
+      "notes": [],
+      "changes": [
+        {
+          "type": "added",
+          "text": "Open Hepteract Forge → Distributor → Optimiser for a suggested ascension time, corruption level and purchase plan. The optimiser aims to reach the AOAG rune sooner, then compares 24-hour Hepteract gains in ordinary runs.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/a51103a59d579f4642824a8204fe53a21622df41"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "See when to revisit C11–C14 or push C15. You control challenges, sacrifices and progression ascensions. EX7 offers advice only.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/a51103a59d579f4642824a8204fe53a21622df41"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Opt into Auto-buy to reprice and carry out purchases after Ascend or Shift+A with C10. It can use crafting resets and the full wallet, independent of Ratios and Keep. Last Auto-buy shows what happened.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/a51103a59d579f4642824a8204fe53a21622df41"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "From S10, Auto-buy includes Smart open on supported game builds. It opens surplus cubes while protecting Ambrosia holding bonuses. Auto Ascend and challenge resets can open cubes but never trigger optimiser purchases.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/a51103a59d579f4642824a8204fe53a21622df41"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Without instant Powder, tick Last ascension of the day before your final manual reward to include the Orb conversion at local midnight. The choice clears after use.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/a51103a59d579f4642824a8204fe53a21622df41"
+          ]
+        },
+        {
+          "type": "changed",
+          "text": "Corruption estimates now account for challenge progress as you rebuild and warn when the auto-sacrifice timer is too short.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/a51103a59d579f4642824a8204fe53a21622df41"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Auto-craft Orbs can top up the Cube-to-Quark bonus after loading, importing a save or a daily reset. Each top-up spends at most 0.1% of held Hepteracts. Enable it separately under Settings → QoL → Hepteracts.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/48c70fefe52c23a226f15db4c9c1eedf3931d6c1"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Click Daily, Add or Time in the header to redeem a code. Hide promo code results skips reward dialogs and, with Cx11 maxed, the Time minigame.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/6747cb461da78cd7eebb54a01b47c05c1bab1c86"
+          ]
+        },
+        {
+          "type": "changed",
+          "text": "The header editor offers compact Quark and Golden Quark rows. You can also match the header and tab edit buttons to the game’s Appearance controls.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/948f470fcf4028f9f90454ae972c00402095ab6b",
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/48c70fefe52c23a226f15db4c9c1eedf3931d6c1"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "Heater imports Ambrosia loadouts directly. Quick Import offers manual paste when clipboard access is blocked.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/48c70fefe52c23a226f15db4c9c1eedf3931d6c1"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Auto-Sing shows a dismissible warning about Quark farming before a new run.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/48c70fefe52c23a226f15db4c9c1eedf3931d6c1"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "The browser loader retries failed downloads up to three times and shows a recovery message if you need to refresh.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/48c70fefe52c23a226f15db4c9c1eedf3931d6c1"
+          ]
+        }
+      ],
+      "contributors": [
+        {
+          "id": "Ferlieloi",
+          "roles": [
+            "changes",
+            "release"
+          ],
+          "commits": [
+            "0e8729b3ea18f55d5ba225ba63679996ae984095",
+            "098fe7b2e5aba2446e2f39a9c6abf9bce99f476f",
+            "a51103a59d579f4642824a8204fe53a21622df41",
+            "134c32b1e9cb9ed5e47a0b698e73cb7d3f14e4a7",
+            "948f470fcf4028f9f90454ae972c00402095ab6b",
+            "dbc309c9c51dee0ea36f3c23bd93f7ecd6ce1bb5",
+            "48c70fefe52c23a226f15db4c9c1eedf3931d6c1",
+            "6747cb461da78cd7eebb54a01b47c05c1bab1c86",
+            "f6191ce8eda6c7eaa2e94dfe1eae5a6939c84bed"
+          ]
+        }
+      ]
+    },
+    {
       "id": "live-2.15.2a",
       "version": "2.15.2a",
       "channel": "live",
