@@ -1,5 +1,6 @@
 import { patchBundle } from './patch-bundle.mjs';
 import { defaultRepo, DEV_SERVER_ORIGIN, repositoryRoot } from './loader-urls.mjs';
+import { clearDownloadReloads, recoverFromDownloadFailure, showLoaderBanner } from './download-recovery.mjs';
 
 // Removing an already prepared script cannot cancel its execution. Keep this
 // narrowly scoped guard for the page lifetime, including after injection.
@@ -51,7 +52,7 @@ export function startBrowserLoader(options) {
     if (window.HS_LOADER_INITIALIZED) return;
     window.HS_LOADER_INITIALIZED = true;
 
-    const loaderVersion = '4.18';
+    const loaderVersion = '4.19';
     const startTime = performance.now();
     const log = (...a) => console.log(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, 'color:#4af', ...a);
     const warn = (...a) => console.warn(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, 'color:#fa4', ...a);
@@ -89,25 +90,6 @@ export function startBrowserLoader(options) {
         try { sessionStorage.removeItem(LATE_START_KEY); } catch { }
     }
 
-    function showLoaderBanner(text, closable) {
-        const show = () => {
-            const banner = document.createElement('div');
-            banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;padding:8px 36px;' +
-                'background:#2b2108;color:#ffd27a;border-bottom:2px solid #fa4;font:14px/1.4 sans-serif;text-align:center;';
-            banner.textContent = text;
-            if (closable) {
-                const close = document.createElement('button');
-                close.textContent = '✕';
-                close.style.cssText = 'position:absolute;top:4px;right:8px;background:none;border:none;color:inherit;font-size:16px;cursor:pointer;';
-                close.addEventListener('click', () => banner.remove());
-                banner.appendChild(close);
-            }
-            (document.body || document.documentElement).appendChild(banner);
-        };
-        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show, { once: true });
-        else show();
-    }
-
     async function startLimitedMode() {
         clearLateStartReloads();
         // Only the second guard (just before injection) can have installed interceptors.
@@ -123,7 +105,8 @@ export function startBrowserLoader(options) {
             }
         } catch (error) {
             warn('Limited mode failed:', error);
-            showLoaderBanner('HyperSynergism could not load in limited mode. Refresh to retry.', true);
+            if (error?.hsModDownloadFailed) recoverFromDownloadFailure('the mod script', warn);
+            else showLoaderBanner('HyperSynergism could not load in limited mode. Refresh to retry.', true);
         }
     }
 
@@ -359,6 +342,7 @@ export function startBrowserLoader(options) {
             log(`Bundle fetched, size: ${(code.length / 1024).toFixed(0)}KB`);
         } catch (e) {
             fail(e);
+            recoverFromDownloadFailure('the game bundle', warn);
             return;
         }
 
@@ -589,6 +573,7 @@ export function startBrowserLoader(options) {
 
         } catch (e) {
             warn('Post-load sequence failed:', e);
+            if (e?.hsModDownloadFailed) recoverFromDownloadFailure('the mod script', warn);
         }
     }
 
@@ -604,6 +589,7 @@ export function startBrowserLoader(options) {
                 : `${repositoryRoot(window.__HS_REPO, window.__HS_VERSION)}/release/mod/hypersynergism_release.js?t=${Date.now()}`;
             s.src = url;
             s.onload = () => {
+                clearDownloadReloads();
                 log(`✅ Mod script loaded from ${modSource}: ${url}`);
                 // src/mod/index.ts creates and initializes hypersynergism itself.
                 // Calling init() here races that asynchronous initialization and
@@ -613,7 +599,9 @@ export function startBrowserLoader(options) {
             };
             s.onerror = () => {
                 warn(`❌ Mod failed to load from ${modSource}: ${url}`);
-                reject(new Error('Mod load failed'));
+                const error = new Error('Mod load failed');
+                error.hsModDownloadFailed = true;
+                reject(error);
             };
             (document.head || document.documentElement).appendChild(s);
         });

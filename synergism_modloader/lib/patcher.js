@@ -1317,6 +1317,70 @@ var init_loader_urls = __esm({
   }
 });
 
+// src/loader/shared/download-recovery.mjs
+function clearDownloadReloads() {
+  try {
+    sessionStorage.removeItem(DOWNLOAD_RELOAD_KEY);
+  } catch {
+  }
+}
+function recoverFromDownloadFailure(label, warn) {
+  if (recoveryHandled) return;
+  recoveryHandled = true;
+  let reloads;
+  try {
+    reloads = Number(sessionStorage.getItem(DOWNLOAD_RELOAD_KEY) || "0");
+    if (!Number.isInteger(reloads) || reloads < 0) throw new Error("Invalid download retry count");
+    if (reloads < MAX_DOWNLOAD_RELOADS) {
+      sessionStorage.setItem(DOWNLOAD_RELOAD_KEY, String(reloads + 1));
+      if (sessionStorage.getItem(DOWNLOAD_RELOAD_KEY) !== String(reloads + 1)) {
+        throw new Error("Download retry count did not persist");
+      }
+    }
+  } catch (error) {
+    warn("Cannot safely auto-reload after a download failure:", error);
+    showLoaderBanner("HyperSynergism: could not download " + label + ". Refresh to retry.", true);
+    return;
+  }
+  if (reloads >= MAX_DOWNLOAD_RELOADS) {
+    clearDownloadReloads();
+    warn("Download failed after " + MAX_DOWNLOAD_RELOADS + " automatic reloads: " + label);
+    showLoaderBanner("HyperSynergism: could not download " + label + " after " + MAX_DOWNLOAD_RELOADS + " automatic reloads. Refresh to retry.", true);
+    return;
+  }
+  const message = "Could not download " + label + ". Reloading… (" + (reloads + 1) + "/" + MAX_DOWNLOAD_RELOADS + ")";
+  warn(message);
+  showLoaderBanner("HyperSynergism: " + message, false);
+  setTimeout(() => location.reload(), RELOAD_DELAY_MS);
+}
+function showLoaderBanner(text, closable) {
+  const show = () => {
+    const banner = document.createElement("div");
+    banner.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:2147483647;padding:8px 36px;background:#2b2108;color:#ffd27a;border-bottom:2px solid #fa4;font:14px/1.4 sans-serif;text-align:center;";
+    banner.textContent = text;
+    if (closable) {
+      const close = document.createElement("button");
+      close.textContent = "✕";
+      close.style.cssText = "position:absolute;top:4px;right:8px;background:none;border:none;color:inherit;font-size:16px;cursor:pointer;";
+      close.addEventListener("click", () => banner.remove());
+      banner.appendChild(close);
+    }
+    (document.body || document.documentElement).appendChild(banner);
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", show, { once: true });
+  else show();
+}
+var DOWNLOAD_RELOAD_KEY, MAX_DOWNLOAD_RELOADS, RELOAD_DELAY_MS, recoveryHandled;
+var init_download_recovery = __esm({
+  "src/loader/shared/download-recovery.mjs"() {
+    "use strict";
+    DOWNLOAD_RELOAD_KEY = "hs-loader-download-reloads";
+    MAX_DOWNLOAD_RELOADS = 3;
+    RELOAD_DELAY_MS = 1500;
+    recoveryHandled = false;
+  }
+});
+
 // src/loader/shared/browser-loader.mjs
 var browser_loader_exports = {};
 __export(browser_loader_exports, {
@@ -1362,7 +1426,7 @@ function startBrowserLoader(options) {
   const { dev = false } = options || {};
   if (window.HS_LOADER_INITIALIZED) return;
   window.HS_LOADER_INITIALIZED = true;
-  const loaderVersion = "4.18";
+  const loaderVersion = "4.19";
   const startTime = performance.now();
   const log = (...a) => console.log(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, "color:#4af", ...a);
   const warn = (...a) => console.warn(`%c[HS-LOADER v${loaderVersion} +${(performance.now() - startTime).toFixed(0)}ms]`, "color:#fa4", ...a);
@@ -1390,23 +1454,6 @@ function startBrowserLoader(options) {
     } catch {
     }
   }
-  function showLoaderBanner(text, closable) {
-    const show = () => {
-      const banner = document.createElement("div");
-      banner.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:2147483647;padding:8px 36px;background:#2b2108;color:#ffd27a;border-bottom:2px solid #fa4;font:14px/1.4 sans-serif;text-align:center;";
-      banner.textContent = text;
-      if (closable) {
-        const close = document.createElement("button");
-        close.textContent = "✕";
-        close.style.cssText = "position:absolute;top:4px;right:8px;background:none;border:none;color:inherit;font-size:16px;cursor:pointer;";
-        close.addEventListener("click", () => banner.remove());
-        banner.appendChild(close);
-      }
-      (document.body || document.documentElement).appendChild(banner);
-    };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", show, { once: true });
-    else show();
-  }
   async function startLimitedMode() {
     clearLateStartReloads();
     if (assertUnclaimed) stopWatchingForGame();
@@ -1420,7 +1467,8 @@ function startBrowserLoader(options) {
       }
     } catch (error) {
       warn("Limited mode failed:", error);
-      showLoaderBanner("HyperSynergism could not load in limited mode. Refresh to retry.", true);
+      if (error?.hsModDownloadFailed) recoverFromDownloadFailure("the mod script", warn);
+      else showLoaderBanner("HyperSynergism could not load in limited mode. Refresh to retry.", true);
     }
   }
   function recoverFromLateStart() {
@@ -1614,6 +1662,7 @@ function startBrowserLoader(options) {
       log(`Bundle fetched, size: ${(code.length / 1024).toFixed(0)}KB`);
     } catch (e) {
       fail(e);
+      recoverFromDownloadFailure("the game bundle", warn);
       return;
     }
     code = patchBundle(code, { log, warn });
@@ -1749,6 +1798,7 @@ function startBrowserLoader(options) {
       await loadMod();
     } catch (e) {
       warn("Post-load sequence failed:", e);
+      if (e?.hsModDownloadFailed) recoverFromDownloadFailure("the mod script", warn);
     }
   }
   function loadMod() {
@@ -1761,13 +1811,16 @@ function startBrowserLoader(options) {
       const url = dev ? `${DEV_SERVER_ORIGIN}/hypersynergism.js?t=${Date.now()}` : `${repositoryRoot(window.__HS_REPO, window.__HS_VERSION)}/release/mod/hypersynergism_release.js?t=${Date.now()}`;
       s.src = url;
       s.onload = () => {
+        clearDownloadReloads();
         log(`✅ Mod script loaded from ${modSource}: ${url}`);
         log("Mod entrypoint started initialization");
         resolve();
       };
       s.onerror = () => {
         warn(`❌ Mod failed to load from ${modSource}: ${url}`);
-        reject(new Error("Mod load failed"));
+        const error = new Error("Mod load failed");
+        error.hsModDownloadFailed = true;
+        reject(error);
       };
       (document.head || document.documentElement).appendChild(s);
     });
@@ -1779,6 +1832,7 @@ var init_browser_loader = __esm({
     "use strict";
     init_patch_bundle();
     init_loader_urls();
+    init_download_recovery();
   }
 });
 

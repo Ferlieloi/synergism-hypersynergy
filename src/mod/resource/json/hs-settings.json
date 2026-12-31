@@ -83,6 +83,20 @@
       "controlEnabledId": "hs-setting-hepteract-distributor-on-ascension-btn"
     }
   },
+  "autoCraftOrbs": {
+    "settingName": "autoCraftOrbs",
+    "settingDescription": "Auto-craft Orbs",
+    "settingHelpText": "Top up Overflux Orbs to the Quark bonus cap after game load or daily reset, spending at most 0.1% of your current hepteracts each time. Requires the patched game.",
+    "settingType": "boolean",
+    "enabled": false,
+    "platforms": ["steam", "userscript"],
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "hepteracts",
+      "controlPage": "qol",
+      "controlEnabledId": "hs-setting-auto-craft-orbs"
+    }
+  },
   "platonicExalt10BarLoadout": {
     "settingName": "platonicExalt10BarLoadout",
     "settingDescription": "Exalt 10 Platonic ETA – Bar fills",
@@ -842,7 +856,7 @@
   "showAmbrosiaUpgradeCosts": {
     "settingName": "showAmbrosiaUpgradeCosts",
     "settingDescription": "Show Ambrosia and Red Ambrosia upgrade costs",
-    "settingHelpText": "Show the next level and total remaining cost in Amb or rAmb on upgrade tooltips.",
+    "settingHelpText": "Show the total remaining cost in Amb or rAmb on upgrade tooltips.",
     "settingType": "boolean",
     "enabled": true,
     "settingControl": {
@@ -1192,6 +1206,19 @@
       "controlGroup": "auto-sing",
       "controlPage": "auto-sing",
       "controlEnabledId": "hs-setting-auto-sing-enabled"
+    }
+  },
+  "autosingQuarkWarning": {
+    "settingName": "autosingQuarkWarning",
+    "settingDescription": "Show Quark farming warning",
+    "settingHelpText": "Warn before starting Auto-Sing that it is no longer useful for farming Quarks.",
+    "settingType": "boolean",
+    "enabled": true,
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "auto-sing",
+      "controlPage": "auto-sing",
+      "controlEnabledId": "hs-setting-autosing-quark-warning"
     }
   },
   "singularityNumber": {
@@ -1973,6 +2000,21 @@
       "controlGroup": "quickbar-qol",
       "controlPage": "qol",
       "controlEnabledId": "hs-setting-qol-center-quickbars-btn"
+    }
+  },
+  "compactQuarkHeader": {
+    "settingName": "compactQuarkHeader",
+    "settingDescription": "Compact quark modules",
+    "settingHelpText": "Reduce the width of the Quark and Golden Quark header modules.",
+    "settingType": "boolean",
+    "hidden": true,
+    "enabled": true,
+    "settingAction": "compactQuarkHeaderAction",
+    "settingControl": {
+      "controlType": "switch",
+      "controlGroup": "quickbar-qol",
+      "controlPage": "qol",
+      "controlEnabledId": "hs-setting-compact-quark-header"
     }
   },
   "removeHeaderGap": {

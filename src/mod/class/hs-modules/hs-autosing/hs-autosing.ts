@@ -60,6 +60,7 @@ export class HSAutosing extends HSModule {
     // A living chain can then trust the shared flag (true = its own run) and the shared state.
     #chains = new Set<Promise<void>>();
     #restartTimer?: number;
+    #cancelQuarkWarning?: () => void;
     #targetSingularity = 0;
     #prevActionTime: number = 0;
     // The first phase, when its leading Obtainium loadout step was removed at load: the logs number steps as the strategy editor does
@@ -239,7 +240,7 @@ export class HSAutosing extends HSModule {
     // ENABLE / DISABLE AUTOSING
     // ============================================================================
 
-    async enableAutoSing(): Promise<void> {
+    async enableAutoSing(continuingRun = false): Promise<void> {
         // Already running: e.g. the start toggle synced by a restart (see #startAutosing())
         if (this.#autosingEnabled) return;
         if (this.#isStarting) {
@@ -252,7 +253,7 @@ export class HSAutosing extends HSModule {
         this.#isStarting = true;
         this.#startCancelled = false;
         try {
-            await this.#startAutosing();
+            await this.#startAutosing(continuingRun);
         } catch (error) {
             HSLogger.warn(`Error while starting autosing: ${escapeLogText(error instanceof Error ? error.message : String(error))}`, this.context);
             HSUI.Notify('Auto-Sing could not start. See the mod log for details.', { notificationType: 'warning' });
@@ -279,7 +280,7 @@ export class HSAutosing extends HSModule {
     }
 
     // Every failed start goes through stopAutosing(), which turns the start toggle back off
-    async #startAutosing(): Promise<void> {
+    async #startAutosing(continuingRun: boolean): Promise<void> {
         // First, before anything a previous run's chain could still read (elements, modal, strategy…)
         const previousRunEnded = await this.#waitForPreviousChains();
         if (this.#isStartCancelled()) return;
@@ -289,18 +290,6 @@ export class HSAutosing extends HSModule {
             this.stopAutosing();
             return;
         }
-
-        if (!await this.cacheAlmostEverything()) { this.stopAutosing(); return; }
-        if (this.#isStartCancelled()) return;
-
-        this.#autosingModal?.destroy();
-        this.#autosingModal = new HSAutosingModal();
-        const strategy = await this.#loadStrategy();
-        if (!strategy) { this.stopAutosing(); return; }
-        if (this.#isStartCancelled()) return;
-
-        this.#strategy = strategy;
-        this.#rebuildStrategyPhaseCaches();
 
         if (!HSGlobal.General.isModFullyLoaded) {
             HSLogger.debug(() => "Hypersynergism is still loading. Please wait before starting Auto-Sing.", this.context);
@@ -316,6 +305,27 @@ export class HSAutosing extends HSModule {
             HSUI.Notify("Auto-Sing: the game is still loading the save, try again in a moment", { notificationType: 'warning' });
             return;
         }
+        if (!continuingRun && HSSettings.getSetting('autosingQuarkWarning').isEnabled()) {
+            const proceed = await this.#warnAboutQuarkFarming();
+            if (this.#isStartCancelled()) return;
+            if (!proceed) {
+                HSLogger.log('Auto-Sing start cancelled at the Quark farming warning.', this.context);
+                this.stopAutosing();
+                return;
+            }
+        }
+        if (!await this.cacheAlmostEverything()) { this.stopAutosing(); return; }
+        if (this.#isStartCancelled()) return;
+
+        this.#autosingModal?.destroy();
+        this.#autosingModal = new HSAutosingModal();
+        const strategy = await this.#loadStrategy();
+        if (!strategy) { this.stopAutosing(); return; }
+        if (this.#isStartCancelled()) return;
+
+        this.#strategy = strategy;
+        this.#rebuildStrategyPhaseCaches();
+
         if (this.#isInExalt()) {
             const hasLeft = await this.#leaveExaltAtStart();
             if (this.#isStartCancelled()) return;
@@ -360,6 +370,52 @@ export class HSAutosing extends HSModule {
         this.#trackChain(this.#performAutosingLogic());
     }
 
+    /** A mod-owned modal: never goes through the game's dialog queue. */
+    #warnAboutQuarkFarming(): Promise<boolean> {
+        return new Promise(resolve => {
+            const dialog = document.createElement('dialog');
+            dialog.id = 'hs-autosing-quark-warning';
+            dialog.setAttribute('aria-labelledby', 'hs-autosing-quark-warning-title');
+            Object.assign(dialog.style, {
+                background: '#202020', color: '#eee', border: '1px solid #888',
+                padding: '20px', width: '420px', maxWidth: '90vw', boxSizing: 'border-box',
+                margin: 'auto', textAlign: 'left', fontSize: '16px'
+            });
+            dialog.innerHTML = `
+                <h3 id="hs-autosing-quark-warning-title">Auto-Sing: Quark farming</h3>
+                <p>Since the Quark update, Auto-Sing is no longer useful for farming Quarks.</p>
+                <label style="display:flex;align-items:center;gap:8px;margin:16px 0"><input type="checkbox"> Don't show again</label>
+                <div style="display:flex;justify-content:flex-end;gap:8px">
+                    <button type="button" class="hs-warning-cancel" autofocus>Cancel</button>
+                    <button type="button" class="hs-warning-continue">Start Auto-Sing</button>
+                </div>`;
+            let settled = false;
+            const finish = (proceed: boolean) => {
+                if (settled) return;
+                settled = true;
+                this.#cancelQuarkWarning = undefined;
+                if (proceed && dialog.querySelector<HTMLInputElement>('input')?.checked) {
+                    HSSettings.getSetting('autosingQuarkWarning').disable();
+                }
+                dialog.remove();
+                resolve(proceed);
+            };
+            this.#cancelQuarkWarning = () => finish(false);
+            dialog.querySelector('.hs-warning-cancel')?.addEventListener('click', () => finish(false));
+            dialog.querySelector('.hs-warning-continue')?.addEventListener('click', () => finish(true));
+            dialog.addEventListener('cancel', event => { event.preventDefault(); finish(false); });
+            dialog.addEventListener('close', () => finish(false));
+            document.body.append(dialog);
+            try {
+                dialog.showModal();
+            } catch (error) {
+                finish(false);
+                HSLogger.warn(`Could not show Auto-Sing warning: ${escapeLogText(String(error))}`, this.context);
+                HSUI.Notify('Could not show Auto-Sing warning. Try again.', { notificationType: 'warning' });
+            }
+        });
+    }
+
     /** Keeps a chain in #chains until it has ended, whether it resolves or rejects. */
     #trackChain(chain: Promise<void>): void {
         const settled = chain.then(() => undefined, () => undefined);
@@ -383,6 +439,7 @@ export class HSAutosing extends HSModule {
     }
 
     public async restartAutosing(): Promise<void> {
+        const continuingRun = this.#autosingEnabled;
         if (this.#autosingEnabled) {
             this.stopAutosing({ restarting: true });
         }
@@ -390,7 +447,7 @@ export class HSAutosing extends HSModule {
         window.clearTimeout(this.#restartTimer);
         this.#restartTimer = window.setTimeout(() => {
             this.#restartTimer = undefined;
-            void this.enableAutoSing();
+            void this.enableAutoSing(continuingRun);
         }, 500);
     }
 
@@ -402,6 +459,7 @@ export class HSAutosing extends HSModule {
      */
     public stopAutosing(options?: { showReviewModal?: boolean, restarting?: boolean, saveReplaced?: boolean }): void {
         HSLogger.setQuietMode(false);
+        this.#cancelQuarkWarning?.();
 
         window.clearTimeout(this.#restartTimer);
         this.#restartTimer = undefined;

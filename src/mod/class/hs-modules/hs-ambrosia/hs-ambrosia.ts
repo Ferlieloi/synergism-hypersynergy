@@ -572,6 +572,11 @@ export class HSAmbrosia extends HSModule
         this.#levels.applySetting(enabled);
     }
 
+    /** Import All from the heater using its existing loadout text instead of the clipboard. */
+    importLoadoutsText(text: string): Promise<void> {
+        return this.#quickImport.importText(text);
+    }
+
     /** The heater's import of one loadout, into the slot shown as loaded (HSAmbrosiaQuickImport). */
     importLoadoutToActiveSlot(loadout: string): Promise<{ success: boolean; skipped?: boolean; reason?: string }> {
         return this.#quickImport.importLoadoutToActiveSlot(loadout);

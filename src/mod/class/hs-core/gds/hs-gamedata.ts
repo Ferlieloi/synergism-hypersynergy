@@ -173,6 +173,7 @@ export class HSGameData extends HSModule {
         if (reset) return;
 
         HSHeaderKeepOnImport.onSaveImport();
+        HSModuleRegistry.getModule('HSAutoOrbs')?.onSaveImport();
 
         setTimeout(() => {
             void HSModuleRegistry.getModule('HSAmbrosia')?.matchActiveLoadoutToLoadedSave()

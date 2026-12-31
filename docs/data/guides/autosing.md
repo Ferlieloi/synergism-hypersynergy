@@ -5,6 +5,8 @@ Auto-Sing plays singularities for you, following a strategy. It's for the end ga
 > [!IMPORTANT]
 > It needs Tampermonkey or Steam: with the bookmark, it's slow and unreliable.
 
+Auto-Sing is no longer useful for farming Quarks since the Quark update. A warning appears when starting a new run; tick **Don't show again** to skip it in the future (or restore it in Auto-Sing settings).
+
 ## Getting started
 
 ![The mod panel's Settings, Auto-Sing subtab: singularity to farm, strategy, ambrosia loadouts](../../res/guides/autosing-settings@2x.webp)

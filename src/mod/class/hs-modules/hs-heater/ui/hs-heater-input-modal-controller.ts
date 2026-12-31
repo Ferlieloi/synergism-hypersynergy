@@ -382,15 +382,9 @@ export class HSHeaterInputModalController {
                     HSLogger.log(message, 'HSHeater');
                 }
 
-                const clipboardText = loadoutJsons.join('\n');
-                await navigator.clipboard.writeText(clipboardText);
-
-                const quickImportBtn = document.getElementById('hs-ambrosia-extra-btn') as HTMLElement | null;
-                if (quickImportBtn) {
-                    quickImportBtn.click();
-                } else {
-                    HSUI.Notify('Loadouts copied to clipboard, but ambrosia quick import button not found.', { position: 'top', notificationType: 'warning' });
-                }
+                const ambrosia = HSModuleRegistry.getModule('HSAmbrosia');
+                if (!ambrosia) throw new Error('Ambrosia module unavailable.');
+                await ambrosia.importLoadoutsText(loadoutJsons.join('\n'));
             } catch (error) {
                 HSUI.Notify('Failed to import loadouts.', { position: 'top', notificationType: 'error' });
                 console.error('Import all error:', error);

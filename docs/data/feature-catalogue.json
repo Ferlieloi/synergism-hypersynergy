@@ -143,7 +143,7 @@
           "summary": "See purchased levels, remaining costs and totals for Golden Quarks, Octeracts, Red Ambrosia and unlocked synthesis and reactor upgrades.",
           "details": [
             "Select a category and use Hide maxed to see what remains. Synthesis estimates use your current rates.",
-            "Under Quality of Life > Ambrosia, choose which next-level and maximum costs appear in upgrade tooltips.",
+            "Under Quality of Life > Ambrosia, toggle total remaining costs on Ambrosia and Red Ambrosia upgrades, or next-level and total synthesis costs on Purple Ambrosia upgrades and enchantments.",
             "In the same settings, turn off Heater spending on zero-Blueberry modules to keep spare Ambrosia on the next run."
           ]
         },
@@ -386,7 +386,8 @@
           "details": [
             "Choices are remembered separately for desktop and mobile by cell position.",
             "Click the selected alignment again to remove the override and restore the game's layout.",
-            "Stacked reset-button groups wrap in their saved order and honor the cell's horizontal alignment."
+            "Stacked reset-button groups wrap in their saved order and honor the cell's horizontal alignment.",
+            "Quark and Golden Quark rows honor Right alignment, even when stacked. Compact quark modules in the Layout section reduces their width."
           ]
         },
         {
@@ -876,6 +877,20 @@
           ]
         },
         {
+          "id": "auto-craft-orbs",
+          "title": "Auto-craft Overflux Orbs",
+          "where": "Settings → QoL → Hepteracts",
+          "summary": "Tops up Orbs to the base Cube-to-Quark bonus cap after game load and daily reset.",
+          "details": [
+            "Uses at most 0.1% of the current raw Hepteract balance per trigger. If the stock cannot reach the cap, it crafts only what fits.",
+            "The target follows highest Singularity: 1e78 at S100–199 and 1e88 at S200+. Off by default."
+          ],
+          "limits": [
+            "Requires the patched game with dialog hook and an unlocked Forge. Waits for AutoSing, the Distributor and player dialogs to finish."
+          ],
+          "settings": ["autoCraftOrbs"]
+        },
+        {
           "id": "hepteract-orbs",
           "title": "Buy Overflux Orbs first",
           "where": "Distributor → Orbs percentage",
@@ -1091,7 +1106,7 @@
             "Older loadout JSON is normalized with missing upgrade keys at zero. Patched games validate and write slots directly; bookmarklet players go through the game's import dialogs."
           ],
           "limits": [
-            "Clipboard read access is required. Importing into the active slot reloads its tree, resetting Ambrosia bar progress. For bookmarklet players, importing is refused while AutoSing runs."
+            "If automatic clipboard reading is blocked, paste the loadouts into the manual import window instead. Importing into the active slot reloads its tree, resetting Ambrosia bar progress. For bookmarklet players, importing is refused while AutoSing runs."
           ]
         },
         {
@@ -1420,6 +1435,7 @@
           "summary": "Repeats singularities according to an editable strategy and farming target.",
           "details": [
             "Choose the singularity to farm and a strategy appropriate to your save. Start validates the required game state and settings.",
+            "New runs warn that AutoSing is no longer useful for farming Quarks. Don't show again disables future warnings; restore them in Auto-Sing settings.",
             "AutoSing manages progression, the AOAG phase, end-of-singularity actions and the Exalt entry/exit used by its farming cycle.",
             "It restores the player's accessible tab/subtab after its own navigation; importing another save stops AutoSing.",
             "It keeps its speed when the game is in another tab. Chrome's Energy Saver can still freeze a hidden tab after 5 minutes: turn it off in chrome://settings/performance, or keep the game window in view.",
@@ -1432,6 +1448,7 @@
           ],
           "settings": [
             "startAutosing",
+            "autosingQuarkWarning",
             "singularityNumber"
           ]
         },

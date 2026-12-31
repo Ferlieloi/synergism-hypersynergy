@@ -18,6 +18,7 @@ export interface HSSettingsDefinition {
     // Hepteract Distributor Settings
     enableHepteractDistributor: EnableHepteractDistributorSetting;
     hepteractDistributorOnAscension: HSSettingBase<boolean>;
+    autoCraftOrbs: HSSettingBase<boolean>;
     hepteractDistributorOpen: HepteractDistributorOpenSetting;
     hepteractDistributorAllowPartial: HepteractDistributorAllowPartialSetting;
     hepteractDistributorUseReducers: HepteractDistributorUseReducersSetting;
@@ -99,6 +100,7 @@ export interface HSSettingsDefinition {
 
     // Auto Sing Settings
     startAutosing: StartAutosing;
+    autosingQuarkWarning: HSSettingBase<boolean>;
     singularityNumber: SingularityNumber;
     autosingKeepAwake: HSSettingBase<boolean>;
     autosingStepTimings: HSSettingBase<boolean>;
@@ -136,6 +138,7 @@ export interface HSSettingsDefinition {
     centerQuickbars: QOLButtonsCenterQuickbarsSetting;
     headerStatsAtBottom: QOLButtonsHeaderStatsAtBottomSetting;
     removeHeaderGap: HSSettingBase<boolean>;
+    compactQuarkHeader: HSSettingBase<boolean>;
     headerHideLoadoutIcons: HSSettingBase<boolean>;
     headerFitLoadoutSlots: HSSettingBase<boolean>;
     headerEditButton: HSSettingBase<boolean>;

@@ -1,4 +1,5 @@
 import { defaultRepo, DEV_SERVER_ORIGIN, repositoryRoot } from './loader-urls.mjs';
+import { recoverFromDownloadFailure } from './download-recovery.mjs';
 
 function requestScript(url) {
     // At document-start, the loader must run before the game's own script.
@@ -20,8 +21,15 @@ export function runBridge(dev, repo, version) {
     window.__HS_REPO = repo;
     window.__HS_VERSION = version;
 
+    let xhr;
     try {
-        const xhr = requestScript(url);
+        xhr = requestScript(url);
+    } catch (error) {
+        console.error(`%c[HS-BRIDGE] Loader error: ${error}`, 'color:#b02');
+        recoverFromDownloadFailure('the loader script', (...args) => console.warn('[HS-BRIDGE]', ...args));
+        return;
+    }
+    try {
         if (xhr.status === 200) {
             new Function(scriptWithSourceUrl(xhr, url))();
             console.log(`%c[HS-BRIDGE] HS loader loaded fresh from ${url}`, 'color:#4af');
@@ -29,6 +37,7 @@ export function runBridge(dev, repo, version) {
             const message = dev ? 'Dev server returned' : 'Failed to fetch loader:';
             const hint = dev ? ' — is it running?' : '';
             console.error(`%c[HS-BRIDGE] ${message} ${xhr.status} — ${xhr.statusText} — ${url}${hint}`, 'color:#b02');
+            recoverFromDownloadFailure('the loader script', (...args) => console.warn('[HS-BRIDGE]', ...args));
         }
     } catch (error) {
         console.error(`%c[HS-BRIDGE] Loader error: ${error}`, 'color:#b02');
@@ -40,10 +49,16 @@ export function runBrowserLoader(dev) {
 
     const root = dev ? DEV_SERVER_ORIGIN : repositoryRoot(window.__HS_REPO || defaultRepo(dev), window.__HS_VERSION || 'master');
     const url = `${root}/synergism_modloader/lib/patcher.js?t=${Date.now()}`;
+    let xhr;
     try {
-        const xhr = requestScript(url);
+        xhr = requestScript(url);
         if (xhr.status !== 200) throw new Error('Shared loader returned HTTP ' + xhr.status);
-
+    } catch (error) {
+        console.error('[HS-LOADER] Could not start shared loader from', url, error);
+        recoverFromDownloadFailure('the shared loader', (...args) => console.warn('[HS-LOADER]', ...args));
+        return;
+    }
+    try {
         const moduleShim = { exports: {} };
         const load = new Function('module', 'exports', scriptWithSourceUrl(xhr, url) + 'return module.exports;');
         load(moduleShim, moduleShim.exports).startBrowserLoader({ dev });

@@ -391,6 +391,7 @@ const SHOTS = {
     async 'autosing-window'(c) {
         await run(c, `
             await __shot.setSwitch('hs-setting-auto-sing-step-timings-btn', true);
+            await __shot.setSwitch('hs-setting-autosing-quark-warning', false);
             document.getElementById('hs-setting-auto-sing-enabled').click();
             const t0 = Date.now();
             while (!(Number(document.getElementById('hs-completed-sing-amount')?.textContent) >= ${RUN_SINGULARITIES})) {
