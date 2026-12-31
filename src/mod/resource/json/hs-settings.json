@@ -2039,8 +2039,8 @@
   },
   "compactQuarkHeader": {
     "settingName": "compactQuarkHeader",
-    "settingDescription": "Compact quark modules",
-    "settingHelpText": "Reduce the width of the Quark and Golden Quark header modules.",
+    "settingDescription": "compact modules",
+    "settingHelpText": "Reduce the width of resource modules in the header, including Ambrosia rates and ascension rewards.",
     "settingType": "boolean",
     "hidden": true,
     "enabled": true,

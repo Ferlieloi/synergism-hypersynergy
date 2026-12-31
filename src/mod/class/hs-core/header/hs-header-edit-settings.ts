@@ -62,7 +62,7 @@ const SECTIONS: { title: string; stackBelow?: true; gridWidth?: true; slots?: tr
         toggles: [
             { setting: 'headerStatsAtBottom', label: 'Top row at the bottom' },
             { setting: 'removeHeaderGap', label: 'Remove header gap' },
-            { setting: 'compactQuarkHeader', label: 'Compact quark modules' },
+            { setting: 'compactQuarkHeader', label: 'compact modules' },
             { setting: 'headerEditButton', label: '✎ Header edit button' },
             { setting: 'headerLongPressEditing', label: 'Long press to edit', shown: () => window.__HS_HEADER_LONG_PRESS_PATCHED === true },
         ],

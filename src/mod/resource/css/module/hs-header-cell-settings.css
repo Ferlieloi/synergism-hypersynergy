@@ -65,21 +65,26 @@
     align-items: center;
 }
 
-/* Quarks and golden quarks: reserve room for the usual scientific notation (at the value's own
-   font size), not the game's 150px minimum. Keep explicitly wide modules wide. */
-html.hs-compact-quark-header .headerRegion :is(#quarkHeader, #goldenQuarkHeader):not(.headerModuleWide) {
+/* Keep the saved Quark setting and class. Currency rows include the mod's Ambrosia rates.
+   The five ascension resources have separate value and unit spans. Leave timers alone. */
+html.hs-compact-quark-header .headerRegion :is(.currencyContainer, #ascCubeStats, #ascTessStats,
+    #ascHyperStats, #ascPlatonicStats, #ascHepteractStats):not(.headerModuleWide) {
     width: max-content;
     min-width: 0;
 }
-html.hs-compact-quark-header .headerRegion :is(#quarkHeader, #goldenQuarkHeader) > .statDisplay {
+html.hs-compact-quark-header .headerRegion .currencyContainer > .statDisplay {
     min-width: calc(8ch + 6px);
     white-space: nowrap;
+}
+html.hs-compact-quark-header .headerRegion .headerStat > :is(#ascCubes, #ascTess, #ascHyper, #ascPlatonic, #ascHepteract) {
+    min-width: 8ch;
 }
 
 /* The cell controls align the module boxes; these rows also need to align their icon and value inside
    the box. Only the current cell's alignment counts, not a former cell's attribute on a stacked child. */
-.headerRegion > :is(#quarkHeader, #goldenQuarkHeader)[data-hs-header-align="right"],
-.headerRegion > .headerStack[data-hs-header-align="right"] > :is(#quarkHeader, #goldenQuarkHeader) {
+.headerRegion > :is(.currencyContainer, #ascCubeStats, #ascTessStats, #ascHyperStats, #ascPlatonicStats, #ascHepteractStats)[data-hs-header-align="right"],
+.headerRegion > .headerStack[data-hs-header-align="right"] > :is(.currencyContainer, #ascCubeStats, #ascTessStats,
+    #ascHyperStats, #ascPlatonicStats, #ascHepteractStats) {
     justify-content: flex-end;
     text-align: right;
 }

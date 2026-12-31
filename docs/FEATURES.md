@@ -345,9 +345,9 @@ Aligns cell content left, center or right, and top, center or bottom.
 - Choices are remembered separately for desktop and mobile by cell position.
 - Click the selected alignment again to remove the override and restore the game's layout.
 - Stacked reset-button groups wrap in their saved order and honor the cell's horizontal alignment.
-- Quark and Golden Quark rows honor Right alignment, even when stacked. Under Layout, turn on Compact quark modules to reduce their width.
+- Resource rows honor Right alignment, even when stacked. Under Layout, turn on compact modules to reduce the width of currency, Ambrosia rate and ascension reward rows.
 
-**Related settings:** [Compact quark modules](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#compactQuarkHeader)
+**Related settings:** [compact modules](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#compactQuarkHeader)
 
 ### Half-height cells
 
