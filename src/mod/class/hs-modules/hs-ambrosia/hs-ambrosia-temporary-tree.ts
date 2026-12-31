@@ -16,6 +16,8 @@ export interface HSTemporaryLoadoutOptions {
 
 /** A temporary ambrosia tree holding the singularity reducers (HSAmbrosia.prepareSingReducerSwap). */
 export interface HSSingReducerSwap {
+    readonly tree: Readonly<HSAmbrosiaTree>;
+    isApplied(): boolean;
     /** How many singularity reducers the temporary tree has more than the player's own tree. */
     added: number;
     /** The level of the Talisman Power upgrade (ambrosiaTalismanBonusRuneLevel) in the temporary tree. */
@@ -167,6 +169,8 @@ export class HSAmbrosiaTemporaryTree {
         return {
             note,
             swap: {
+                tree: temporaryTree,
+                isApplied: () => isLive(temporaryTree),
                 added: reducerLevel - liveLevel,
                 talismanLevel,
                 talismanAdded: talismanLevel - liveTalisman,

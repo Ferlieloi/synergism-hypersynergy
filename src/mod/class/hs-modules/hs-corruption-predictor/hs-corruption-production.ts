@@ -1,3 +1,4 @@
+import { advanceCoinGenerators, generatorUnlocked } from './hs-corruption-generators';
 import type { HSGameDataAPI } from '../../hs-core/gds/hs-gamedata-api';
 import { parseGameDataDecimal, getBlessingEXP, getSpiritEXP, getRuneEXP } from '../../hs-core/gds/hs-gamedata-utils';
 import { AntUpgrades } from '../../../types/data-types/hs-gamedata-api-types';
@@ -26,7 +27,11 @@ const log = (n: number) => n > 0 ? Math.log10(n) : -Infinity;
 const log1p = (n: number) => n > 15 ? n : Math.log10(1 + 10 ** n);
 export function addProductionLogs(a: number, b: number): number {
     const high = Math.max(a, b);
-    return high === -Infinity ? high : high + Math.log10(1 + 10 ** (Math.min(a, b) - high));
+    if (high === -Infinity) return high;
+    const gap = Math.min(a, b) - high;
+    // 1 + 1e-16 already rounds to 1 in binary64. Keep the final
+    // addition so negative zero behaves exactly as in the full formula.
+    return high + (gap <= -16 ? 0 : Math.log10(1 + 10 ** gap));
 }
 export const subtractLogs = (a: number, b: number) => a <= b ? -Infinity : a + Math.log10(-Math.expm1((b - a) * Math.LN10));
 const sum = (a: readonly number[]) => a.reduce((x, y) => x + y, 0);
@@ -258,6 +263,7 @@ export function createCorruptionProductionRun(options: ProductionOptions): Corru
     let multipliers = 0;
     let acceleratorBoosts = 0;
     const crystalUpgrades = new Array<number>(8).fill(0);
+    let generationTime = 0;
     let lastAcceleratorEffect = 0;
     let lastCompletions: readonly number[] = data.challengecompletions;
     const ach = (id: AchievementId) => data.achievements?.[id] ? 1 : 0;
@@ -297,6 +303,7 @@ export function createCorruptionProductionRun(options: ProductionOptions): Corru
                 || (i >= 41 && i <= 50 && data.unlocks.transcend) || (i >= 51 && i <= 60 && data.unlocks.reincarnate)
                 || (i >= 61 && i <= 75 && data.unlocks.reincarnate)
                 || (i >= 76 && i <= 80 && data.unlocks.ascensions)
+                || generatorUnlocked(i, data.unlocks)
                 || (i >= 121 && (data.cubeUpgrades[19] ?? 0) > 0);
             if (!upgrades[i] && available && currency[family] >= UPGRADE_COSTS[i]) {
                 currency[family] = subtractLogs(currency[family], UPGRADE_COSTS[i]);
@@ -359,7 +366,7 @@ export function createCorruptionProductionRun(options: ProductionOptions): Corru
                 }
             }
         },
-        advance(seconds, c) {
+        advance(seconds, c, manualSacrifice) {
             if (growth) lastCompletions = c;
             const growthState = growth?.state(challenge, c, upgrades);
             const s = growthState?.production ?? stats[challenge];
@@ -473,7 +480,7 @@ export function createCorruptionProductionRun(options: ProductionOptions): Corru
                     tier += log1p(addProductionLogs(generated[1][0], log(owned[1][0])))
                         * sum([0.1, 0.15, 0.25, 0.25, 0.25].map((e, i) => e * up(106 + i))) * conversionBonus;
                 tier += up(56 + i) * [5000, 7500, 15000, 25000, 35000][i];
-                return log(n * BASE_PRODUCTION[0][i]) + tier;
+                return addProductionLogs(log(n), generated[0][i]) + log(BASE_PRODUCTION[0][i]) + tier;
             });
             const gross = sumLogs(tiers) + coinMult;
             const tax = options.tax(challenge, c, upgrades, growthState?.taxExponent);
@@ -518,6 +525,7 @@ export function createCorruptionProductionRun(options: ProductionOptions): Corru
                     atoms = addProductionLogs(atoms, production[0] + dtLog);
             }
             // The game applies these conversions once per 50 ms autobuyer update, regardless of global speed.
+            generationTime = advanceCoinGenerators(generationTime, seconds, owned[0], generated[0], upgrades, addProductionLogs);
             const conversionTime = log(seconds / 0.05);
             const crystalConversion = 0.08 * conversionBonus * sum(upgrades.slice(111, 116));
             const mythosConversion = 0.05 * conversionBonus * sum(upgrades.slice(116, 121));
@@ -529,7 +537,7 @@ export function createCorruptionProductionRun(options: ProductionOptions): Corru
                 const source = log1p(addProductionLogs(generated[3][0], log(owned[3][0])));
                 generated[2][4] = addProductionLogs(generated[2][4], source * mythosConversion + conversionTime);
             }
-            if (growth) currency[3] = growth.advance(seconds, challenge, c, upgrades, crystal, currency[3], speed);
+            if (growth) currency[3] = growth.advance(seconds, challenge, c, upgrades, crystal, currency[3], speed, manualSacrifice, mythos);
         },
         amount(challengeId) { return challengeId >= 6 && challengeId <= 8 ? mythos : challengeId <= 5 ? coinsEarned : currency[0]; },
     };

@@ -45,6 +45,27 @@ async function main() {
     const hept = (key, ratio, unitCost, balance, baseCapacity, finalCapacity = baseCapacity) => ({ key, ratio, unitCost, balance, baseCapacity, finalCapacity });
     let scenarios = 0;
 
+    // The usual community order spends over half the wallet restoring
+    // Chronos after an expansion. A complete fill keeps that cash available.
+    const { distributorQuote } = require('../experiments/hepteract/orb-purchases.cjs');
+    const wallet = { stock: 66e6, forge: { chronos: {
+        unit: 1e4, capacity: 4096, baseCapacity: 4096, balance: 2048, unlocked: true,
+    } } };
+    const price = ({ spend }) => ({
+        spent: spend.chronos, steps: [{ craft: 'chronos', units: spend.chronos / 1e4 }],
+        entry: { overfluxPowder: 0, overfluxOrbs: 0 },
+    });
+    const partial = distributorQuote(wallet, planHepteractDistribution, price, .25);
+    const whole = distributorQuote(wallet, s => planHepteractDistribution(s, false), price, .25, 6);
+    assert.deepEqual(partial.steps, [{ orbs: 7 }, { craft: 'chronos', units: 6425 }]);
+    assert.deepEqual(whole.steps, [{ orbs: 15 }, { craft: 'chronos', units: 2048 }]);
+    assert.equal(partial.remaining, 0);
+    assert.equal(whole.remaining, 41_770_000);
+    assert.equal(whole.spent + whole.remaining, wallet.stock);
+    assert.equal(wallet.forge.chronos.balance, 2048);
+    scenarios++;
+
+
     // Crafts a plan as the run does: one type at a time, each changing its balance or its capacity, none off its plan
     const craftThroughGame = (state, plan, label) => {
         const live = state.types.map(type => ({ ...type }));

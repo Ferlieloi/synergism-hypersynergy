@@ -29,7 +29,7 @@ const near = (value, expected) => Math.abs(value - expected) <= Math.abs(expecte
 ;(async () => {
     if (!saveFile) throw new Error('Usage: hepteract-distributor.cjs <save>')
     const server = game.startGameServer({ port: HTTP, patch: true })
-    const chrome = await launchChrome({ port: PORT, profile: outDir('profiles', tag), width: 1600, height: 1000, fresh: true })
+    const chrome = await launchChrome({ port: PORT, width: 1600, height: 1000 })
     try {
         const cdp = await connectCdp(PORT)
         await game.interceptGameServer(cdp, server.origin)

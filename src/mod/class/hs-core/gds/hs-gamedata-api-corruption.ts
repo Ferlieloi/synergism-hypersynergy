@@ -102,7 +102,9 @@ const CHALLENGE15_CORRUPTION_NEUTRAL: Record<Challenge15CorruptionKey, number> =
 
 // Each maxed one of these Platonic upgrades scales the corruption level by -2.5% (platonicCorruptionScaling in
 // SynergismOfficial/src/Platonic.ts), with their max levels from platUpgradeBaseCosts
-const CORRUPTION_SCALING_PLATONIC_MAX_LEVELS: Record<number, number> = { 6: 10, 7: 10, 8: 5, 9: 1, 11: 1, 12: 10, 13: 1, 14: 1 };
+const CORRUPTION_SCALING_PLATONIC_MAX_LEVELS = [
+    [6, 10], [7, 10], [8, 5], [9, 1], [11, 1], [12, 10], [13, 1], [14, 1]
+] as const;
 const CORRUPTION_SCALING_PER_MAXED_UPGRADE = 0.025;
 
 /**
@@ -124,24 +126,27 @@ export class CorruptionHelper {
     getCorruptionScaling(): number {
         const data = this.#api.getGameData();
         if (!data) return 1;
-        const maxed = Object.entries(CORRUPTION_SCALING_PLATONIC_MAX_LEVELS)
-            .filter(([index, maxLevel]) => (data.platonicUpgrades[Number(index)] ?? 0) >= maxLevel).length;
+        let maxed = 0;
+        for (const [index, maxLevel] of CORRUPTION_SCALING_PLATONIC_MAX_LEVELS) {
+            if ((data.platonicUpgrades[index] ?? 0) >= maxLevel) maxed++;
+        }
         return 1 - CORRUPTION_SCALING_PER_MAXED_UPGRADE * maxed
             - this.#api.quarkShop.getShopUpgradeEffects('shopCorruptionScalingReduction', 'corruptionScalingReduction');
     }
 
-    #corruptionBandBoundary(edge: number): number {
-        return Math.floor(edge / this.getCorruptionScaling() + 1e-9);
+    #corruptionBandBoundary(edge: number, scaling: number): number {
+        return Math.floor(edge / scaling + 1e-9);
     }
 
-    #corruptionFormulaBranch(level: number): 0 | 1 | 2 {
-        if (level <= this.#corruptionBandBoundary(MIDGAME_LEVEL)) return 0;
-        return level <= this.#corruptionBandBoundary(ENDGAME_LEVEL) ? 1 : 2;
+    #corruptionFormulaBranch(level: number, scaling: number): 0 | 1 | 2 {
+        if (level <= this.#corruptionBandBoundary(MIDGAME_LEVEL, scaling)) return 0;
+        return level <= this.#corruptionBandBoundary(ENDGAME_LEVEL, scaling) ? 1 : 2;
     }
 
     /** An effect of a corruption level (corruptionEffect). drought, illiteracy and obtainium are Decimals. */
     getCorruptionEffect(level: number, corruption: CorruptionEffectKey): number | Decimal {
-        return CORRUPTION_LEVEL_EFFECTS[corruption][this.#corruptionFormulaBranch(level)](level * this.getCorruptionScaling());
+        const scaling = this.getCorruptionScaling();
+        return CORRUPTION_LEVEL_EFFECTS[corruption][this.#corruptionFormulaBranch(level, scaling)](level * scaling);
     }
 
     getCorruptionEffectNumber(level: number, corruption: Exclude<CorruptionEffectKey, 'drought' | 'illiteracy' | 'obtainium'>): number {

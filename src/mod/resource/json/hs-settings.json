@@ -100,7 +100,7 @@
   "platonicExalt10BarLoadout": {
     "settingName": "platonicExalt10BarLoadout",
     "settingDescription": "Exalt 10 Platonic ETA – Bar fills",
-    "settingHelpText": "Estimates the ascension time this loadout earns from bar fills.",
+    "settingHelpText": "The Platonic ETA and Hepteract Optimiser assume you idle in this loadout. Equip it yourself for faster bar fills.",
     "settingType": "selectstring",
     "enabled": true,
     "settingValue": "",
@@ -257,6 +257,14 @@
     "enabled": true,
     "hidden": true,
     "settingValue": 16
+  },
+  "hepteractOptimiserWorkers": {
+    "hidden": true,
+    "settingName": "hepteractOptimiserWorkers",
+    "settingDescription": "Hepteract optimiser workers (0 for automatic)",
+    "settingType": "numeric",
+    "enabled": true,
+    "settingValue": 0
   },
   "hepteractDistributorAllowPartial": {
     "settingName": "hepteractDistributorAllowPartial",
@@ -1123,7 +1131,7 @@
   "ascensionAutoLoadout": {
     "settingName": "ascensionAutoLoadout",
     "settingDescription": "Ascension loadout auto-switch",
-    "settingHelpText": "Use a saved Ambrosia loadout for manual ascensions, then switch back. Switching resets Ambrosia progress. Shift+A requires a patched game.",
+    "settingHelpText": "Use your cube build on manual ascensions, then switch back. The Hepteract Optimiser estimates payouts with this build. Switching resets bar progress. Shift+A requires a patched game.",
     "settingType": "boolean",
     "enabled": false,
     "settingControl": {
@@ -1136,7 +1144,7 @@
   "autoLoadoutAscension": {
     "settingName": "autoLoadoutAscension",
     "settingDescription": "Ascension loadout",
-    "settingHelpText": "Choose a saved slot. Without the patch, load or save your current slot before ascending so it can be restored.",
+    "settingHelpText": "Choose your best cube loadout for manual ascensions and the Hepteract Optimiser. Without the patch, load or save your current slot before ascending so it can be restored.",
     "settingType": "selectstring",
     "enabled": true,
     "settingValue": "",

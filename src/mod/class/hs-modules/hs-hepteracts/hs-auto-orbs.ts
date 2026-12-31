@@ -51,7 +51,7 @@ export class HSAutoOrbs extends HSModule {
             && HSSettings.getSetting('autoCraftOrbs')?.isEnabled() === true
             && HSUtils.isGameRunning()
             && !HSModuleRegistry.getModule('HSAutosing')?.isAutosingActive()
-            && !HSModuleRegistry.getModule('HSHepteractDistributor')?.isDistributing();
+            && !HSModuleRegistry.getModule('HSHepteractDistributor')?.isWalletBusy();
     }
 
     async #check(): Promise<void> {

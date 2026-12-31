@@ -240,3 +240,186 @@
     white-space: pre-line;
     user-select: text;
 }
+
+#hs-hept-distributor [hidden] { display: none; }
+
+.hs-hept-tabs {
+    display: flex;
+    gap: 2px;
+    background: #101015;
+    border: 1px solid #44444e;
+    padding: 2px;
+    border-radius: 6px;
+}
+
+.hs-hept-tabs button,
+#hs-hept-advisor button {
+    min-height: 26px;
+    margin: 0;
+    padding: 3px 14px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: #bcbcc8;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.hs-hept-tabs button { min-width: 104px; }
+.hs-hept-tabs button[aria-pressed=true] {
+    color: #ffe3e9;
+    background: #402731;
+    border-color: #925f70;
+}
+
+#hs-hept-ratios {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+}
+
+/* Let the toolbar share the tab row and wrap naturally at smaller widths. */
+#hs-hept-distributor:has(#hs-hept-advisor:not([hidden])) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px 12px;
+    padding: 6px 10px;
+    max-width: calc(100vw - 20px);
+}
+@media (width > 1024px) {
+    /* The game reserves 360px for the sidebar and the forge's left margin. */
+    #hs-hept-distributor:has(#hs-hept-advisor:not([hidden])) { max-width: calc(100vw - 380px); }
+}
+#hs-hept-distributor:has(#hs-hept-advisor:not([hidden])) .hs-hept-distributor-title {
+    margin-left: 24px;
+}
+#hs-hept-distributor:has(#hs-hept-advisor:not([hidden])) .hs-hept-tabs button {
+    min-width: 74px;
+    padding-inline: 9px;
+}
+#hs-hept-advisor {
+    display: contents;
+    line-height: 1.45;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+}
+.hs-hept-tools,
+.hs-hept-tools label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.hs-hept-tools { gap: 12px; }
+.hs-hept-tools label { cursor: pointer; }
+.hs-hept-tools label[hidden] { display: none; }
+.hs-hept-tools select { background: #111; color: #eee; border: 1px solid #535363; padding: 2px; }
+.hs-hept-tools input { width: 15px; height: 15px; accent-color: pink; margin: 0; }
+.hs-hept-tools label:has(input:disabled) { color: #999; }
+#hs-hept-advisor button { border-color: #535363; color: #eee; padding-inline: 10px; }
+#hs-hept-advisor button:first-child { border-color: #bd8f9c; }
+#hs-hept-advisor button:enabled:hover,
+.hs-hept-tabs button:hover { background: #39313a; color: white; }
+#hs-hept-advisor [role=status],
+.hs-hept-bank,
+#hs-hept-advisor small { font-size: 12px; color: #bcbcc8; }
+#hs-hept-advisor small { display: block; }
+#hs-hept-advisor strong { color: #fff; font-size: 15px; }
+#hs-hept-advisor .ready { color: #82e697; }
+.hs-hept-summary,
+.hs-hept-bank {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+}
+.hs-hept-summary {
+    width: 100%;
+    border-top: 1px solid #393942;
+    padding: 5px 6px 0;
+}
+.hs-hept-summary > :empty,
+.hs-hept-summary:not(:has(> :not(:empty))),
+.hs-hept-body:not(:has(.hs-hept-plan > :not(:empty), .hs-hept-receipt:not(:empty))) { display: none; }
+.hs-hept-bank { margin-left: auto; gap: 4px 0; text-align: right; }
+.hs-hept-bank span { min-width: 82px; padding: 0 8px; border-left: 1px solid #373740; }
+.hs-hept-bank span:last-child { padding-right: 0; }
+.hs-hept-bank b { display: block; font-size: 14px; color: #eee; font-weight: normal; }
+
+.hs-hept-body {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 332px), 1fr));
+    align-items: start;
+    gap: 8px;
+    user-select: text;
+}
+.hs-hept-plan:not(:has(> :not(:empty))),
+.hs-hept-receipt:empty { display: none; }
+.hs-hept-plan,
+.hs-hept-receipt {
+    background: #151519;
+    border: 1px solid #414149;
+    border-radius: 6px;
+    padding: 6px 9px;
+}
+#hs-hept-advisor summary { color: #b7d9ff; cursor: pointer; }
+#hs-hept-advisor summary span { float: right; font-size: 12px; }
+#hs-hept-advisor ol {
+    margin: 4px 0;
+    max-height: 10em;
+    overflow-y: auto;
+    padding-left: 34px;
+}
+.hs-hept-receipt > div:first-child {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px;
+}
+.hs-hept-receipt > div:first-child span { color: #99e2ad; }
+.hs-hept-receipt[data-result=warning] > div:first-child span { color: #ffbf78; }
+.hs-hept-purchases {
+    border-top: 1px solid #363640;
+    margin-top: 4px;
+    padding-top: 4px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
+    gap: 2px 14px;
+    font-size: 12px;
+}
+.hs-hept-purchases span { display: flex; justify-content: space-between; gap: 4px; color: #c3c3cf; }
+.hs-hept-purchases b { color: #eee; font-weight: normal; white-space: nowrap; }
+
+/* Preserve the native toggle's display for the automation quickbar. Focusing
+   either game control reveals both until focus leaves the pair. */
+.autoOpensBtn:has(> .hs-smart-open) { position: relative; }
+.autoOpensBtn:has(> .hs-smart-open):not(:has(> .autoOpenCubes:focus)) > .autoOpenCubes {
+    opacity: 0;
+    pointer-events: none;
+}
+.autoOpensBtn > .hs-smart-open {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4em;
+    height: 30px;
+    padding: 0;
+    border: 1px solid #bd8f9c;
+    background-color: var(--blackbtn-color);
+}
+.hs-smart-open span {
+    color: pink;
+    font-weight: bold;
+}
+.autoOpensBtn > .hs-smart-open:is(:hover, :focus-visible) { border-color: pink; }
+.autoOpensBtn:has(> .autoOpenCubes:focus) > .hs-smart-open { display: none; }

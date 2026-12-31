@@ -26,10 +26,10 @@ const MYTHOS_UPGRADE8_CONSTRUCTION = 0.2;
 
 // The Platonic upgrades' max levels (platUpgradeBaseCosts in SynergismOfficial/src/Platonic.ts): each maxed one gives
 // 1.5 construction inside Challenge 15
-const PLATONIC_UPGRADE_MAX_LEVELS: Record<number, number> = {
-    1: 30, 2: 30, 3: 30, 4: 30, 5: 1, 6: 10, 7: 10, 8: 5, 9: 1, 10: 1,
-    11: 1, 12: 10, 13: 1, 14: 1, 15: 1, 16: 100, 17: 20, 18: 40, 19: 50, 20: 1
-};
+const PLATONIC_UPGRADE_MAX_LEVELS = [
+    [1, 30], [2, 30], [3, 30], [4, 30], [5, 1], [6, 10], [7, 10], [8, 5], [9, 1], [10, 1],
+    [11, 1], [12, 10], [13, 1], [14, 1], [15, 1], [16, 100], [17, 20], [18, 40], [19, 50], [20, 1]
+] as const;
 const CONSTRUCTION_PER_MAXED_PLATONIC_UPGRADE = 1.5;
 
 const COIN_PAID_KEYS = ['firstPaidCoin', 'secondPaidCoin', 'thirdPaidCoin', 'fourthPaidCoin', 'fifthPaidCoin'] as const;
@@ -132,9 +132,12 @@ export class BuildingHelper {
     calculateRawConstruction(): number {
         const data = this.#api.getGameData();
         if (!data) return BASE_CONSTRUCTION;
-        const inChallenge15 = data.currentChallenge.ascension === 15;
-        const maxedPlatonicUpgrades = Object.entries(PLATONIC_UPGRADE_MAX_LEVELS)
-            .filter(([index, maxLevel]) => (data.platonicUpgrades[Number(index)] ?? 0) >= maxLevel).length;
+        let maxedPlatonicUpgrades = 0;
+        if (data.currentChallenge.ascension === 15) {
+            for (const [index, maxLevel] of PLATONIC_UPGRADE_MAX_LEVELS) {
+                if ((data.platonicUpgrades[index] ?? 0) >= maxLevel) maxedPlatonicUpgrades++;
+            }
+        }
         return Math.min(
             1e300,
             BASE_CONSTRUCTION
@@ -142,7 +145,7 @@ export class BuildingHelper {
                 + this.#api.rune.getRuneEffects('thrift').construction
                 + 0.05 * CONSTRUCTION_RESEARCHES.reduce((sum, index) => sum + (data.researches[index] ?? 0), 0)
                 + this.#api.antUpgrade.getAntUpgradeEffectValue(AntUpgrades.BuildingCostScale, 'construction')
-                + (inChallenge15 ? CONSTRUCTION_PER_MAXED_PLATONIC_UPGRADE * maxedPlatonicUpgrades : 0)
+                + CONSTRUCTION_PER_MAXED_PLATONIC_UPGRADE * maxedPlatonicUpgrades
                 + this.#api.calculateChallenge15Reward('construction')
         );
     }

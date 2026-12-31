@@ -2,7 +2,8 @@ const assert = require('node:assert/strict')
 const test = require('node:test')
 const { createC15PushPolicy } = require('../harness/lib/c15-push-policy.cjs')
 
-function runPolicy({ end = 2_000, aoagAt = Infinity, postAoag = false, atCaps = false, antGain = true, ...options } = {}) {
+function runPolicy({ end = 2_000, aoagAt = Infinity, postAoag = false, atCaps = false, antGain = true,
+    score = time => time, ...options } = {}) {
     const decimal = value => ({ value, gt: other => value > other.value })
     const player = {
         currentChallenge: { ascension: 15, transcension: 0, reincarnation: 0 },
@@ -24,6 +25,7 @@ function runPolicy({ end = 2_000, aoagAt = Infinity, postAoag = false, atCaps = 
     const tier = index => index <= 5 ? 'transcension' : 'reincarnation'
     const native = {
         player: () => player,
+        score: () => score(elapsed),
         lowerChallengeUnlocked: index => index === 10 || index === 2,
         maxChallenge: () => 2,
         enterLower(index) {
@@ -67,6 +69,28 @@ test('after all challenges cap, only a pre-AOAG score sacrifice has a purpose', 
     const pre = runPolicy({ atCaps: true })
     assert.ok(pre.sacrifices.length > 0)
     assert.ok(pre.sacrifices.every(sac => sac.phase === 'score'))
+})
+
+test('default pre-AOAG scoring leaves recovery after one long sacrifice and respects mid-push acquisition', () => {
+    const options = { atCaps: true, end: 30_000, scoreSacrificeMilliseconds: undefined }
+    const pre = runPolicy(options)
+    assert.deepEqual(pre.sacrifices.map(sac => sac.elapsedMilliseconds), [27_000])
+    assert.equal(pre.finalSacrificeStop, 'late-sacrifice')
+    const post = runPolicy({ ...options, aoagAt: 25_000 })
+    assert.equal(post.sacrifices.length, 0)
+    assert.equal(post.finalSacrificeStop, 'aoag-active')
+    assert.equal(post.checkpoints.at(-1).score, 30_000)
+    assert.equal(post.checkpoints.at(-1).antiquitiesRuneLevel, 1)
+    assert.deepEqual(runPolicy({ ...options, end: 900 }).sacrifices, [])
+})
+
+test('a plateau needs capped challenges, an active rune and three stable visit scores', () => {
+    const options = { atCaps: true, end: 5000, postAoag: true, score: time => time < 2000 ? 50 : 100 }
+    assert.equal(runPolicy(options).plateauAt, 4000)
+    assert.equal(runPolicy({ ...options, postAoag: false }).plateauAt, undefined)
+    assert.equal(runPolicy({ ...options, atCaps: false, antGain: false }).plateauAt, undefined)
+    assert.equal(runPolicy({ ...options, score: time => 100 + time * 1e-8 }).plateauAt, undefined)
+    assert.equal(runPolicy({ ...options, postAoag: false, aoagAt: 4000 }).plateauAt, undefined)
 })
 
 test('rounding the first warm-up to a game tick still allows the second sacrifice at halfway', () => {

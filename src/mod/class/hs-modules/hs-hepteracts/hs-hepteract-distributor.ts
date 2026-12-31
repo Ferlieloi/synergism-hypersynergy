@@ -1,8 +1,11 @@
+import { adviceStamp, craftShare, HSPlatonicShortage, needsOfferingFarm, waitingOnProduction, type CraftBatch } from './hs-hepteract-advice';
+import { HSHepteractAdvisor } from './hs-hepteract-advisor';
 import { CUBE_VIEW } from "../../../types/module-types/hs-gamestate-types";
 import { HSElementHooker } from "../../hs-core/hs-elementhooker";
 import { c15Functions } from "../../hs-core/gds/hs-gamedata-tables";
 
 import { HSGlobal } from "../../hs-core/hs-global";
+import { HSCorruptionLevel } from "../../hs-core/hs-corruption-level";
 import { HSLogger } from "../../hs-core/hs-logger";
 import { HSTooltip } from "../../hs-core/hs-tooltip";
 import { HSUI } from "../../hs-core/hs-ui";
@@ -12,7 +15,7 @@ import { HSSettings } from "../../hs-core/settings/hs-settings";
 import { HSNumberParser } from "../../hs-utils/hs-number-parser";
 import { HSUtils } from "../../hs-utils/hs-utils";
 
-import type { HSSingReducerSwap } from "../hs-ambrosia/hs-ambrosia-temporary-tree";
+import { planReducers, type CostMultiplierWith } from "./hs-hepteract-loadouts";
 import type { HepteractKeys } from "../../../types/data-types/hs-player-savedata";
 import { hepteractCraftAmount, HepteractPlan, HepteractPlanState, HepteractPlanType, planHepteractDistribution } from "./hs-hepteract-distributor-plan";
 import { HEPTERACT_DATA, HepteractState, readHepteract } from "./hs-hepteract-state";
@@ -50,17 +53,31 @@ const HEPTERACT_AUTOS: GameSwitch[] = [...HEPTERACTS.map(info => info.key), 'qua
 const ORBS_AUTO: GameSwitch = { id: 'hepteractToQuarkTradeAuto', isOn: player => player.overfluxOrbsAutoBuy === true };
 const CRAFT_AUTOMATIONS = [...HEPTERACT_AUTOS, ORBS_AUTO];
 // With it on, the game only ascends once Challenge 10 is completed again, and asks a Confirm
+const AUTO_CHALLENGE: GameSwitch = { id: 'toggleAutoChallengeStart', isOn: player => player.autoChallengeRunning };
 const ASCENSION_CONFIRMATION: GameSwitch = { id: 'toggle31', isOn: player => player.toggles?.[31] === true };
 // What the game also does at each ascension (Reset.ts): suspended for the Distributor's own ascensions
-const ASCENSION_AUTOMATIONS: GameSwitch[] = [
+const CUBE_AUTOS: GameSwitch[] = [
     { id: 'openCubes', isOn: player => player.autoOpenCubes === true },
     { id: 'openTesseracts', isOn: player => player.autoOpenTesseracts === true },
     { id: 'openHypercubes', isOn: player => player.autoOpenHypercubes === true },
     { id: 'openPlatonicCube', isOn: player => player.autoOpenPlatonicsCubes === true },
+];
+const ASCENSION_AUTOMATIONS: GameSwitch[] = [
+    ...CUBE_AUTOS,
     { id: 'toggleAutoCubeUpgrades', isOn: player => player.autoCubeUpgradesToggle === true },
     { id: 'toggleAutoPlatonicUpgrades', isOn: player => player.autoPlatonicUpgradesToggle === true },
     { id: 'tesseractautobuytoggle', isOn: player => player.tesseractAutoBuyerToggle === true },
 ];
+
+// Only the confirmed reset itself is synchronous. Never keep this set while
+// waiting for the worker, a material retry, or verification of a craft.
+function deferCubeOpening(reset: () => void): void {
+    const previous = window.__HS_deferCubeOpening;
+    if (previous === undefined) return reset(); // Older patch, switches already suspended.
+    window.__HS_deferCubeOpening = true;
+    try { reset(); }
+    finally { window.__HS_deferCubeOpening = previous; }
+}
 
 const ORB_COST = 250000;
 const OPENED_CLASS = 'hs-hept-distributor-opened';
@@ -71,13 +88,29 @@ const SETTLE_TIME_LIMIT_MS = 2000;
 const KEEP_SAFETY = 1e-12;
 // The game caps the hepteracts owned at 1e300 (Reset.ts)
 const MAX_KEEP_EXPONENT = 300;
-// The most singularity reducers the ambrosia tree gives (reducer 1 or reducer 2, 2 levels each)
-const MOST_TREE_REDUCERS = 2;
-/** The hepteract cost multiplier with another ambrosia tree (#readCostMultiplier). */
-type CostMultiplierWith = (addedReducers: number, talismanLevel?: number) => number;
 const ASCENSION_WARNING = 'Distribute ascends several times in a row: your current ascension ends.';
 // The feature in a few lines, shown by the "?" after the panel's title. Each control has its own tooltip
 const HELP_LINES = [
+    'Optimiser targets AOAG, then 24-hour net hepteract gain outside Exalts. It uses the full wallet, independent of Keep and the ratios.',
+    'After AOAG, the Optimiser compares full and partial meters. Cookie 13 can reward keeping some hepteracts for more cubes.',
+    'The rough AOAG time assumes active play. PU20 excludes the final rune offerings. Estimates run only while viewing the Optimiser.',
+    'Choose Workers while stopped. Auto adapts to your device. Lower it if the game slows down.',
+    'Complete suggested challenges manually in order. Numbers are total clears. Turn Auto Challenge off and use Retry on C10. For single clears turn Retry off.',
+    'Set your cube build in Ascension loadout auto-switch. For EX10 idle time set Bar fills. Auto-buy shares the Ratios reducer options. Each swap resets bar progress.',
+    'Supports ordinary runs and EX1–EX10. EX7 is advice only. In EX2, turn off Auto Platonic Upgrades to keep the 2× cube bonus until Omega is worth buying.',
+    'EX3 includes the speed penalty. Skip C10 inside C15 to avoid spending an ascension on exit.',
+    'Total includes the payout. Near AOAG, wait for the full Abyss cost. Expand a plan to see the exact order.',
+    'Auto-buy uses extra crafting ascensions after Ascend or Shift+A with C10. It pauses Auto Challenge while buying. Push C15 and buy the rune yourself.',
+    'Without instant Powder, tick Last ascension of the day before your final manual C10 reward. It prices Orbs for local midnight, then clears.',
+    'For P4x2–4 it temporarily crafts at corruption 0 for offerings, then returns to farming corruption.',
+    'Platonic purchases use available cubes before Smart open. If a level stalls, check Last Auto-buy. Challenge advice uses what you bought.',
+    'Auto-buy can wait up to 6 extra seconds per order for offerings or obtainium after crafting, or 12 in EX10.',
+    'From S10, Smart open replaces cube percentages on Ascend with C10, Auto Ascend and C11–15 resets. Only a manual reward can trigger Auto-buy.',
+    'Smart open keeps each Ambrosia bonus and saves for the next digit when opening adds little. Click it to edit the game’s saved percentage.',
+    'After AOAG, a note warns when gaining a digit would sharply reduce a large Platonic opening.',
+    'Until Abyss unlocks, the optimiser compares hepteract income. A separate prompt tells you when to push C15.',
+    'If Auto Cube Upgrades would spend the PU20 cubes, wait for a larger payout or pause that Auto.',
+    'In EX10 you can sacrifice ants while waiting for offerings. If a discounted purchase stops, use the reducer build to finish it.',
     'Spends your hepteracts between the hepteract types, following your ratios.',
     'A ratio is what a type\'s balance should be worth in hepteracts (its units x the hepteracts one unit costs), compared with the others: 4 and 1 means four times as many hepteracts. 0 leaves a type alone.',
     'Each step goes to the type furthest behind its ratio: its meter is filled, or expanded then filled. It stops when that type can\'t pay.',
@@ -113,6 +146,7 @@ export class HSHepteractDistributor extends HSModule {
     #tab?: HTMLElement;
     #openButton?: HTMLButtonElement;
     #panel?: HTMLElement;
+    #advisor?: HSHepteractAdvisor;
     #status?: HTMLElement;
     #controls: (HTMLButtonElement | HTMLInputElement)[] = [];
     #distributeButton?: HTMLButtonElement;
@@ -129,6 +163,11 @@ export class HSHepteractDistributor extends HSModule {
 
     isDistributing(): boolean {
         return this.#running;
+    }
+
+    // Auto Orbs must also wait while the worker prices a confirmed manual reward.
+    isWalletBusy(): boolean {
+        return this.#running || !!this.#advisor?.hasActiveOrder;
     }
     // The "not available" line currently in the status, if any
     #shownReason?: string;
@@ -165,6 +204,7 @@ export class HSHepteractDistributor extends HSModule {
     }
 
     hideDistributor(): void {
+        this.#advisor?.stop();
         this.#shown = false;
         this.#openButton?.remove();
         this.#panel?.remove();
@@ -213,7 +253,6 @@ export class HSHepteractDistributor extends HSModule {
 
         const cells = document.createElement('div');
         cells.className = 'hs-hept-distributor-cells';
-        panel.appendChild(cells);
 
         for (const info of HEPTERACTS) {
             const cell = document.createElement('label');
@@ -310,7 +349,6 @@ export class HSHepteractDistributor extends HSModule {
         // A sub-option is only shown while the option above it is ticked (CSS)
         const options = document.createElement('div');
         options.className = 'hs-hept-distributor-options';
-        panel.appendChild(options);
         const option =(text: string, hint: string, setting: OptionSetting, subOption = false) => {
             const label = document.createElement('label');
             label.className = subOption ? 'hs-hept-distributor-option hs-hept-distributor-suboption' : 'hs-hept-distributor-option';
@@ -326,7 +364,7 @@ export class HSHepteractDistributor extends HSModule {
             this.#controls.push(checkbox);
         };
         option('Use singularity reducers and Talisman Power',
-            'For the time of the crafts, your ambrosia tree is replaced by one holding the singularity reducers '
+            'For Ratios and Optimiser Auto-buy, temporarily switch to a cheaper tree with singularity reducers '
             + '(reducer 1 outside an Exalt, reducer 2 inside), so hepteracts cost less. Your own tree is loaded back at the end.\n'
             + 'As at any loadout load, the progress of your ambrosia bars is lost.\n'
             + 'Needs the reducers unlocked, enough ambrosia and blueberries for them alone, and a loaded ambrosia loadout.\n'
@@ -382,17 +420,37 @@ export class HSHepteractDistributor extends HSModule {
             () => void this.#distribute());
         this.#matchButton = button('Match current', 'Set the ratios from what the current capacities are worth in hepteracts, without spending anything.', () => this.#matchCurrent());
         button('Reset', 'Set every ratio to 0.', () => this.#resetRatios());
-        panel.appendChild(actions);
 
         const warning = document.createElement('div');
         warning.className = 'hs-hept-distributor-warning';
         warning.textContent = ASCENSION_WARNING;
-        panel.appendChild(warning);
 
         this.#status = document.createElement('div');
         this.#status.className = 'hs-hept-distributor-status';
-        panel.appendChild(this.#status);
 
+        this.#advisor = new HSHepteractAdvisor((...args) => this.#craftOrder(...args));
+        const tabs = document.createElement('div');
+        tabs.className = 'hs-hept-tabs';
+        const ratios = document.createElement('section');
+        ratios.id = 'hs-hept-ratios';
+        ratios.append(cells, options, actions, warning, this.#status);
+        const optimiser = this.#advisor.panel;
+        const buttons = [ratios, optimiser].map((page, i) => {
+            const button = document.createElement('button');
+            button.id = i ? 'hs-hept-tab-optimiser' : 'hs-hept-tab-ratios';
+            button.type = 'button';
+            button.textContent = i ? 'Optimiser' : 'Ratios';
+            button.setAttribute('aria-controls', page.id);
+            button.onclick = () => {
+                ratios.hidden = page !== ratios;
+                optimiser.hidden = page !== optimiser;
+                for (const tab of buttons) tab.setAttribute('aria-pressed', String(tab === button));
+            };
+            return button;
+        });
+        tabs.append(...buttons);
+        panel.append(tabs, ratios, optimiser);
+        buttons[0].click();
         return panel;
     }
 
@@ -460,9 +518,9 @@ export class HSHepteractDistributor extends HSModule {
 
     /**
      * Why the Distributor can't run right now, if it can't.
-     * Exalt 3 limits the ascensions and Exalt 7 is timed: nothing is done for the player there (the user's choice).
+     * Ratios stay disabled in EX3. EX7 allows only advice. Optimiser crafts run only after a reward reset, before the next C10 clear.
      */
-    #unavailableReason(): string | undefined {
+    #unavailableReason(optimiser = false): string | undefined {
         const player = HSGlobal.exposedPlayer;
         if (!player) {
             return 'Not available with the bookmark: the Distributor needs the game loaded through the mod loader (Tampermonkey script or Steam loader).';
@@ -471,7 +529,7 @@ export class HSHepteractDistributor extends HSModule {
         if (!(player.highestSingularityCount >= 1) || player.unlocks?.ascensions !== true) {
             return 'Not available before your first singularity: the game\'s Auto craft, which the Distributor uses, unlocks there.';
         }
-        if (player.singularityChallenges?.limitedAscensions?.enabled) return 'Not available inside Exalt 3.';
+        if (!optimiser && player.singularityChallenges?.limitedAscensions?.enabled) return 'Not available inside Exalt 3.';
         if (player.singularityChallenges?.limitedTime?.enabled) return 'Not available inside Exalt 7.';
         if (HSModuleRegistry.getModule('HSAutosing')?.isAutosingActive()) return 'Not available while autosing is running.';
         return undefined;
@@ -674,26 +732,49 @@ export class HSHepteractDistributor extends HSModule {
             return;
         }
 
-        if (!HSSettings.getSetting('hepteractDistributorOnAscension').isEnabled()
-            || !HSSettings.getSetting('enableHepteractDistributor').isEnabled()) {
+        const ratios = HSSettings.getSetting('hepteractDistributorOnAscension').isEnabled();
+        const player = HSGlobal.exposedPlayer;
+        // Ascend or Shift+A inside C11–15 restarts that challenge through
+        // the ordinary reset path. Keep its checklist and never arm a buy.
+        if (!ratios && player?.currentChallenge.ascension) {
+            const open = this.#advisor?.manualChallengeOpening;
+            if (open) {
+                deferCubeOpening(ascend);
+                open();
+            } else ascend();
+            return;
+        }
+        const optimise = !ratios && this.#advisor?.prepareManualReward();
+        if ((!ratios && !optimise) || !HSSettings.getSetting('enableHepteractDistributor').isEnabled()) {
+            const reward = !!player?.challengecompletions[10] && !player.currentChallenge.ascension;
+            const missed = this.#advisor?.autoBuy && !player?.currentChallenge.ascension && !player?.challengecompletions[10];
             ascend();
+            if (missed) this.#advisor?.skipped(this.#advisor.manageCubes
+                ? 'No C10. Game cube settings applied.' : 'Clear C10 before ascending.');
+            this.#advisor?.afterManualAscension(false, undefined, reward);
             return;
         }
 
-        const player = HSGlobal.exposedPlayer;
-        const reason = this.#unavailableReason() ?? (!this.#hasDistributionTargets() ? 'No ratio or Orb percentage set.' : undefined);
+        const reason = this.#unavailableReason(!!optimise) ?? (!optimise && !this.#hasDistributionTargets() ? 'No ratio or Orb percentage set.' : undefined);
         if (!player || reason) {
             HSLogger.warn(`Hepteract distribution skipped: ${escapeLogText(reason ?? 'Could not read the game.')}`, this.context);
             ascend();
+            if (optimise) this.#advisor!.skipped(reason ?? 'Player unavailable.');
             return;
         }
 
-        const activeAutos = CRAFT_AUTOMATIONS.filter(gameSwitch => gameSwitch.isOn(player));
+        const smart = optimise && this.#advisor?.manageCubes;
+        const switches = smart && window.__HS_deferCubeOpening === undefined
+            ? [...CRAFT_AUTOMATIONS, ...CUBE_AUTOS] : CRAFT_AUTOMATIONS;
+        const activeAutos = switches.filter(gameSwitch => gameSwitch.isOn(player));
         let suspended = false;
         let restored = true;
         try {
             suspended = activeAutos.every(gameSwitch => HSHepteractDistributor.#setSwitch(gameSwitch, false));
-            if (suspended) ascend();
+            if (suspended) {
+                if (smart) deferCubeOpening(ascend);
+                else ascend();
+            }
         } finally {
             for (const gameSwitch of activeAutos) {
                 if (!HSHepteractDistributor.#setSwitch(gameSwitch, true)) {
@@ -706,8 +787,209 @@ export class HSHepteractDistributor extends HSModule {
         if (!suspended) {
             HSLogger.warn('Hepteract distribution skipped: could not pause the game\'s crafting automation.', this.context);
             ascend();
+            if (optimise) this.#advisor!.skipped('Could not pause crafting.');
+        } else if (restored && optimise) {
+            // The sweep can clear C10 before the worker returns, making
+            // crafting resets unsafe. Suspend only during this banked order.
+            const resume = player.autoChallengeRunning;
+            // The game reuses the player object. Only an accepted import
+            // replaces its sweep toggles, even when the settings are identical.
+            const sweep = player.autoChallengeToggles;
+            if (resume && !HSHepteractDistributor.#setSwitch(AUTO_CHALLENGE, false)) {
+                this.#advisor!.skipped('Could not pause Auto Challenge.');
+                return;
+            }
+            this.#advisor!.afterManualAscension(true, () => {
+                if (resume && HSGlobal.exposedPlayer === player && player.autoChallengeToggles === sweep
+                    && !HSHepteractDistributor.#setSwitch(AUTO_CHALLENGE, true))
+                    HSLogger.warn('Could not resume Auto Challenge.', this.context);
+            });
+        } else if (!restored && optimise) {
+            this.#advisor!.skipped('Check crafting switches.');
         } else if (restored) {
             void this.#distribute(true);
+        }
+    }
+
+    /** Execute only a settled wallet. Each extra reset has a single Auto
+     * destination, no pending C10 reward and no other ascension automation. */
+    async #craftOrder(batches: CraftBatch[], price: number, valid: () => boolean, bought: (row: CraftBatch) => void) {
+        const player = HSGlobal.exposedPlayer;
+        if (this.#running || !player || this.#unavailableReason(true)) throw Error('Distributor unavailable.');
+        const openingStock = player.wowAbyssals;
+        let abyssSurplus = 0;
+        // Bound the extra wait across the whole order, including repeated PU levels.
+        const bars = player.singularityChallenges.barDependence.enabled;
+        let recoveryLeft = bars ? 12_000 : 6_000;
+        const revision = HSModuleRegistry.getModule('HSGameData')?.saveImportRevision;
+        const sweep = player.autoChallengeToggles;
+        const sameSettings = () => HSGlobal.exposedPlayer === player && player.autoChallengeToggles === sweep;
+        const sameSave = () => sameSettings() && revision === HSModuleRegistry.getModule('HSGameData')?.saveImportRevision;
+        const check = () => {
+            if (!sameSave() || !valid() || this.#unavailableReason(true) || player.currentChallenge.ascension
+                || HSUtils.isOfflinePopupOpen() || !HSUtils.isGameLoaded()) throw Error('Game or optimiser state changed.');
+        };
+        // Take the level *after* the reward and the game's optional climb.
+        // Change Next only for the synchronous reset, never during a retry.
+        const farm = player.corruptions.used;
+        let temporary = false;
+        const reset = async (offerings: boolean, auto?: GameSwitch, share?: ReturnType<typeof craftShare>) => {
+            if (player.challengecompletions[10] > 0 || player.currentChallenge.reincarnation || player.currentChallenge.transcension)
+                throw Error('New run already in progress. No further resets.');
+            const original = new Map<GameSwitch, boolean>();
+            const percentage = player.hepteractAutoCraftPercentage;
+            const before = player.wowAbyssals;
+            let resetRun = player.particleBuildings;
+            const restore = () => {
+                if (!original.size || !sameSettings()) return;
+                player.hepteractAutoCraftPercentage = percentage;
+                const failed = [...original].filter(([toggle, on]) => !HSHepteractDistributor.#setSwitch(toggle, on));
+                original.clear();
+                if (failed.length) throw Error('Check these switches: ' + failed.map(([t]) => t.id).join(', '));
+            };
+            try {
+                for (const toggle of [...CRAFT_AUTOMATIONS, ASCENSION_CONFIRMATION, ...ASCENSION_AUTOMATIONS]) {
+                    if (window.__HS_deferCubeOpening !== undefined && CUBE_AUTOS.includes(toggle)) continue;
+                    original.set(toggle, toggle.isOn(player));
+                    const changed = HSHepteractDistributor.#setSwitch(toggle, toggle === auto);
+                    if (!changed && !(player.highestSingularityCount < 10 && CUBE_AUTOS.includes(toggle)))
+                        throw Error('Cannot set ' + toggle.id + ' for crafting.');
+                }
+                if (share) player.hepteractAutoCraftPercentage = share.percentage;
+                await this.#ascend(share?.done ?? (() => player.corruptions.used === farm && player.wowAbyssals === before),
+                    auto ? 'Could not verify ' + auto.id + ' after the craft.' : 'Check your farming corruption.', click => {
+                        const lower = offerings && farm > 0 && player.corruptions.next === farm;
+                        try {
+                            if (lower) HSCorruptionLevel.setNext(0);
+                            deferCubeOpening(click);
+                        } finally {
+                            if (lower && sameSettings() && player.corruptions.next === 0 && HSCorruptionLevel.setNext(farm) !== farm)
+                                throw Error('Could not restore the next corruption level.');
+                        }
+                        temporary = lower && player.corruptions.used === 0;
+                        resetRun = player.particleBuildings;
+                        // Auto Ascend must see the player's own controls even if verification waits.
+                        restore();
+                    });
+                if (player.particleBuildings !== resetRun) throw Error('Ascension interrupted the order.');
+                if (player.wowAbyssals > before) throw Error('Unexpected ascension payout.');
+            } finally {
+                if (player.particleBuildings !== resetRun) temporary = false;
+                restore();
+            }
+        };
+        this.#running = true;
+        this.#setControlsDisabled(true);
+        try {
+            for (const [index, batch] of batches.entries()) {
+                check();
+                if ('upgrade' in batch) {
+                    const id = batch.upgrade;
+                    const image = document.getElementById('platUpg' + id + 'Image');
+                    if (!image) throw Error('Platonic upgrade unavailable.');
+                    const before = player.platonicUpgrades[id];
+                    const max: GameSwitch = { id: 'maxPlatToggle', isOn: p => p.maxPlatToggle };
+                    const buyOne = () => {
+                        const wasMax = max.isOn(player);
+                        try {
+                            if (!HSHepteractDistributor.#setSwitch(max, false)) throw Error('Turn off Platonic Buy Max.');
+                            image.click();
+                        } finally {
+                            if (!HSHepteractDistributor.#setSwitch(max, wasMax)) throw Error('Could not restore Platonic Buy Max.');
+                        }
+                    };
+                    buyOne();
+                    if (player.platonicUpgrades[id] === before) {
+                        // A crafting reset clears offerings. Allow a short rebuild
+                        // with all the player's switches already restored.
+                        const stamp = adviceStamp(player);
+                        const wait = async (ms: number) => {
+                            await HSUtils.sleep(ms);
+                            check();
+                            const now = adviceStamp(player);
+                            if (now.run !== stamp.run || now.key !== stamp.key || now.count !== stamp.count || now.elapsed < stamp.elapsed
+                                || now.cleared || player.currentChallenge.reincarnation || player.currentChallenge.transcension) {
+                                // Next is already restored. Do not reset a changed
+                                // wallet or a run the player has taken over.
+                                temporary = false;
+                                throw Error('Wallet or run changed while waiting for materials.');
+                            }
+                        };
+                        // The native fragment buyer can consume a fresh offering
+                        // balance in the next tick. Catch the first affordable
+                        // quote without repeatedly clicking a disabled upgrade.
+                        const read = window.__HS_getPlatonicUpgradeQuote;
+                        if (read) {
+                            const deadline = performance.now() + 500;
+                            for (let ms = 0; ms < 500 && performance.now() < deadline; ms += 20) {
+                                await wait(20);
+                                const q = read(id);
+                                if (Object.values(q.affordable).every(Boolean)) {
+                                    buyOne();
+                                    if (player.platonicUpgrades[id] !== before) break;
+                                }
+                            }
+                        } else {
+                            for (const delay of [50, 100, 150, 200]) {
+                                await wait(delay);
+                                buyOne();
+                                if (player.platonicUpgrades[id] !== before) break;
+                            }
+                        }
+                        // Keep the spending tree active. A single stalled level
+                        // gets a short grace period unless EX10 needs a bar fill.
+                        if (player.platonicUpgrades[id] === before) {
+                            let quote = window.__HS_getPlatonicUpgradeQuote?.(id);
+                            if (recoveryLeft > 0 && waitingOnProduction(quote)) {
+                                this.#advisor?.waitingForMaterials(id, bars && quote?.affordable.offerings === false);
+                                const interval = bars ? 200 : 100;
+                                const allowance = bars ? recoveryLeft : Math.min(1_500, recoveryLeft);
+                                const deadline = performance.now() + allowance;
+                                for (let ms = 0; ms < allowance && waitingOnProduction(quote); ms += interval) {
+                                    recoveryLeft -= interval;
+                                    await wait(interval);
+                                    if (performance.now() > deadline + interval) break;
+                                    quote = window.__HS_getPlatonicUpgradeQuote?.(id);
+                                    if (quote && Object.values(quote.affordable).every(Boolean)) {
+                                        buyOne();
+                                        break;
+                                    }
+                                }
+                            }
+                            if (player.platonicUpgrades[id] === before)
+                                throw new HSPlatonicShortage(id, quote, player.corruptions.used);
+                        }
+                    }
+                    if (player.platonicUpgrades[id] !== before + 1)
+                        throw Error('Unexpected Platonic upgrade level. Check your purchases.');
+                    bought(batch);
+                } else {
+                    const auto = batch.key === 'orbs' ? ORBS_AUTO : HEPTERACT_AUTOS[HEPTERACTS.findIndex(h => h.key === batch.key)];
+                    // Reset.ts resets runes and talismans before auto-crafting.
+                    // Use the price captured on the reward reset, even if the
+                    // player already regained a Horseshoe discount since then.
+                    const share = craftShare(player, batch, price, openingStock, abyssSurplus);
+                    await reset(needsOfferingFarm(batches, index), auto, share);
+                    if (batch.key === 'abyss') {
+                        abyssSurplus = Math.max(0, abyssSurplus + (share.units - batch.units));
+                    }
+                    bought({ ...batch, units: share.units });
+                }
+            }
+        } finally {
+            try {
+                // A trailing craft normally restores the farming level. If an
+                // order ends on a Platonic purchase, return without any Autos.
+                if (temporary && sameSave() && !player.corruptions.used && player.corruptions.next === farm) {
+                    check();
+                    await reset(false);
+                }
+            } finally {
+                this.#running = false;
+                this.#setControlsDisabled(false);
+                this.#refreshKeepField();
+                this.#refreshAvailability();
+            }
         }
     }
 
@@ -727,6 +1009,7 @@ export class HSHepteractDistributor extends HSModule {
             return;
         }
 
+        this.#advisor?.stop();
         this.#running = true;
         this.#setControlsDisabled(true);
         this.#setStatus('Distributing…');
@@ -782,26 +1065,8 @@ export class HSHepteractDistributor extends HSModule {
         // singularity 50, nor with the Antiquities rune). Their tree also gets Talisman Power where that makes
         // hepteracts cheaper (Horseshoe shop upgrade, its rune below the cap), and is loaded for that alone only
         // when asked. Only prepared: the tree changes after the reward
-        const plainCostMultiplier = costMultiplierWith(0);
-        let costMultiplier = plainCostMultiplier;
-        let reducerSwap: HSSingReducerSwap | undefined;
-        if (HSSettings.getSetting('hepteractDistributorUseReducers').getValue() === true) {
-            const reducersHelp = costMultiplierWith(MOST_TREE_REDUCERS) < plainCostMultiplier;
-            const talismanHelps = costMultiplierWith(0, Infinity) < plainCostMultiplier;
-            const talismanAlone = talismanHelps && HSSettings.getSetting('hepteractDistributorTalismanAlone').getValue() === true;
-            if (reducersHelp || talismanAlone) {
-                const reducers = HSModuleRegistry.getModule('HSAmbrosia')
-                    ?.prepareSingReducerSwap({ reducers: reducersHelp, raiseTalisman: talismanHelps, talismanAlone })
-                    ?? { note: 'Singularity reducers not used: the mod\'s ambrosia module is not loaded.' };
-                if (reducers.stop) throw new Error(reducers.stop);
-                if (reducers.note) notes.push(reducers.note);
-                const withSwap = reducers.swap ? costMultiplierWith(reducers.swap.added, reducers.swap.talismanLevel) : plainCostMultiplier;
-                if (withSwap < plainCostMultiplier) {
-                    reducerSwap = reducers.swap;
-                    costMultiplier = withSwap;
-                }
-            }
-        }
+        const { plainCostMultiplier, reducerSwap } = planReducers(costMultiplierWith, notes);
+        let costMultiplier = reducerSwap ? costMultiplierWith(reducerSwap.added, reducerSwap.talismanLevel) : plainCostMultiplier;
 
         // Nothing to craft with what is owned: the player's ascension is left alone (its reward isn't known)
         const firstPlan = planHepteractDistribution(this.#readState(costMultiplier, kept), allowPartial);
@@ -984,11 +1249,12 @@ export class HSHepteractDistributor extends HSModule {
      * The click also opens the button's hover modal: it is closed through the game's own mouseout handler,
      * as autosing does.
      */
-    async #ascend(done: () => boolean, failure: string): Promise<void> {
+    async #ascend(done: () => boolean, failure: string, wrap?: (click: () => void) => void): Promise<void> {
         const button = document.getElementById('ascendbtn');
         if (!button) throw new Error('The game\'s Ascend button was not found.');
         try {
-            button.click();
+            if (wrap) wrap(() => button.click());
+            else button.click();
         } finally {
             if (!button.matches(':hover, :focus')) button.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
         }

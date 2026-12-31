@@ -65,7 +65,11 @@ declare global {
             now: number;
             pageBuffs: readonly Readonly<Pick<VanillaGlobalEvent, 'end' | 'quark' | 'oneMind'>>[];
         };
+        __HS_cubeOpeners?: Record<'wowCubes' | 'wowTesseracts' | 'wowHypercubes' | 'wowPlatonicCubes', { open(count: number): void }>;
         __HS_runManualAscension?: (reset: () => void) => void;
+        __HS_openChallengeCubes?: () => boolean;
+        __HS_openAutoAscendCubes?: () => boolean;
+        __HS_deferCubeOpening?: boolean;
         __HS_headerModuleUnlocks?: Record<string, () => boolean>;
         __HS_beforeHeaderRender?: () => void;
         __HS_HEADER_CHALLENGE_SIZE_PATCHED?: boolean;

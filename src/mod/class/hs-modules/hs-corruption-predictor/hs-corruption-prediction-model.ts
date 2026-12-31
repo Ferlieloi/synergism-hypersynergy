@@ -4,6 +4,7 @@ import { parseGameDataDecimal } from '../../hs-core/gds/hs-gamedata-utils';
 import type { GameData } from '../../../types/data-types/hs-player-savedata';
 import type { SingularityChallengeDataKeys } from '../../../types/data-types/hs-gamedata-api-types';
 import { createHeaterCoinsC15Evaluator } from '../hs-heater/hs-heater-coins';
+import { recoveredResearch } from './hs-corruption-research';
 import { buildCorruptionCoinInput } from './hs-corruption-coin-input';
 import { corruptionCompletionCeilings, type CorruptionPredictionModel } from './hs-corruption-prediction';
 import { createCorruptionProductionRun, corruptionProductionStats } from './hs-corruption-production';
@@ -65,7 +66,7 @@ export function corruptionChallengeCaps(api: HSGameDataAPI, data: GameData): num
 }
 
 export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameData, target: CorruptionTarget = 'hepteracts',
-    payout?: AscensionPayout): CorruptionPredictionModel {
+    payout?: AscensionPayout, onGrowth?: (stage: GameData) => void): CorruptionPredictionModel {
     assertCorruptionPredictionMode(data);
     if (!(data.challengecompletions[11] > 0)) throw new Error('Complete Challenge 11 to unlock corruption levels.');
     const shards = parseGameDataDecimal(data.ascendShards);
@@ -73,11 +74,14 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
     if (!Number.isFinite(shards.exponent) || (shards.mantissa === 1 && shards.exponent === 9e15)) {
         throw new Error('Ascension shard precision was lost in the save. Calculate from a live game with the original shard value.');
     }
-    if (payout) {
-        const projected = projectCorruptionTributes(data, payout);
-        if (projected !== data) api = api.createCalculationSnapshot(projected);
-        data = projected;
-    }
+    // Opening the outgoing payout uses the current research. The next
+    // challenge sweep runs after the cheapest-first autobuyer catches up.
+    const outgoing = data;
+    if (payout) data = projectCorruptionTributes(data, payout);
+    const researches = recoveredResearch(data);
+    const rebuilding = researches !== data.researches;
+    if (rebuilding) data = { ...data, researches };
+    if (data !== outgoing) api = api.createCalculationSnapshot(data);
     const caps = corruptionChallengeCaps(api, data);
     const instantChallenge = api.quarkShop.getShopUpgradeEffects('instantChallenge', 'unlocked');
     const completionsPerTick = api.quarkShop.getShopUpgradeEffects('instantChallenge2', 'unlocked')
@@ -133,7 +137,7 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
         : undefined;
     const createRun = (level: number, detailed: boolean) => createCorruptionProductionRun({
         data, stats: states.map(s => s.production), speedLog10: states.map(s => s.globalSpeedLog10), freeCrystalProducers,
-        growth: detailed ? createCorruptionGrowth(api, data, level, calculateState) : undefined,
+        growth: detailed ? createCorruptionGrowth(api, data, level, calculateState, onGrowth, rebuilding) : undefined,
         constructionPenalty: api.corruption.getCorruptionEffectNumber(level, 'construction'),
         viscosity: api.corruption.getCorruptionEffectNumber(level, 'viscosity'),
         recession: api.corruption.getCorruptionEffectNumber(level, 'recession'),

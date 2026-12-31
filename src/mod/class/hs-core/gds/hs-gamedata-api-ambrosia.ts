@@ -87,8 +87,18 @@ export class AmbrosiaHelper {
         twoMind: { type: 'blueberryCostReduction', maxLevel: 1, cost: (n) => 2_222 * n },
     };
 
-    constructor(api: HSGameDataAPI) {
+    // The prices are fixed. Keep one numeric investment tuple per upgrade
+    // across related snapshots. Effects and Exalt suppression still read the
+    // current state, including live edits between two GDS samples.
+    readonly #blueLevels: Partial<Record<AmbrosiaUpgradeNames, {
+        blue: number; purple: number; red: number | undefined; total: number; free: number;
+    }>>;
+    readonly #redLevels: Partial<Record<keyof RedAmbrosiaUpgrades, { budget: number; level: number }>>;
+
+    constructor(api: HSGameDataAPI, parent?: AmbrosiaHelper) {
         this.#api = api;
+        this.#blueLevels = parent ? parent.#blueLevels : Object.create(null);
+        this.#redLevels = parent ? parent.#redLevels : Object.create(null);
     }
 
     #getWorldsDigitCountSquared(): number {
@@ -133,30 +143,24 @@ export class AmbrosiaHelper {
         };
     }
 
-    #getAmbrosiaUpgradeCacheName(upgradeName: AmbrosiaUpgradeNames, freeLevelsOnly: boolean): keyof CalculationCache {
-        return (`AMB_${upgradeName}${freeLevelsOnly ? '_FREE' : ''}`) as keyof CalculationCache;
-    }
-
     // Mirrors `redAmbrosiaUpgrade` in SynergismOfficial/src/BlueberryUpgrades.ts.
-    #getAmbrosiaUpgradeRedFreeLevels(upgradeName: AmbrosiaUpgradeNames): number {
-        const data = this.#api.getGameData();
-        if (!data) return 0;
+    static readonly #redFreeLevelRows: Partial<Record<AmbrosiaUpgradeNames, keyof RedAmbrosiaUpgrades>> = {
+        ambrosiaTutorial: 'freeTutorialLevels',
+        ambrosiaLuck1: 'freeLevelsRow2', ambrosiaCubeLuck1: 'freeLevelsRow2', ambrosiaQuarkLuck1: 'freeLevelsRow2',
+        ambrosiaLuck2: 'freeLevelsRow2', ambrosiaLuck3: 'freeLevelsRow2', ambrosiaLuck4: 'freeLevelsRow2',
+        ambrosiaFreeLuckUpgrades: 'freeLevelsRow2', ambrosiaFreeGenerationUpgrades: 'freeLevelsRow2', ambrosiaFreeRedLuckUpgrades: 'freeLevelsRow2',
+        ambrosiaBaseOffering1: 'freeLevelsRow3', ambrosiaBaseObtainium1: 'freeLevelsRow3', ambrosiaBaseOffering2: 'freeLevelsRow3', ambrosiaBaseObtainium2: 'freeLevelsRow3',
+        ambrosiaFreeObtainiumUpgrades: 'freeLevelsRow3', ambrosiaFreeOfferingUpgrades: 'freeLevelsRow3',
+        ambrosiaInfiniteShopUpgrades1: 'freeLevelsRow3', ambrosiaInfiniteShopUpgrades2: 'freeLevelsRow3', ambrosiaInfiniteShopUpgrades3: 'freeLevelsRow3',
+        ambrosiaTalismanBonusRuneLevel: 'freeLevelsRow3', ambrosiaRuneOOMBonus: 'freeLevelsRow3',
+        ambrosiaCubes1: 'freeLevelsRow4', ambrosiaQuarkCube1: 'freeLevelsRow4', ambrosiaLuckCube1: 'freeLevelsRow4',
+        ambrosiaCubes2: 'freeLevelsRow4', ambrosiaCubes3: 'freeLevelsRow4', ambrosiaCubes4: 'freeLevelsRow4', ambrosiaFreeCubeUpgrades: 'freeLevelsRow4',
+        ambrosiaQuarks1: 'freeLevelsRow5', ambrosiaCubeQuark1: 'freeLevelsRow5', ambrosiaLuckQuark1: 'freeLevelsRow5',
+        ambrosiaQuarks2: 'freeLevelsRow5', ambrosiaQuarks3: 'freeLevelsRow5', ambrosiaQuarks4: 'freeLevelsRow5', ambrosiaFreeQuarkUpgrades: 'freeLevelsRow5',
+    };
 
-        const redFreeLevelRows: Partial<Record<AmbrosiaUpgradeNames, keyof RedAmbrosiaUpgrades>> = {
-            ambrosiaTutorial: 'freeTutorialLevels',
-            ambrosiaLuck1: 'freeLevelsRow2', ambrosiaCubeLuck1: 'freeLevelsRow2', ambrosiaQuarkLuck1: 'freeLevelsRow2',
-            ambrosiaLuck2: 'freeLevelsRow2', ambrosiaLuck3: 'freeLevelsRow2', ambrosiaLuck4: 'freeLevelsRow2',
-            ambrosiaFreeLuckUpgrades: 'freeLevelsRow2', ambrosiaFreeGenerationUpgrades: 'freeLevelsRow2', ambrosiaFreeRedLuckUpgrades: 'freeLevelsRow2',
-            ambrosiaBaseOffering1: 'freeLevelsRow3', ambrosiaBaseObtainium1: 'freeLevelsRow3', ambrosiaBaseOffering2: 'freeLevelsRow3', ambrosiaBaseObtainium2: 'freeLevelsRow3',
-            ambrosiaFreeObtainiumUpgrades: 'freeLevelsRow3', ambrosiaFreeOfferingUpgrades: 'freeLevelsRow3',
-            ambrosiaInfiniteShopUpgrades1: 'freeLevelsRow3', ambrosiaInfiniteShopUpgrades2: 'freeLevelsRow3', ambrosiaInfiniteShopUpgrades3: 'freeLevelsRow3',
-            ambrosiaTalismanBonusRuneLevel: 'freeLevelsRow3', ambrosiaRuneOOMBonus: 'freeLevelsRow3',
-            ambrosiaCubes1: 'freeLevelsRow4', ambrosiaQuarkCube1: 'freeLevelsRow4', ambrosiaLuckCube1: 'freeLevelsRow4',
-            ambrosiaCubes2: 'freeLevelsRow4', ambrosiaCubes3: 'freeLevelsRow4', ambrosiaCubes4: 'freeLevelsRow4', ambrosiaFreeCubeUpgrades: 'freeLevelsRow4',
-            ambrosiaQuarks1: 'freeLevelsRow5', ambrosiaCubeQuark1: 'freeLevelsRow5', ambrosiaLuckQuark1: 'freeLevelsRow5',
-            ambrosiaQuarks2: 'freeLevelsRow5', ambrosiaQuarks3: 'freeLevelsRow5', ambrosiaQuarks4: 'freeLevelsRow5', ambrosiaFreeQuarkUpgrades: 'freeLevelsRow5',
-        };
-        const row = redFreeLevelRows[upgradeName];
+    #getAmbrosiaUpgradeRedFreeLevels(upgradeName: AmbrosiaUpgradeNames): number {
+        const row = AmbrosiaHelper.#redFreeLevelRows[upgradeName];
         return row ? Number((this.getRedAmbrosiaUpgradeEffects(row as RedAmbrosiaUpgradeKey) as any).freeLevels ?? 0) : 0;
     }
 
@@ -1225,9 +1229,15 @@ export class AmbrosiaHelper {
         return reduce_vals ? reduced : vals;
     }
 
-    calculateAmbrosiaBarIncome(): AmbrosiaBarIncome | null {
+    calculateAmbrosiaBarIncome(seconds = Infinity): AmbrosiaBarIncome | null {
         const input = this.buildAmbrosiaBarIncomeInput();
-        return input ? calculateAmbrosiaBarIncome(input) : null;
+        return input ? calculateAmbrosiaBarIncome(input, seconds) : null;
+    }
+
+    // Use the full detailed farming window for both corruption and
+    // hepteract forecasts. A loaded reactor can run for hours on stock.
+    calculateBarChargingIncome(): AmbrosiaBarIncome | null {
+        return this.calculateAmbrosiaBarIncome(219);
     }
 
     /** The save's stats for calculateAmbrosiaBarIncome; null without save data or with a bar requirement of 0. */
@@ -1496,8 +1506,6 @@ export class AmbrosiaHelper {
     calculateAmbrosiaUpgradeValue(upgradeName: AmbrosiaUpgradeNames, freeLevelsOnly = false) {
         const data = this.#api.getGameData();
         if (!data) return 0;
-        const cacheName = this.#getAmbrosiaUpgradeCacheName(upgradeName, freeLevelsOnly);
-
         if (!(upgradeName in data.ambrosiaUpgrades)) return 0;
         if (!(upgradeName in this.ambrosiaUpgradeCalculationCollection)) return 0;
 
@@ -1505,48 +1513,33 @@ export class AmbrosiaHelper {
             return this.#isTwoMindEnabled(data) ? 1 : 0;
         }
 
-        const purchasedLevel = this.#purchasedBlueLevel(data, upgradeName);
-        const extraLevels = this.#getAmbrosiaUpgradeExtraLevels(upgradeName, purchasedLevel);
-        const calculationVars: number[] = [
-            data.ambrosiaUpgrades[upgradeName].ambrosiaInvested,
-            data.ambrosiaUpgrades[upgradeName].purpleAmbrosiaInvested ?? 0,
-            extraLevels,
-        ];
-        return this.#api.memoizeCalculation(cacheName, calculationVars, () => {
-            if (freeLevelsOnly) {
-                const reduced = extraLevels;
-                return reduced;
-            }
-
-            const upgradeValue = purchasedLevel + extraLevels;
-
-            const reduced = upgradeValue;
-            return reduced;
-        });
+        const investment = data.ambrosiaUpgrades[upgradeName];
+        const blue = investment.ambrosiaInvested;
+        const purple = investment.purpleAmbrosiaInvested ?? 0;
+        const row = AmbrosiaHelper.#redFreeLevelRows[upgradeName];
+        const red = row && data.redAmbrosiaUpgrades[row];
+        let cached = this.#blueLevels[upgradeName];
+        if (!cached || cached.blue !== blue || cached.purple !== purple || cached.red !== red) {
+            const purchased = this.#purchasedBlueLevel(data, upgradeName);
+            const free = this.#getAmbrosiaUpgradeExtraLevels(upgradeName, purchased);
+            cached = this.#blueLevels[upgradeName] = { blue, purple, red, total: purchased + free, free };
+        }
+        return freeLevelsOnly ? cached.free : cached.total;
     }
 
     calculateRedAmbrosiaUpgradeValue(upgradeName: keyof RedAmbrosiaUpgrades) {
         const data = this.#api.getGameData();
         if (!data) return 0;
-        const cacheName = `REDAMB_${upgradeName}` as keyof CalculationCache;
-
         if (!(upgradeName in data.redAmbrosiaUpgrades)) return 0;
         if (!(upgradeName in this.redAmbrosiaUpgradeCalculationCollection)) return 0;
 
-        const calculationVars: number[] = [data.redAmbrosiaUpgrades[upgradeName]];
-        return this.#api.memoizeCalculation(cacheName, calculationVars, () => {
-            const investmentParameters = this.redAmbrosiaUpgradeCalculationCollection[upgradeName];
-
-            const upgradeValue = this.investToRedAmbrosiaUpgrade(
-                data.redAmbrosiaUpgrades[upgradeName],
-                investmentParameters.costPerLevel,
-                investmentParameters.maxLevel,
-                investmentParameters.costFunction,
-            );
-
-            const reduced = upgradeValue;
-            return reduced;
-        });
+        const budget = data.redAmbrosiaUpgrades[upgradeName];
+        const cached = this.#redLevels[upgradeName];
+        if (cached && cached.budget === budget) return cached.level;
+        const { costPerLevel, maxLevel, costFunction } = this.redAmbrosiaUpgradeCalculationCollection[upgradeName];
+        const level = this.investToRedAmbrosiaUpgrade(budget, costPerLevel, maxLevel, costFunction);
+        this.#redLevels[upgradeName] = { budget, level };
+        return level;
     }
 
     investToAmbrosiaUpgrade(

@@ -22,17 +22,17 @@ export class RuneHelper {
     readonly #runeEffectsCache = new Map<RuneKeys, Map<number, unknown>>();
     readonly #runeEffectiveLevelCache = new Map<RuneKeys, number>();
     readonly #runeFreeLevelsCache = new Map<RuneKeys, number>();
-    readonly #costLog10Cache = new Map<RuneKeys, number>();
-    readonly #levelsPerOOMIncreaseCache = new Map<RuneKeys, number>();
+    // Both the farming and C15 simulations repeatedly ask for the same
+    // purchased level. Keep only the last exact inputs for each rune.
+    readonly #purchasedLevels = new Map<RuneKeys, {
+        expM: number; expE: number; costM: number; costE: number; perOOM: number; level: number;
+    }>();
     readonly #levelsPerOOMCache = new Map<RuneKeys, number>();
     readonly #levelsPerOOMModeCache = new Map<string, number>();
     #totalRuneLevelsCache?: number;
 
     constructor(api: HSGameDataAPI) {
         this.#api = api;
-        for (const rune of RUNE_KEYS) {
-            this.#costLog10Cache.set(rune, this.runes[rune].costCoefficient.log10());
-        }
     }
 
     #clearCachesIfGameDataChanged(): void {
@@ -42,7 +42,6 @@ export class RuneHelper {
             this.#runeEffectsCache.clear();
             this.#runeEffectiveLevelCache.clear();
             this.#runeFreeLevelsCache.clear();
-            this.#levelsPerOOMIncreaseCache.clear();
             this.#levelsPerOOMCache.clear();
             this.#levelsPerOOMModeCache.clear();
             this.#totalRuneLevelsCache = undefined;
@@ -386,7 +385,6 @@ export class RuneHelper {
 
         const increase = this.runes[rune].levelsPerOOMIncrease();
         const result = this.runes[rune].levelsPerOOM + increase;
-        this.#levelsPerOOMIncreaseCache.set(rune, increase);
         this.#levelsPerOOMCache.set(rune, result);
         return result;
     }
@@ -454,11 +452,18 @@ export class RuneHelper {
         // which is not log10(EXP / cost + 1) and overcounted almost every rune.
         const costCoefficient = this.runes[rune].costCoefficient
         const levelsPerOOM = this.getLevelsPerOOM(rune)
+        const prior = this.#purchasedLevels.get(rune)
+        if (prior && prior.expM === runeEXP.mantissa && prior.expE === runeEXP.exponent
+            && prior.costM === costCoefficient.mantissa && prior.costE === costCoefficient.exponent
+            && prior.perOOM === levelsPerOOM) return prior.level
         const log10ExpOverCostPlus1 = Decimal.log10(runeEXP.div(costCoefficient).plus(1))
         const levels = Math.max(0, Math.floor(levelsPerOOM * log10ExpOverCostPlus1))
         // The game's floating point fix: an EXP that exactly pays the next level counts as that level
         const expToNextLevel = costCoefficient.times(Decimal.pow(10, (levels + 1) / levelsPerOOM).minus(1))
-        return Decimal.max(0, expToNextLevel.minus(runeEXP)).eq(0) ? levels + 1 : levels
+        const level = Decimal.max(0, expToNextLevel.minus(runeEXP)).eq(0) ? levels + 1 : levels
+        this.#purchasedLevels.set(rune, { expM: runeEXP.mantissa, expE: runeEXP.exponent,
+            costM: costCoefficient.mantissa, costE: costCoefficient.exponent, perOOM: levelsPerOOM, level })
+        return level
     }
 
     public calculateRuneEffectivenessHypercubeBlessing = () => {

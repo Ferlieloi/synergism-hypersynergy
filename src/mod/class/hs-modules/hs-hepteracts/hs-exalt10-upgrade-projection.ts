@@ -16,7 +16,7 @@ const CUBE_MODULES = ['ambrosiaTutorial', 'ambrosiaCubes1', 'ambrosiaQuarkCube1'
 export const EXALT10_CUBE_LOADOUT = 'platonicExalt10CubeLoadout';
 export const EXALT10_COST_CONTROL = 'hs-setting-platonic-exalt10-cost-loadout';
 
-function readLoadout(data: GameData, slot: unknown): Readonly<BlueberryLoadout> | undefined {
+export function readLoadout(data: GameData, slot: unknown): Readonly<BlueberryLoadout> | undefined {
     if (typeof slot !== 'string' || !/^(?:[1-9]|1[0-6])$/.test(slot)) return;
     const tree = data.blueberryLoadouts?.[slot];
     return tree && Object.values(tree).some(level => typeof level === 'number' && level > 0) ? tree : undefined;
@@ -28,7 +28,7 @@ export function cubeLoadoutHasESR2(data: GameData): boolean {
 }
 
 /** Projects the investments the game would write when loading this saved tree. */
-function snapshotForLoadout(api: HSGameDataAPI, data: GameData, tree: Readonly<BlueberryLoadout>): HSGameDataAPI {
+export function snapshotForLoadout(api: HSGameDataAPI, data: GameData, tree: Readonly<BlueberryLoadout>): HSGameDataAPI {
     const ambrosiaUpgrades = { ...data.ambrosiaUpgrades };
     let spentBlueberries = 0;
     let spentAmbrosia = 0;
@@ -47,8 +47,19 @@ function snapshotForLoadout(api: HSGameDataAPI, data: GameData, tree: Readonly<B
     return api.createCalculationSnapshot({ ...data, ambrosiaUpgrades, spentBlueberries, ambrosia: data.lifetimeAmbrosia - spentAmbrosia });
 }
 
+// A tree switch changes free levels immediately. The game keeps the paid
+// level until a rune purchase, even if the new tree changes levels per OOM.
+export function ascentCubeFactor(api: HSGameDataAPI, data: GameData): number {
+    const paid = data.runeLevels?.[5];
+    if (paid == null) return api.rune.getRuneEffects('infiniteAscent').cubeMult;
+    const def = api.rune.runes.infiniteAscent;
+    if (!def.isUnlocked(data)) return 1;
+    const level = (paid + api.rune.getRuneFreeLevels('infiniteAscent')) * def.effectiveLevelMult();
+    return (def.effects(level) as { cubeMult: number }).cubeMult;
+}
+
 // Anchor absolute rewards to the live payout and model the factors that change when the Ambrosia tree changes.
-function cubeLoadoutLogFactors(api: HSGameDataAPI, data: GameData): number[] {
+export function cubeLoadoutLogFactors(api: HSGameDataAPI, data: GameData): number[] {
     const shop = (key: string, effect: string) => Number(api.quarkShop.getShopUpgradeEffects(key, effect));
     const mob = api.ambrosia.getAmbrosiaUpgradeEffects;
     const speed = api.calculateAscensionSpeedMult();
@@ -57,7 +68,7 @@ function cubeLoadoutLogFactors(api: HSGameDataAPI, data: GameData): number[] {
     const common = [
         ...CUBE_MODULES.map(key => mob(key).cubes),
         mob('ambrosiaHyperflux').hyperFlux,
-        api.rune.getRuneEffects('infiniteAscent').cubeMult,
+        ascentCubeFactor(api, data),
         1 / api.calculateSingularityDebuff('Cubes'),
         shop('seasonPassY', 'globalCubeMult'), shop('seasonPassZ', 'globalCubeMult'), shop('seasonPassInfinity', 'globalCubeMult'),
         shop('shopPanthema', 'cubeMult'), shop('shopCashGrabUltra', 'cubesMult'), shop('shopEXUltra', 'cubeMult'),

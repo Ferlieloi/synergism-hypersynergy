@@ -101,6 +101,36 @@ async function main() {
     const { upgradeCosts, HSGameDataAPI, createQuarkShopCalculationCacheEntries } = runtime.exports
     const newApi = () => new HSGameDataAPI({ moduleName: 'HSGameDataAPI', context: 'HSGameDataAPI' })
 
+    // Red row levels apply without a purchase. Purple levels only apply
+    // after paying for the corresponding blue upgrade. Exercise both live
+    // edits and alternating simulations sharing the investment cache.
+    {
+        const player = playerOf({changes:{}})
+        for (const challenge of Object.values(player.singularityChallenges)) challenge.enabled = false
+        const key = 'ambrosiaTutorial'
+        const blue = player.ambrosiaUpgrades[key]
+        blue.ambrosiaInvested = 0
+        blue.purpleAmbrosiaInvested = 3
+        player.redAmbrosiaUpgrades.freeTutorialLevels = 1
+        const api = newApi()
+        feed(api, player)
+        const read = ctx => [ctx.ambrosia.calculateAmbrosiaUpgradeValue(key),
+            ctx.ambrosia.calculateAmbrosiaUpgradeValue(key, true)]
+        assert.deepEqual(read(api), [1,1])
+        blue.ambrosiaInvested = 4
+        assert.deepEqual(read(api), [5,3])
+        const copy = api.createCalculationSnapshot(structuredClone(player))
+        blue.purpleAmbrosiaInvested = 6
+        assert.deepEqual(read(api), [6,4])
+        player.redAmbrosiaUpgrades.freeTutorialLevels = 3
+        assert.deepEqual(read(api), [7,5])
+        assert.deepEqual(read(copy), [5,3])
+        assert.deepEqual(read(api), [7,5])
+        player.singularityChallenges.noAmbrosiaUpgrades.enabled = true
+        assert.equal(api.ambrosia.getAmbrosiaUpgradeEffectiveLevels(key), 0)
+        assert.equal(copy.ambrosia.getAmbrosiaUpgradeEffectiveLevels(key), 5)
+    }
+
     const shopCache = createQuarkShopCalculationCacheEntries()
     for (const key of ['shopInfiniteShopUpgrades2', 'shopPurpleHoneyLuckFreeLevels']) {
         for (const prefix of ['QUARKSHOP_SHOP_LEVEL_', 'QUARKSHOP_BONUS_LEVELS_']) {
@@ -108,6 +138,80 @@ async function main() {
             assert.ok(Object.hasOwn(shopCache, prefix + key + '_FREE'), `${prefix}${key}_FREE`)
         }
     }
+
+    // Fractional ascent counts are possible in EX8. The EX3 reward starts
+    // at one full count and must refresh without replacing the live player.
+    {
+        const player = playerOf({changes: {ascensionCount: 0.5}})
+        player.singularityChallenges.limitedAscensions.enabled = false
+        player.singularityChallenges.limitedAscensions.completions = 5
+        const api = newApi()
+        feed(api, player)
+        const speed = api.calculateRawAscensionSpeedMult()
+        const bonus = api.getSingularityChallengeEffect('limitedAscensions', 'ascensionSpeedMult')
+        assert.ok(bonus > 1)
+        for (const [count, digits] of [[0, 0], [1, 1], [9.5, 1], [10, 2]]) {
+            player.ascensionCount = count
+            assert.ok(same(api.calculateRawAscensionSpeedMult(), speed * bonus ** digits), 'EX3 reward at ' + count)
+        }
+    }
+
+    // A live player can change Exalt before the next data refresh. A price
+    // calculated at the same singularity must use the active EX5 tier.
+    {
+        const player = playerOf({changes: {'runeEXP.6': '0', insideSingularityChallenge: true}})
+        const challenges = player.singularityChallenges
+        for (const challenge of Object.values(challenges)) challenge.enabled = false
+        challenges.limitedAscensions.enabled = true
+        challenges.noOcteracts.completions = 3
+        const api = newApi()
+        feed(api, player)
+        const normal = api.calculateEffectiveSingularities()
+        const price = api.calculateSingularityDebuff('Hepteract Costs')
+        const daily = api.octeract.actualOcteractUpgradeTotalLevels('octeractImprovedDaily')
+        assert.ok(daily > 0 && api.octeract.actualOcteractUpgradeTotalLevels('octeractImprovedAscensionSpeed') > 0)
+        challenges.limitedAscensions.enabled = false
+        challenges.noOcteracts.enabled = true
+        assert.equal(api.octeract.actualOcteractUpgradeTotalLevels('octeractImprovedDaily'), daily)
+        assert.equal(api.octeract.actualOcteractUpgradeTotalLevels('octeractImprovedAscensionSpeed'), 0)
+        assert.ok(same(api.calculateEffectiveSingularities(), normal * 64))
+        const ex5Price = api.calculateSingularityDebuff('Hepteract Costs')
+        assert.ok(ex5Price > price)
+        challenges.noOcteracts.completions = 4
+        assert.ok(api.calculateSingularityDebuff('Hepteract Costs') > ex5Price)
+        challenges.noOcteracts.enabled = false
+        player.insideSingularityChallenge = false
+        assert.equal(api.calculateSingularityDebuff('Hepteract Costs'), price)
+    }
+
+    // Sibling simulations alternate fragment budgets and C13 caps. Neither
+    // changing a cap nor evicting an old replay may leak a level into another run.
+    const source = newApi()
+    feed(source, structuredClone(reference.base))
+    const sample = structuredClone(reference.base)
+    const talisman = sample.talismans.chronos
+    for (const k of Object.keys(talisman)) talisman[k] = '1e290'
+    const levelAt = (completions, shards) => {
+        sample.challengecompletions[13] = completions
+        talisman.shard = shards
+        const fresh = newApi()
+        feed(fresh, structuredClone(sample))
+        const expected = fresh.talisman.getTalismanLevel('chronos')
+        const snapshot = source.createCalculationSnapshot(structuredClone(sample))
+        assert.equal(snapshot.talisman.getTalismanLevel('chronos'), expected)
+        return expected
+    }
+    const cap = levelAt(1, '1e290')
+    assert.ok(cap > 0)
+    assert.equal(levelAt(1, '0'), 0)
+    assert.equal(levelAt(2, '1e290'), cap + 6)
+    // At fixed investment a cost-limited replay still stops at the same level with a higher cap.
+    // A richer investment can hit a new cap, including one below every previous cap.
+    assert.equal(levelAt(3, '0'), 0)
+    assert.equal(levelAt(0, '1e290'), cap - 6)
+    assert.equal(levelAt(3, '1e290'), cap + 12)
+    for (const amount of ['1e12', '1e14', '1e16', '1e18']) levelAt(1, amount)
+    assert.equal(levelAt(1, '1e290'), cap)
 
     const enchantments = structuredClone(reference.base)
     enchantments.singularityChallenges.taxmanLastStand.completions = 1
@@ -221,6 +325,18 @@ async function main() {
     assert.ok(same(api.quarkShop.getShopUpgradeEffects('shopAmbrosiaLuck5', 'additiveAmbrosiaLuckMult'), 0.0001 * (100 + infinityLevels)))
     assert.ok(same(api.purple.calculatePurpleHoneyLuckBreakdown().shopLuck, 0.01 * (120 + infinityLevels)))
     assert.equal(api.calculateTotalCubesExp(), 8)
+
+    // Equal balances are common at expansion caps. Their softcaps differ.
+    for (const order of [['chronos','hyperrealism'],['hyperrealism','chronos']]) {
+        const sample = structuredClone(reference.base)
+        sample.platonicUpgrades[19] = 0
+        for (const key of order) sample.hepteracts[key].BAL = 1e15
+        const formulas = newApi()
+        feed(formulas,sample)
+        for (const key of order) {
+            assert.ok(same(formulas.calculateHepteractEffective(key),key === 'chronos' ? 1e5 : 1e7))
+        }
+    }
 
     const withBoot = structuredClone(reference.base)
     withBoot.purpleAmbrosiaUpgrades.sagittarius = 1e12

@@ -1,0 +1,128 @@
+// Daily reset converts every held Orb, including those held before the
+// purchase. The whole unclaimed timer receives the new cube multiplier.
+// Only quote a single conversion in a comparison that crosses midnight.
+const {payout}=require('./ascension-search.cjs')
+const {orbCost,orbOrder}=require('./orb-purchases.cjs')
+
+function multiplier(powder) {
+    return powder>1e4 ? 1+Math.log10(powder)**2/16 : 1+powder/1e4
+}
+
+function priceConversion({held,powder,perOrb,gross,stock,tau}) {
+    const base=powder+held*perOrb
+    if (!(Number.isFinite(base) && base>=0 && perOrb>0 && gross>0 && gross<1e300 &&
+        Number.isFinite(stock) && stock>=0 && tau>=1 && tau<=2)) return
+    const scale=multiplier(powder)
+    const max=orbOrder(stock,100).orbs
+    const gain=p=>gross*(multiplier(p)/scale)**tau
+    let best={orbs:0,ratio:multiplier(base)/scale,net:gain(base)}
+    const test=orbs=>{
+        if (!(orbs>=1 && orbs<=max)) return
+        const p=base+orbs*perOrb
+        const net=gain(p)-orbs*orbCost
+        if (Number.isFinite(net) && net>best.net) best={orbs,ratio:multiplier(p)/scale,net}
+    }
+    // Up to 10,000 Powder the return is convex. Above it the logarithmic
+    // branch has decreasing marginal value for the game's Tau range.
+    test(max)
+    let low=Math.max(base,1e4),high=base+max*perOrb
+    if (high>low) {
+        for (let i=0;i<56;i++) {
+            const p=Math.sqrt(low)*Math.sqrt(high)
+            if (p<=low || p>=high) break
+            const value=gain(p)*tau*(perOrb/p)*Math.log10(p)/(8*Math.LN10*multiplier(p))
+            if (value>orbCost) low=p
+            else high=p
+        }
+        const n=Math.floor((low-base)/perOrb)
+        test(n)
+        test(n+1)
+    }
+    return best
+}
+
+function converted(run,ratio,clock,dailyPowder) {
+    return {...run,dailyPowder,rebuild:Math.max(run.rebuild??0,clock),
+        rate:run.rate*ratio,pending:run.pending*ratio**run.tau}
+}
+
+// A corruption recheck replaces rate and pending with a new farm measured
+// before midnight. Apply the same conversion exactly once to that new rate.
+function dailyRecheck(run) {
+    if (run.dailyPowder==null) return run
+    return converted(run,multiplier(run.dailyPowder)/multiplier(run.s.overfluxPowder),0,run.dailyPowder)
+}
+
+function finalOpportunity(input,direct,instant,decay) {
+    const delay=input.hsDailySeconds
+    return !!input.hsLastAscension && !input.autoWarpCheck && !instant && !decay &&
+        delay>30 && delay<=25*3600 && delay<direct
+}
+
+// Holding through midnight also converts the Orbs already owned. This
+// comparison cannot spend any part of the unclaimed payout. Require the
+// calendar boundary even with C10 cleared on the outgoing farm.
+function dailyHold(run,{horizon,delay,perOrb}) {
+    const {overfluxOrbs:held,overfluxPowder:powder}=run.s
+    const base=powder+held*perOrb
+    if (!(delay>run.at && delay<horizon && held>0 && base>powder && Number.isFinite(base))) return run
+    return {...converted(run,multiplier(base)/multiplier(powder),Math.ceil(delay-run.at),base),cleared:false}
+}
+
+function dailyProjection(run,{horizon,delay,perOrb,goal}) {
+    const {actions,s,stock,at,tau}=run
+    if (!(at+30<delay && delay<horizon)) return run
+    const gross=payout(run,horizon-at)
+    const clock=Math.ceil(delay-at)
+    if (!(gross>0 && stock+payout(run,clock)<goal)) return run
+    const already=actions.some(a=>a.steps?.some(step=>step.orbs))
+    const price=income=>priceConversion({held:s.overfluxOrbs,powder:s.overfluxPowder,
+        perOrb,gross:income,stock:already?0:stock,tau})
+    let choice=price(gross)
+    if (!choice) return run
+    // If conversion can fund PU20, value time to that purchase, not
+    // extra earnings after it. Do not spend just because the next
+    // midnight can get there with the Orbs already in the wallet.
+    const shortfall=goal-stock
+    if (choice.net>=shortfall) {
+        let low=clock,high=Math.ceil(horizon-at)
+        while (low<high) {
+            const mid=Math.floor((high+low)/2)
+            if (price(payout(run,mid))?.net>=shortfall) high=mid
+            else low=mid+1
+        }
+        const income=payout(run,high)
+        choice=price(income)
+        const base=s.overfluxPowder+s.overfluxOrbs*perOrb
+        const funded=n=>income*(multiplier(base+n*perOrb)/multiplier(s.overfluxPowder))**tau-n*orbCost>=shortfall
+        let min=0,max=choice.orbs
+        if (funded(0)) max=0
+        while(max-min>1) {
+            const n=Math.floor((min+max)/2)
+            if (n===min || n===max) break
+            if (funded(n)) max=n
+            else min=n
+        }
+        choice={orbs:max,ratio:multiplier(base+max*perOrb)/multiplier(s.overfluxPowder)}
+    }
+    // These are terminal comparisons only. No pending or banked funds
+    // in the actual game are changed by an unconverted Orb.
+    const {orbs,ratio}=choice
+    const projected=converted(run,ratio,clock,s.overfluxPowder+(s.overfluxOrbs+orbs)*perOrb)
+    if (!orbs) return projected
+    const spent=orbs*orbCost
+    const remaining=stock-spent
+    const list=actions.slice()
+    const old=list.findIndex(a=>a.action==='buy')
+    if (old>=0) {
+        const a=list[old]
+        list[old]={...a,steps:[...a.steps,{orbs}],spent:a.spent+spent,remaining}
+    } else {
+        const i=list.findIndex(a=>a.action!=='ascend')
+        list.splice(i<0?list.length:i,0,{action:'buy',at:list[0]?.action==='ascend'?list[0].at:0,
+            steps:[{orbs}],spent,remaining,forgeTargets:{},seed:'daily'})
+    }
+    return {...projected,stock:remaining,actions:list,
+        s:{...s,wowAbyssals:remaining,overfluxOrbs:s.overfluxOrbs+orbs}}
+}
+module.exports={priceConversion,dailyHold,dailyProjection,dailyRecheck,finalOpportunity}

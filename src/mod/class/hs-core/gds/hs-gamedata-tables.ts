@@ -89,6 +89,9 @@ export const SHOP_UPGRADE_TYPE_KEYS: Record<ShopUpgradeGroups, string[]> = {
     'instantChallenge',
     'instantChallenge2',
     'shopTalisman',
+    'shopMindPalace',
+    'shopFreeRuneLevels',
+    'challenge15Auto',
     'infiniteAscent',
     'shopSadisticRune',
     'calculator',
@@ -1689,6 +1692,28 @@ export const exponentialCostProgressionDecimal = (baseMult: string, level: numbe
     mythicalFragment: getCost(level - 150, 5),
   };
 };
+
+// Both save reconstruction and Auto Fortify walk this same price list.
+// Only retain the usual progression range, including the 1,337 extra
+// Metaphysics levels. Higher levels still use the full price formula.
+type TalismanPrice = Readonly<Record<TalismanCostKey, Decimal>>;
+const talismanPrices = new Map<TalismanKeys, TalismanPrice[]>();
+
+export function talismanLevelCost(t: TalismanKeys, level: number): TalismanPrice {
+  let prices = talismanPrices.get(t);
+  if (!prices) {
+    prices = [];
+    talismanPrices.set(t, prices);
+  }
+  const cached = prices[level];
+  if (cached) return cached;
+  const base = getTalismanBaseMult(t);
+  const cost = getTalismanCostType(t) === 'regular'
+    ? regularCostProgressionDecimal(base, level)
+    : exponentialCostProgressionDecimal(base, level, getTalismanExponentialRatio(t));
+  if (level < (t === 'metaphysics' ? 2361 : 1024)) prices[level] = cost;
+  return cost;
+}
 
 export const RUNE_KEYS: RuneKeys[] = [
     'speed',

@@ -58,6 +58,29 @@ async function main() {
     changed('fragments back', false)
     assert.equal(bonus(api), start)
 
+    // A snapshot can reuse the same Decimal objects while investing
+    // different amounts. Both numeric fields must invalidate a replay.
+    const originalShard = chronos.shard
+    const amount = { mantissa: 1, exponent: 30 }
+    chronos.shard = amount
+    changed('a decimal budget', false)
+    const full = bonus(api)
+    amount.mantissa = 0
+    changed('changed mantissa')
+    assert.notEqual(bonus(api), full)
+    amount.mantissa = 1
+    amount.exponent = 0
+    changed('changed exponent')
+    assert.notEqual(bonus(api), full)
+    for (let exponent = 1; exponent <= 6; exponent++) {
+        amount.exponent = exponent
+        const other = api.createCalculationSnapshot(player)
+        assert.equal(bonus(other), bonus(fed(player)))
+    }
+    chronos.shard = originalShard
+    changed('original budget after more than four different replays', false)
+    assert.equal(bonus(api), start)
+
     const completions = player.challengecompletions[13]
     const research = player.researches[200]
     player.challengecompletions[13] = 0
@@ -67,6 +90,20 @@ async function main() {
     player.researches[200] = research
     changed('the cap back', false)
     assert.equal(bonus(api), start)
+
+    // Children inherit an empty template, even if the parent has already
+    // cached the same key. Changes and clears must be local in both directions.
+    const parent = fed(player)
+    const cache = (ctx, value) => ctx.memoizeCalculation('AmbrosiaGenerationShopUpgrade', [1], () => value)
+    assert.equal(cache(parent, 11), 11)
+    const left = parent.createCalculationSnapshot(player)
+    assert.equal(cache(left, 22), 22)
+    const right = left.createCalculationSnapshot(player)
+    assert.equal(cache(right, 33), 33)
+    left.clearCache()
+    assert.equal(cache(left, 44), 44)
+    assert.equal(cache(parent, 55), 11)
+    assert.equal(cache(right, 66), 33)
 
     // The live player: the game's level, whatever the fragments allow. Rarity 7 is the talisman's base maximum level.
     const live = Object.fromEntries(Object.keys(player.talismans).map((k) => [k, { level: 0, fragmentsInvested: player.talismans[k] }]))

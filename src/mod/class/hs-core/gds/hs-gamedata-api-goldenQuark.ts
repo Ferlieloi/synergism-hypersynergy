@@ -24,6 +24,10 @@ export const dailyFreeLevelCaps: Partial<Record<GoldenQuarkUpgradeKey, number>> 
     singAmbrosiaGeneration4: 5,
 };
 
+// A single inverse per curve is enough across the planner's snapshots.
+// The legacy cost schedule and the effective overclock cap both matter.
+const paidLevels = new Map<GoldenQuarkUpgradeKey, { investment: number; cap: number; legacy: boolean; level: number }>();
+
 const freeLevelMultiplierExemptUpgrades = new Set<GoldenQuarkUpgradeKey>([
     'singAmbrosiaGeneration',
     'singAmbrosiaGeneration2',
@@ -122,7 +126,8 @@ export class GoldenQuarkHelper {
     }
 
     getGQUpgradeLevel(upgradeKey: GoldenQuarkUpgradeKey): number {
-        const saved = this.#api.getGameData()?.goldenQuarkUpgrades[upgradeKey];
+        const data = this.#api.getGameData();
+        const saved = data?.goldenQuarkUpgrades[upgradeKey];
         if (!saved) return 0;
 
         const investment = Number(saved.goldenQuarksInvested);
@@ -131,13 +136,18 @@ export class GoldenQuarkHelper {
         }
         if (investment < 0) return 0;
 
+        const cap = this.computeGQUpgradeMaxLevel(upgradeKey);
+        const legacy = !data.quarkLedger;
+        const prior = paidLevels.get(upgradeKey);
+        if (prior?.investment === investment && prior.cap === cap && prior.legacy === legacy) return prior.level;
         let low = 0;
-        let high = this.computeGQUpgradeMaxLevel(upgradeKey);
+        let high = cap;
         while (low < high) {
             const middle = low + Math.ceil((high - low) / 2);
             if (this.getGQUpgradeCumulativeCost(upgradeKey, middle) <= investment) low = middle;
             else high = middle - 1;
         }
+        paidLevels.set(upgradeKey, { investment, cap, legacy, level: low });
         return low;
     }
 

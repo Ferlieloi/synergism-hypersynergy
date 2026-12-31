@@ -17,7 +17,7 @@ const saveFile = process.argv[2]
 
 ;(async () => {
     const server = game.startGameServer({ port: HTTP, patch: process.env.PATCH !== '0' })
-    const chrome = await launchChrome({ port: PORT, profile: outDir('profiles', 'smoke-' + tag), width: 1600, height: 1000, fresh: true })
+    const chrome = await launchChrome({ port: PORT, width: 1600, height: 1000 })
     try {
         const cdp = await connectCdp(PORT)
         const requests = []

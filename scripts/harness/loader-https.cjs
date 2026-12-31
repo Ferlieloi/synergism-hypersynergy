@@ -7,7 +7,7 @@
 // An https page can't reach http://127.0.0.1 (Chrome's local network protection), hence the jsDelivr URL answered
 // through Fetch interception rather than a local server.
 const fs = require('node:fs')
-const { paths, outDir } = require('./lib/env.cjs')
+const { paths } = require('./lib/env.cjs')
 const { launchChrome } = require('./lib/chrome.cjs')
 const { connectCdp, sleep } = require('./lib/cdp.cjs')
 
@@ -29,9 +29,7 @@ const loader = `(() => {
 })();`
 
 ;(async () => {
-    const profile = outDir('profiles', 'loader-' + usePatcher)
-    fs.rmSync(profile, { recursive: true, force: true })
-    const chrome = await launchChrome({ port: PORT, profile, width: 1400, height: 900 })
+    const chrome = await launchChrome({ port: PORT, width: 1400, height: 900 })
     try {
         const cdp = await connectCdp(PORT)
         const requests = []

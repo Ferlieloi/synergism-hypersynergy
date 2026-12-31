@@ -1,5 +1,7 @@
 # Auto-craft Overflux Orbs (`HSAutoOrbs`)
 
+- Wait for a pending Optimiser Auto-buy to finish pricing and executing the manual reward. Recheck the remaining wallet before buying Orbs. Background recommendations alone never block a top-up.
+
 - **Auto-craft Orbs** (`autoCraftOrbs`, QoL → Hepteracts, off by default, patched browser and Steam): tops up the Orb balance once after the page loads, after a successful non-reset save import, and after the game's `dayCheck` date changes. Turning on the setting before an event is handled also allows its pending check. It waits until the game runs normally and until autosing, the Distributor and player dialogs are inactive. It does not ascend or change the game's own auto-buy or confirmation settings.
 - The Forge must be unlocked. Uses its regular Craft button through `HSGameDialogs`, answering the amount Prompt and result Alert, only with the patcher's dialog hook and live player. Keeps vanilla powder gains and daily-reset scheduling. No direct writes to player state.
 - The game's base cube-to-quark multiplier is capped at `3 + number of reached highest-singularity milestones [1,5,10,25,50,100,200]`. Above 1000 Orbs the base multiplier is `1.5 + 0.1 × log10(orbs / 1000)` (`Calculate.ts`). Inverting yields `10^(10 × (cap − 1.5) + 3)` Orbs: 1e18 at S0, 1e78 at S100–199, 1e88 at S200+. The separate shop multiplier does not change this target.

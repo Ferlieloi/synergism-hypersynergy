@@ -896,6 +896,7 @@ interface GameDataFields {
     // The coin buildings owned, Workers to Alchemies, since the game's rune rework (2026-11-12). Before it (Steam until
     // it updates), only what each one was paid (firstPaidCoin...), from which BuildingHelper derives the counts.
     coinBuildings?: number[];
+    particleBuildings?: number[];
     firstPaidCoin?: GameDecimal;
     secondPaidCoin?: GameDecimal;
     thirdPaidCoin?: GameDecimal;

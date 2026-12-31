@@ -5,19 +5,17 @@ import { EventBuffType } from "../../../types/data-types/hs-event-data";
 import { HSUtils } from "../../hs-utils/hs-utils";
 import { QUARK_SHOP_EFFECT_KEYS } from "./hs-gamedata-api-quarkShop";
 import { SHOP_UPGRADE_GROUPS_BY_KEY } from "./hs-gamedata-tables";
-import type { AmbrosiaHelper } from "./hs-gamedata-api-ambrosia";
 
 export const checkCalculationCache = <T = number>(
     cache: CalculationCache,
     cacheName: keyof CalculationCache,
     checkCacheAgainst: number[],
 ): T | undefined => {
-    if (!(cacheName in cache)) {
+    const cached = cache[cacheName];
+    if (!cached) {
         HSLogger.debug(() => `Could not find cache for '${cacheName}'`);
         return undefined;
     }
-
-    const cached = cache[cacheName];
 
     if (cached.value === undefined || cached.cachedBy.length === 0) {
         if (HSGlobal.Debug.calculationCacheDebugMode)
@@ -106,23 +104,6 @@ export const createEventBuffCalculationCacheEntries = (): Record<string, CachedV
     return entries;
 };
 
-export const createAmbrosiaCalculationCacheEntries = (ambrosiaHelper: AmbrosiaHelper): Record<string, CachedValue> => {
-    const entries: Record<string, CachedValue> = {};
-    const addCacheEntry = (name: string): void => {
-        entries[name] = { value: undefined, cachedBy: [] };
-    };
-
-    for (const upgradeName of Object.keys(ambrosiaHelper.ambrosiaUpgradeCalculationCollection)) {
-        addCacheEntry(`AMB_${upgradeName}`);
-        addCacheEntry(`AMB_${upgradeName}_FREE`);
-    }
-
-    for (const upgradeName of Object.keys(ambrosiaHelper.redAmbrosiaUpgradeCalculationCollection)) {
-        addCacheEntry(`REDAMB_${upgradeName}`);
-    }
-    return entries;
-};
-
 export const createCoreCalculationCacheEntries = (): Record<string, CachedValue> => {
     const entries: Record<string, CachedValue> = {};
     const addCacheEntry = (name: string): void => {
@@ -190,11 +171,10 @@ export const createCoreCalculationCacheEntries = (): Record<string, CachedValue>
     return entries;
 };
 
-export const createCalculationCache = (ambrosiaHelper: AmbrosiaHelper): CalculationCache => {
+export const createCalculationCache = (): CalculationCache => {
     return {
         ...createCoreCalculationCacheEntries(),
         ...createQuarkShopCalculationCacheEntries(),
-        ...createAmbrosiaCalculationCacheEntries(ambrosiaHelper),
         ...createEventBuffCalculationCacheEntries(),
     } as CalculationCache;
 };

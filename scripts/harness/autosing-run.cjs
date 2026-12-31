@@ -34,7 +34,7 @@ const P = game.PLAYER
 
 ;(async () => {
     const server = game.startGameServer({ port: HTTP })
-    const chrome = await launchChrome({ port: PORT, profile: outDir('profiles', 'autosing-' + tag), fresh: true })
+    const chrome = await launchChrome({ port: PORT })
     fs.writeFileSync(path.join(out, 'pids.txt'), `chrome ${chrome.pid}\nnode ${process.pid}\n`)
     let intercepted = { counts: {} }
     try {

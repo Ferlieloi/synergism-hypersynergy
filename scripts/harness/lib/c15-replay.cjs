@@ -13,19 +13,33 @@ function advanceC15Simulation(startMilliseconds, endMilliseconds, actions, tickM
     let elapsed = startMilliseconds
     let lastTick = startMilliseconds
     const nextAt = period => (Math.floor(elapsed / period) + 1) * period
+    // Older builds poll every 30 seconds. Newer builds schedule local midnight,
+    // which can move by an hour across a daylight saving transition.
+    const dailyDeadline = () => {
+        if (!actions.dailyDelay) return nextAt(30_000)
+        const deadline = elapsed + actions.dailyDelay()
+        if (!Number.isFinite(deadline) || deadline <= elapsed) throw new RangeError('Invalid daily reset deadline.')
+        return deadline
+    }
+    let nextDaily = dailyDeadline()
     while (elapsed < endMilliseconds) {
-        const next = Math.min(endMilliseconds, nextAt(tickMilliseconds), nextAt(50), nextAt(200), nextAt(250), nextAt(30_000))
+        // All other periodic callbacks land on a 50 ms boundary.
+        const next = Math.min(endMilliseconds, nextAt(tickMilliseconds), nextAt(50), nextDaily)
         actions.setElapsed(next)
         if (next % tickMilliseconds === 0 || next === endMilliseconds) {
             actions.tick((next - lastTick) / 1000)
             lastTick = next
         }
-        if (next % 30_000 === 0) actions.daily?.()
+        elapsed = next
+        if (next === nextDaily) {
+            actions.daily?.()
+            nextDaily = dailyDeadline()
+        }
         if (next % 200 === 0) actions.slow()
         if (next % 50 === 0) actions.fast()
         if (next % 250 === 0) actions.talismans()
+        if (next % 1000 === 0) actions.quarks?.()
         actions.afterTick?.(next)
-        elapsed = next
     }
 }
 
@@ -99,6 +113,7 @@ function createC15Replay(native, clock, advance, followTrace, forgeKeys, createP
     let trace
     let traceIndex = 0
     let policy
+    let farmSettings
 
     function snapshot() {
         const player = native.player()
@@ -169,7 +184,8 @@ function createC15Replay(native, clock, advance, followTrace, forgeKeys, createP
             }
         }
         const spent = Object.values(spentByType).reduce((sum, debit) => sum + debit, 0)
-        return { available, spent, remaining: player.wowAbyssals, spentByType }
+        const zeroSpendForges = Object.keys(spentByType).filter(key => spentByType[key] === 0)
+        return { available, spent, remaining: player.wowAbyssals, spentByType, zeroSpendForges }
     }
 
     function requireC15() {
@@ -185,21 +201,37 @@ function createC15Replay(native, clock, advance, followTrace, forgeKeys, createP
             await native.load(decoded.save)
         },
         prepare(candidate, configuration) {
-            const { endMilliseconds, strategy, policyOptions } = configuration
+            const { endMilliseconds, strategy, policyOptions, farmOnly, farmMilliseconds } = configuration
             tickMilliseconds = configuration.tickMilliseconds
             trace = configuration.trace
             const player = native.player()
             const initial = snapshot()
+            if (farmMilliseconds) {
+                if (player.currentChallenge.ascension !== 0 || !player.unlocks.ascensions) {
+                    throw new Error('Compare farming from a save outside ascension challenges with ascensions unlocked.')
+                }
+                farmSettings = {
+                    autoChallengeRunning: player.autoChallengeRunning,
+                    retrychallenges: player.retrychallenges,
+                    autoSacrificeEnabled: player.ants.toggles.autoSacrificeEnabled
+                }
+            }
             // Keep a single push without letting old rules spend or restart it. All lower reset automation stays enabled.
             player.autoAscend = false
             for (const craft of Object.values(player.hepteracts)) craft.AUTO = false
             player.overfluxOrbsAutoBuy = false
             const purchase = applyCandidate(candidate)
+            if (farmOnly) {
+                const entryHepteractsEarned = native.ascend()
+                return { ...purchase, initial, entryHepteractsEarned, start: snapshot() }
+            }
+            // Entering from a farming run pays out that ascension with the new forges.
+            let entryHepteractsEarned = 0
             if (player.currentChallenge.ascension !== 15) {
                 const confirmation = player.toggles[31]
                 player.toggles[31] = false
                 try {
-                    native.enter()
+                    entryHepteractsEarned = native.enter()
                 } finally {
                     player.toggles[31] = confirmation
                 }
@@ -210,7 +242,7 @@ function createC15Replay(native, clock, advance, followTrace, forgeKeys, createP
                 policy = createPolicy(native, endMilliseconds, policyOptions)
                 policy.update(0)
             }
-            return { ...purchase, initial, start }
+            return { ...purchase, initial, entryHepteractsEarned, start }
         },
         advance(endMilliseconds) {
             const actions = {
@@ -219,6 +251,8 @@ function createC15Replay(native, clock, advance, followTrace, forgeKeys, createP
                 fast: native.fast,
                 talismans: native.talismans,
                 daily: native.daily,
+                dailyDelay: native.dailyDelay,
+                quarks: native.quarks,
                 setElapsed: clock.setElapsed,
                 afterTick: policy?.update
             }
@@ -226,6 +260,7 @@ function createC15Replay(native, clock, advance, followTrace, forgeKeys, createP
             else advance(elapsedMilliseconds, endMilliseconds, actions, tickMilliseconds)
             elapsedMilliseconds = endMilliseconds
             requireC15()
+            return policy?.plateauReached() ?? false
         },
         captureElapsed(milliseconds) {
             elapsedMilliseconds = milliseconds
@@ -234,6 +269,20 @@ function createC15Replay(native, clock, advance, followTrace, forgeKeys, createP
         },
         capturePolicy(milliseconds) {
             policy?.update(milliseconds)
+        },
+        farm(milliseconds) {
+            const player = native.player()
+            if (!farmSettings || player.currentChallenge.ascension !== 0) throw new Error('Expected an ordinary farming run.')
+            player.autoChallengeRunning = farmSettings.autoChallengeRunning
+            player.retrychallenges = farmSettings.retrychallenges
+            player.ants.toggles.autoSacrificeEnabled = farmSettings.autoSacrificeEnabled
+            const start = elapsedMilliseconds
+            const corruption = player.corruptions.used
+            advance(start, start + milliseconds, { ...native, setElapsed: clock.setElapsed }, tickMilliseconds)
+            if (player.currentChallenge.ascension !== 0) throw new Error('Unexpected challenge during the farming run.')
+            const c10 = player.challengecompletions[10]
+            const payout = native.ascend()
+            return { seconds: milliseconds / 1000, corruption, c10, payout, rate: payout / (milliseconds / 1000) }
         },
         async finish() {
             requireC15()

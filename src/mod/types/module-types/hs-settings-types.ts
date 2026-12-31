@@ -21,6 +21,7 @@ export interface HSSettingsDefinition {
     autoCraftOrbs: HSSettingBase<boolean>;
     hepteractDistributorOpen: HepteractDistributorOpenSetting;
     hepteractDistributorAllowPartial: HepteractDistributorAllowPartialSetting;
+    hepteractOptimiserWorkers: HSSettingBase<number>;
     hepteractDistributorUseReducers: HepteractDistributorUseReducersSetting;
     hepteractDistributorTalismanAlone: HepteractDistributorTalismanAloneSetting;
     hepteractDistributorRatios: HepteractDistributorRatiosSetting;

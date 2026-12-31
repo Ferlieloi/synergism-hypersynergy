@@ -14,8 +14,7 @@ import type { HSGameDataAPI } from "./hs-gamedata-api";
  */
 export class AntUpgradeHelper {
     readonly #api: HSGameDataAPI;
-    readonly #antUpgradeEffectCache = new Map<string, AntUpgradeTypeMap[keyof AntUpgradeTypeMap]>();
-    readonly #antUpgradeValueCache = new Map<string, unknown>();
+    readonly #antUpgradeEffectCache = new Map<AntUpgrades, Map<number | string, AntUpgradeTypeMap[AntUpgrades]>>();
     readonly #antUpgradeActualLevelCache = new Map<AntUpgrades, number>();
     #lastCacheGeneration?: number;
     public readonly antUpgradeData: ReturnType<typeof buildAntUpgradeData>;
@@ -25,18 +24,18 @@ export class AntUpgradeHelper {
         this.antUpgradeData = buildAntUpgradeData(this.#api);
     }
 
-    #getAntUpgradeEffectCacheKey<K extends AntUpgrades>(antUpgrade: K, actualLevel: number, data?: GameData | undefined): string {
-        let key = `${antUpgrade}:${actualLevel}`;
-
+    #getAntUpgradeEffectCacheKey(antUpgrade: AntUpgrades, actualLevel: number, data?: GameData): number | string {
+        // Most effects depend only on the level. These three also read live state.
         if (antUpgrade === AntUpgrades.AntSpeed) {
-            key += `:${data?.researches[101] ?? 0}:${data?.researches[162] ?? 0}`;
-        } else if (antUpgrade === AntUpgrades.Coins) {
-            key += `:${data?.currentChallenge.ascension ?? 0}:${String(data?.ants.crumbs ?? 0)}`;
-        } else if (antUpgrade === AntUpgrades.AntELO) {
-            key += `:${data?.ants.antSacrificeCount ?? 0}:${Number(this.#api.achievement.AchRewards.antSpeed2UpgradeImprover() ?? 0)}`;
+            return `${actualLevel}:${data?.researches[101] ?? 0}:${data?.researches[162] ?? 0}`;
         }
-
-        return key;
+        if (antUpgrade === AntUpgrades.Coins) {
+            return `${actualLevel}:${data?.currentChallenge.ascension ?? 0}:${String(data?.ants.crumbs ?? 0)}`;
+        }
+        if (antUpgrade === AntUpgrades.AntELO) {
+            return `${actualLevel}:${data?.ants.antSacrificeCount ?? 0}:${Number(this.#api.achievement.AchRewards.antSpeed2UpgradeImprover() ?? 0)}`;
+        }
+        return actualLevel;
     }
 
     #getCachedAntUpgradeActualLevel<K extends AntUpgrades>(antUpgrade: K, data: GameData | undefined): number {
@@ -47,7 +46,6 @@ export class AntUpgradeHelper {
             this.#lastCacheGeneration = generation;
             this.#antUpgradeActualLevelCache.clear();
             this.#antUpgradeEffectCache.clear();
-            this.#antUpgradeValueCache.clear();
         }
 
         const cached = this.#antUpgradeActualLevelCache.get(antUpgrade);
@@ -63,26 +61,19 @@ export class AntUpgradeHelper {
     getAntUpgradeEffectValue = <K extends AntUpgrades, P extends keyof AntUpgradeTypeMap[K]>(antUpgrade: K, property: P): AntUpgradeTypeMap[K][P] => {
         const data = this.#api.getGameData();
         const actualLevel = this.#getCachedAntUpgradeActualLevel(antUpgrade, data);
-        const effectCacheKey = this.#getAntUpgradeEffectCacheKey(antUpgrade, actualLevel, data);
-        const valueCacheKey = `${effectCacheKey}:${String(property)}`;
+        const key = this.#getAntUpgradeEffectCacheKey(antUpgrade, actualLevel, data);
+        let effects = this.#antUpgradeEffectCache.get(antUpgrade);
+        const effect = effects?.get(key) as AntUpgradeTypeMap[K] | undefined;
+        if (effect !== undefined) return effect[property];
 
-        const valueCached = this.#antUpgradeValueCache.get(valueCacheKey);
-        if (valueCached !== undefined) {
-            return valueCached as AntUpgradeTypeMap[K][P];
-        }
-
-        const effect = this.#antUpgradeEffectCache.get(effectCacheKey) as AntUpgradeTypeMap[K] | undefined;
-        if (effect) {
-            const value = effect[property];
-            this.#antUpgradeValueCache.set(valueCacheKey, value);
-            return value;
+        if (effects === undefined) {
+            effects = new Map();
+            this.#antUpgradeEffectCache.set(antUpgrade, effects);
         }
 
         const computedEffect = this.antUpgradeData[antUpgrade].effect(actualLevel) as AntUpgradeTypeMap[K];
-        this.#antUpgradeEffectCache.set(effectCacheKey, computedEffect);
-        const value = computedEffect[property];
-        this.#antUpgradeValueCache.set(valueCacheKey, value);
-        return value;
+        effects.set(key, computedEffect);
+        return computedEffect[property];
     }
 
     calculateTrueAntLevel = (antUpgrade: AntUpgrades, data?: GameData | undefined): number => {

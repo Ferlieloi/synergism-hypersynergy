@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { patchBundle } = require('../lib/patcher.js')
 
 const BROWSER_PATCHES = ['export', 'exportOutput', 'quarkLedger', 'quarkLedgerQuote', 'quarkLedgerNoEventQuote', 'quarkLedgerLoadoutRunes', 'quarkLedgerDailyReset', 'quarkLedgerEventPages', 'quarkLedgerSingularity', 'quarkLedgerSingularityReward', 'stage', 'rebornELOETA', 'player', 'talismans', 'getMaxChallenges', 'ascensionPayout', 'platonicUpgradeQuote', 'projectedPlatonicUpgradeQuote', 'tack', 'dialogHook',
-    'validateBlueberryTree', 'saveImportHook', 'manualAscension', 'consumables', 'pcoinLevels', 'quarkBonus', 'globalEvent', 'headerModules', 'saveSeedCap', 'headerChallengeSize', 'headerButtons', 'headerLongPress']
+    'validateBlueberryTree', 'saveImportHook', 'cubeOpeners', 'challengeCubeOpening', 'autoAscendCubeOpening', 'manualAscension', 'consumables', 'pcoinLevels', 'quarkBonus', 'globalEvent', 'headerModules', 'saveSeedCap', 'headerChallengeSize', 'headerButtons', 'headerLongPress']
 
 const patch = (code, options = {}) => {
     const logs = []

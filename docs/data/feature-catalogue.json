@@ -900,6 +900,25 @@
           ]
         },
         {
+          "id": "hepteract-optimiser",
+          "title": "Hepteract Optimiser",
+          "where": "Hepteract Forge → Distributor → Optimiser",
+          "summary": "Plan your next ascension and purchases to reach the AOAG rune sooner, then grow Hepteract income.",
+          "details": [
+            "Start the optimiser to see a suggested ascension time, corruption level and spending plan. It recalculates from your actual balance when you ascend.",
+            "Auto-buy can spend the full wallet after a manual Ascend or Shift+A with C10. This includes crafting resets. You decide when to ascend, push challenges and buy the rune.",
+            "From S10, Auto-buy includes Smart open on supported game builds. It opens surplus cubes while keeping Ambrosia holding bonuses.",
+            "Without instant Powder, select Last ascension of the day before your final manual reward to price Orbs for midnight.",
+            "Workers defaults to Auto. Choose a lower number to leave more CPU time for the game."
+          ],
+          "limits": [
+            "Auto-buy requires a patched game and at least one singularity. EX7 supports advice only. Post-AOAG planning is for ordinary runs."
+          ],
+          "settings": [
+            "hepteractOptimiserWorkers"
+          ]
+        },
+        {
           "id": "hepteract-reserve",
           "title": "Keep a scaling Hepteract reserve",
           "where": "Distributor → Keep 1e …",

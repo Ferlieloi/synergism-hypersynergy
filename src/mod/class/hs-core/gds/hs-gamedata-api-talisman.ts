@@ -2,7 +2,7 @@ import Decimal from "break_infinity.js";
 import { HSGlobal } from "../hs-global";
 import { parseGameDataDecimal } from "./hs-gamedata-utils";
 import { AntUpgrades, CalculationCache, CalculationMode, RuneKeys, TalismanKeys, TalismanTypeMap, } from "../../../types/data-types/hs-gamedata-api-types";
-import { TALISMAN_ACHIEVEMENT_EFFECT_INSCRIPT_VALUES, TALISMAN_CHRONOS_INSCRIPT_VALUES, TALISMAN_COOKIEGRANDMA_INSCRIPT_VALUES, TALISMAN_EXEMPTION_INSCRIPT_VALUES, TALISMAN_METAPHYSICS_INSCRIPT_VALUES, TALISMAN_MIDAS_INSCRIPT_VALUES, TALISMAN_MORTUUS_INSCRIPT_VALUES, TALISMAN_PLASTIC_INSCRIPT_VALUES, TALISMAN_POLYMATH_INSCRIPT_VALUES, TALISMAN_WOWSQUARE_INSCRIPT_VALUES, TALISMAN_HORSESHOE_INSCRIPT_VALUES, TALISMAN_BASE_COEFFICIENTS, TALISMAN_RARITY_VALUES, getTalismanBaseMult, getTalismanCostType, getTalismanExponentialRatio, getTalismanMaxLevel, talismanCostKeys, TalismanCostKey, regularCostProgressionDecimal, exponentialCostProgressionDecimal, } from "./hs-gamedata-tables";
+import { TALISMAN_ACHIEVEMENT_EFFECT_INSCRIPT_VALUES, TALISMAN_CHRONOS_INSCRIPT_VALUES, TALISMAN_COOKIEGRANDMA_INSCRIPT_VALUES, TALISMAN_EXEMPTION_INSCRIPT_VALUES, TALISMAN_METAPHYSICS_INSCRIPT_VALUES, TALISMAN_MIDAS_INSCRIPT_VALUES, TALISMAN_MORTUUS_INSCRIPT_VALUES, TALISMAN_PLASTIC_INSCRIPT_VALUES, TALISMAN_POLYMATH_INSCRIPT_VALUES, TALISMAN_WOWSQUARE_INSCRIPT_VALUES, TALISMAN_HORSESHOE_INSCRIPT_VALUES, TALISMAN_BASE_COEFFICIENTS, TALISMAN_RARITY_VALUES, getTalismanMaxLevel, talismanCostKeys, TalismanCostKey, talismanLevelCost } from "./hs-gamedata-tables";
 import { HSLogger } from "../hs-logger";
 import type { GameData, TalismanShards } from "../../../types/data-types/hs-player-savedata";
 import type { HSGameDataAPI } from "./hs-gamedata-api";
@@ -37,13 +37,20 @@ export class TalismanHelper {
     readonly #talismanUnlockedCache = new Map<TalismanKeys, boolean>()
     readonly #talismanEffectsCache = new Map<TalismanKeys, Map<number, unknown>>()
     #allRuneBonusesCache?: Record<RuneKeys, number>
-    // Not cleared with the caches above: see #getTalismanLevel
-    readonly #replayedLevels = new Map<TalismanKeys, { key: string; level: number }>()
+    #growth?: {
+        mortuus: boolean; mortuus2: number; c9: number; record: number;
+        baseBonuses?: Record<RuneKeys, number>;
+        powers: Partial<Record<CalculationMode, number>>;
+    }
+    // Related snapshots can alternate between several fragment budgets.
+    // Share only the pure replay results. Effects and unlocks stay per snapshot.
+    readonly #replayedLevels: Map<TalismanKeys, { inputs: (string | number | null)[]; level: number; throughCap: number }[]>;
     #statsComputed = false
     readonly #api: HSGameDataAPI;
 
-    constructor(api: HSGameDataAPI) {
+    constructor(api: HSGameDataAPI, source?: TalismanHelper) {
         this.#api = api;
+        this.#replayedLevels = source ? source.#replayedLevels : new Map();
     }
 
     #clearCachesIfGameDataChanged(): void {
@@ -55,8 +62,35 @@ export class TalismanHelper {
             this.#talismanUnlockedCache.clear();
             this.#talismanEffectsCache.clear();
             this.#allRuneBonusesCache = undefined;
+            this.#growth = undefined;
             this.#statsComputed = false;
         }
+    }
+
+    /**
+     * Only for consecutive ticks of a private corruption growth run. The
+     * investments, C11–14, research, achievements, shop and loadout stay
+     * fixed. Mortuus can unlock, and Mortuus II changes its cap and rune
+     * multiplier. C9 supplies the variable free levels of both upgrades.
+     * A C15 record changes both free ant levels and talisman power.
+     * A normal cache clear or a new snapshot always starts from scratch.
+     */
+    continueCorruptionGrowth(): void {
+        const generation = this.#api.getCacheGeneration();
+        const data = this.#api.getGameData()!;
+        const mortuus = data.ants.upgrades[AntUpgrades.Mortuus] > 0;
+        const mortuus2 = data.ants.upgrades[AntUpgrades.Mortuus2];
+        const c9 = data.challengecompletions[9];
+        const record = data.challenge15Exponent;
+        const previous = this.#growth;
+        if (previous && this.#lastCacheGeneration === generation - 1
+            && previous.mortuus === mortuus && previous.mortuus2 === mortuus2
+            && previous.c9 === c9 && previous.record === record) {
+            this.#lastCacheGeneration = generation;
+            return;
+        }
+        this.#clearCachesIfGameDataChanged();
+        this.#growth = { mortuus, mortuus2, c9, record, powers: {} };
     }
 
     #getTalismanKeys(): TalismanKeys[] {
@@ -82,16 +116,38 @@ export class TalismanHelper {
 
     /**
      * The live player's level is the game's own. A save holds only the fragments invested, from which the levels are
-     * replayed: tens of ms for all talismans at each data update, so each result is kept until its fragments or cap change.
+     * replayed. Related snapshots can reuse a replay of the same fragments at a different cap.
      */
-    #getTalismanLevel(t: TalismanKeys): number {
+    #getTalismanLevel(t: TalismanKeys, commonCap: number): number {
         const data = this.#api.getGameData();
         if (!data) return 0;
 
-        const live = typeof window === 'undefined' ? undefined : window.__HS_talismans;
-        if (live && data === (HSGlobal.exposedPlayer as unknown)) return live[t].level;
-
         const shards = getTalismanFragments(data, t);
+        const cap = talismanLevelCap(t, this.#api, commonCap);
+        // Saves often repeat exactly the same seven strings for thousands
+        // of snapshots. Parse them only on a miss. For mutable game Decimals
+        // copy both numeric fields, never keep the object as a cache key.
+        const inputs: (string | number | null)[] = [];
+        for (const item of talismanCostKeys) {
+            const raw: unknown = shards[item];
+            if (typeof raw === 'string' || typeof raw === 'number') inputs.push(raw, null);
+            else {
+                const amount = parseGameDataDecimal(raw);
+                inputs.push(amount.mantissa, amount.exponent);
+            }
+        }
+        let levels = this.#replayedLevels.get(t);
+        if (!levels) {
+            levels = [];
+            this.#replayedLevels.set(t, levels);
+        }
+        for (const kept of levels) {
+            if (cap <= kept.throughCap && inputs.every((n, i) => n === kept.inputs[i])) {
+                // Replay buys one level while level < cap, even for a fractional cap.
+                return cap >= kept.level ? kept.level : Math.max(0, Math.ceil(cap));
+            }
+        }
+
         const budget: Record<TalismanCostKey, Decimal> = {
             shard: parseGameDataDecimal(shards.shard),
             commonFragment: parseGameDataDecimal(shards.commonFragment),
@@ -101,16 +157,11 @@ export class TalismanHelper {
             legendaryFragment: parseGameDataDecimal(shards.legendaryFragment),
             mythicalFragment: parseGameDataDecimal(shards.mythicalFragment),
         };
-        const cap = getTalismanLevelCap(t, this.#api);
-
-        let key = String(cap);
-        for (const item of talismanCostKeys) key += `|${budget[item].mantissa},${budget[item].exponent}`;
-
-        const kept = this.#replayedLevels.get(t);
-        if (kept?.key === key) return kept.level;
-
         const level = replayTalismanLevel(t, budget, cap);
-        this.#replayedLevels.set(t, { key, level });
+        // Keep memory bounded through long sessions and repeated imports.
+        if (levels.length >= 4) levels.shift();
+        // A replay stopped by cost also settles higher caps. A capped replay only settles lower or equal ones.
+        levels.push({ inputs, level, throughCap: level < cap ? Infinity : cap });
         return level;
     }
 
@@ -125,8 +176,11 @@ export class TalismanHelper {
             this.#talismanUnlockedCache.set(key, unlocked);
         }
 
+        const live = typeof window !== 'undefined' && this.#api.getGameData() === (HSGlobal.exposedPlayer as unknown)
+            ? window.__HS_talismans : undefined;
+        const commonCap = live ? 0 : universalTalismanMaxLevelIncreasers(this.#api);
         for (const key of keys) {
-            const level = this.#getTalismanLevel(key);
+            const level = live ? live[key].level : this.#getTalismanLevel(key, commonCap);
             this.#talismanLevelCache.set(key, level);
         }
 
@@ -143,6 +197,7 @@ export class TalismanHelper {
     #computeAllRuneBonuses(mode: CalculationMode = 'normal'): Record<RuneKeys, number> {
         this.#computeAllTalismanStats();
         if (mode === 'normal' && this.#allRuneBonusesCache) return this.#allRuneBonusesCache;
+        if (mode === 'true_base' && this.#growth?.baseBonuses) return this.#growth.baseBonuses;
 
         const totalBonuses = TALISMAN_RUNE_KEYS.reduce((acc, rune) => {
             acc[rune] = 0;
@@ -179,11 +234,14 @@ export class TalismanHelper {
         }
 
         if (mode === 'normal') this.#allRuneBonusesCache = totalBonuses;
+        if (mode === 'true_base' && this.#growth) this.#growth.baseBonuses = totalBonuses;
         return totalBonuses;
     }
 
     allTalismanRuneBonusStatsSum = (mode: CalculationMode = 'normal'): number => {
         this.#clearCachesIfGameDataChanged();
+        if (this.#growth) return this.#growth.powers[mode] ??= allTalismanRuneBonusStatsSum(this.#api, mode);
+        if (mode !== 'normal') return allTalismanRuneBonusStatsSum(this.#api, mode);
         const data = this.#api.getGameData();
         const cacheName = 'AllTalismanRuneBonusStatsSum' as keyof CalculationCache;
         const calculationVars = [
@@ -202,7 +260,6 @@ export class TalismanHelper {
             this.#api.getSingularityChallengeEffect('taxmanLastStand', 'talismanRuneEffect') ?? 0,
         ];
 
-        if (mode !== 'normal') return allTalismanRuneBonusStatsSum(this.#api, mode);
         return this.#api.memoizeCalculation(cacheName, calculationVars, () => allTalismanRuneBonusStatsSum(this.#api, mode));
     }
 
@@ -224,6 +281,11 @@ export class TalismanHelper {
         return result;
     }
 
+    getTalismanLevel = (t: TalismanKeys): number => {
+        this.#computeAllTalismanStats();
+        return this.#talismanLevelCache.get(t) ?? 0;
+    }
+
     getTalismanRarity = (t: TalismanKeys): number => {
         this.#computeAllTalismanStats();
         return this.#talismanRarityCache.get(t) ?? 0;
@@ -235,12 +297,10 @@ export class TalismanHelper {
     }
 
     getRuneBonusFromAllTalismansBatch = (mode: CalculationMode = 'normal'): Record<RuneKeys, number> => {
-        this.#computeAllTalismanStats();
         return this.#computeAllRuneBonuses(mode);
     }
 
     getRuneBonusFromAllTalismans = (rune: RuneKeys, mode: CalculationMode = 'normal'): number => {
-        this.#computeAllTalismanStats();
         const bonuses = this.#computeAllRuneBonuses(mode);
         return bonuses[rune] ?? 0;
     }
@@ -361,14 +421,10 @@ const getTalismanEffects = <K extends TalismanKeys>(
 
 const replayTalismanLevel = (t: TalismanKeys, budget: Record<TalismanCostKey, Decimal>, cap: number): number => {
     let level = 0;
-    const baseMult = getTalismanBaseMult(t);
-    const costType = getTalismanCostType(t);
     const smallBufferMult = new Decimal(1.0001);
 
     while (level < cap) {
-        const costs = costType === 'regular'
-            ? regularCostProgressionDecimal(baseMult, level)
-            : exponentialCostProgressionDecimal(baseMult, level, getTalismanExponentialRatio(t));
+        const costs = talismanLevelCost(t, level);
 
         let canAfford = true;
 
@@ -392,13 +448,12 @@ const replayTalismanLevel = (t: TalismanKeys, budget: Record<TalismanCostKey, De
     return level;
 };
 
-const getTalismanLevelCap = (t: TalismanKeys, api: HSGameDataAPI): number => {
-    const baseMax = getTalismanMaxLevel(t);
-    let increase = 0;
+export const getTalismanLevelCap = (t: TalismanKeys, api: HSGameDataAPI): number =>
+    talismanLevelCap(t, api, t === 'achievement' ? 0 : universalTalismanMaxLevelIncreasers(api));
 
-    if (t !== 'achievement') {
-        increase += universalTalismanMaxLevelIncreasers(api);
-    }
+const talismanLevelCap = (t: TalismanKeys, api: HSGameDataAPI, commonCap: number): number => {
+    const baseMax = getTalismanMaxLevel(t);
+    let increase = t === 'achievement' ? 0 : commonCap;
 
     switch (t) {
         case 'metaphysics':

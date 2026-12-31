@@ -7,7 +7,9 @@ const usage = [
     'The default staged push controls lower challenges and ant sacrifices. saved-auto follows the save settings.',
     'Without a candidates file, runs the hold baseline.',
     'Use --tick-ms to change the game tick duration, or --trace to replay captured native callback timing.',
-    'Use --no-final-sac to repeat the staged push with the same preparation and no final score sacrifices.',
+    'Staged pushes use one late score sacrifice before AOAG. Set --score-sac-ms=N for repeated sacrifices or --no-final-sac for none.',
+    'Use --stop-at-plateau with fixed timing to end a capped post-AOAG push once the score stabilizes.',
+    'Add --farm-seconds=N --horizon-seconds=N to compare one ordinary farming sample per branch, including skipping C15.',
     'A candidates file contains an array of plans. Each spend amount is a raw hepteract budget.',
     'Example: [{"name":"Accelerator and Challenge","spend":{"accelerator":1e12,"challenge":1e12}}]',
     'Prepare the matching offline assets with: node scripts/tools/update-game.cjs --replay-assets',
@@ -33,10 +35,15 @@ async function main(args) {
         else if (/^--tick-ms=\d+(?:\.\d+)?$/.test(flag)) options.tickMilliseconds = Number(flag.slice('--tick-ms='.length))
         else if (key === '--trace' && flag.startsWith('--trace=') && flag.length > '--trace='.length) traceFile = flag.slice('--trace='.length)
         else if (flag === '--no-final-sac') options.policyOptions = { finalSacrifices: false }
+        else if (flag === '--stop-at-plateau') options.stopAtPlateau = true
+        else if (/^--score-sac-ms=\d+$/.test(flag)) options.policyOptions = { scoreSacrificeMilliseconds: Number(flag.split('=')[1]) }
+        else if (/^--farm-seconds=\d+(?:\.\d+)?$/.test(flag)) options.farmSeconds = Number(flag.split('=')[1])
+        else if (/^--horizon-seconds=\d+(?:\.\d+)?$/.test(flag)) options.horizonSeconds = Number(flag.split('=')[1])
         else throw new Error(usage)
     }
+    if (seen.has('--no-final-sac') && seen.has('--score-sac-ms')) throw new Error('Choose a single score sacrifice option.')
     if (options.strategy === 'saved-auto' && options.policyOptions) {
-        throw new Error('--no-final-sac applies to the staged strategy.')
+        throw new Error('Score sacrifice options apply to the staged strategy.')
     }
     const seconds = Number(duration)
     if (!duration.trim() || !Number.isFinite(seconds) || seconds <= 0) {
@@ -49,6 +56,7 @@ async function main(args) {
             throw new Error('The trace duration must match the requested push duration.')
         }
         options.trace = Array.isArray(captured) ? captured : captured?.trace
+        options.traceBundleSha256 = captured?.bundleSha256
         if (!Array.isArray(options.trace)) throw new Error('Expected a JSON trace or a capture containing a trace array.')
     }
     const { save } = readSaveFile(saveFile)
@@ -57,6 +65,11 @@ async function main(args) {
     if (!Array.isArray(candidates)) throw new Error('The candidates file must contain a JSON array.')
     const { simulateC15Push } = require('./lib/c15-simulator.cjs')
     const results = await simulateC15Push({ save, seconds, candidates, ...options })
+    for (const candidate of results.candidates) {
+        if (candidate.zeroSpendForges.length) {
+            console.error(`${candidate.name} spent zero hepteracts on ${candidate.zeroSpendForges.join(', ')}. Check the budget and forge capacity.`)
+        }
+    }
     console.log(JSON.stringify(results, null, 2))
 }
 

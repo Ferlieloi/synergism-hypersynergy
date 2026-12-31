@@ -99,7 +99,13 @@ test('the Platonic tooltip uses the exact Abyss price and reports the manual ste
 });
 
 test('Exalt 10 projection prices already earned time at the cube loadout rate and uses the bar loadout for new time', () => {
-    const { projectExalt10Payout } = loadModule('hs-exalt10-upgrade-projection');
+    const { projectExalt10Payout, ascentCubeFactor } = loadModule('hs-exalt10-upgrade-projection');
+    const api = { rune: {
+        runes: { infiniteAscent: { isUnlocked: () => true, effects: n => ({ cubeMult: 1 + n / 100 }), effectiveLevelMult: () => 1 } },
+        getRuneFreeLevels: () => 74.76, getRuneEffects: () => ({ cubeMult: 3.2476 }),
+    } };
+    assert.equal(ascentCubeFactor(api, {}), 3.2476);
+    assert.ok(Math.abs(ascentCubeFactor(api, { runeLevels: [0,0,0,0,0,161] }) - 3.3576) < 1e-10);
     const projection = projectExalt10Payout(1000, Math.log(2), 500, 10, 1);
     assert.equal(projection.onAscension, 2000);
     assert.equal(projection.secondsUntilPayout(2000), 0);

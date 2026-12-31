@@ -1,5 +1,5 @@
 import { EventBuffType, ConsumableGameEvents, type VanillaGlobalEvent } from "../../../types/data-types/hs-event-data";
-import { AntUpgrades, CalculationCache, CalculationMode, HepteractType, SingularityChallengeDataKeys, SingularityDebuffs, NumberStatLine, pseudoCoinUpgradeNames, PseudoCoinUpgradeNames, RuneKeys, SynergismLevelMilestones } from "../../../types/data-types/hs-gamedata-api-types";
+import { AntUpgrades, CalculationCache, CalculationMode, HepteractType, hepteractTypeList, SingularityChallengeDataKeys, SingularityDebuffs, NumberStatLine, pseudoCoinUpgradeNames, PseudoCoinUpgradeNames, RuneKeys, SynergismLevelMilestones } from "../../../types/data-types/hs-gamedata-api-types";
 import type { GameData, SingularityChallengeRewards, SingularityChallengeStatus } from "../../../types/data-types/hs-player-savedata";
 import type { CampaignData } from "../../../types/data-types/hs-campaign-data";
 import type { MeData } from "../../../types/data-types/hs-me-data";
@@ -133,7 +133,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
 
     singularityChallengeData: typeof SINGULARITY_CHALLENGE_DATA = SINGULARITY_CHALLENGE_DATA;
 
-    #calculationCacheTemplate: CalculationCache;
+    readonly #calculationCacheTemplate: CalculationCache;
 
     // Bumped by clearCache(): the helpers with caches of their own (quark shop, ants, talismans, runes) clear them when it
     // changes, not when the data object does: the live player stays the same object
@@ -484,31 +484,35 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
     // ======== Constructor ========
     // =============================
 
-    constructor(moduleOptions: HSModuleOptions) {
+    constructor(moduleOptions: HSModuleOptions, snapshotSource?: HSGameDataAPI) {
         super(moduleOptions);
 
         // The helpers read each other through this API, only once it is built: the order here doesn't matter
-        this.ambrosia = this.registerCalculationHelper(new AmbrosiaHelper(this));
+        this.ambrosia = this.registerCalculationHelper(new AmbrosiaHelper(this, snapshotSource?.ambrosia));
         this.purple = this.registerCalculationHelper(new PurpleHelper(this));
-        this.#calculationCache = createCalculationCache(this.ambrosia);
+        // A snapshot needs the same set of empty cache slots as its parent.
+        // Writes replace entries on the private copy, never on this template.
+        this.#calculationCacheTemplate = snapshotSource
+            ? snapshotSource.#calculationCacheTemplate
+            : createCalculationCache();
+        this.#calculationCache = clearCalculationCache(this.#calculationCacheTemplate);
         this.quarkShop = this.registerCalculationHelper(new ShopUpgradeHelper(this));
         this.octeract = this.registerCalculationHelper(new OcteractHelper(this));
         this.goldenQuark = this.registerCalculationHelper(new GoldenQuarkHelper(this));
         this.antUpgrade = this.registerCalculationHelper(new AntUpgradeHelper(this));
-        this.talisman = this.registerCalculationHelper(new TalismanHelper(this));
+        this.talisman = this.registerCalculationHelper(new TalismanHelper(this, snapshotSource?.talisman));
         this.rune = this.registerCalculationHelper(new RuneHelper(this));
         this.achievement = this.registerCalculationHelper(new AchievementHelper(this));
         this.luck = this.registerCalculationHelper(new LuckHelper(this));
         this.corruption = this.registerCalculationHelper(new CorruptionHelper(this));
         this.building = this.registerCalculationHelper(new BuildingHelper(this));
 
-        this.#calculationCacheTemplate = { ...this.#calculationCache };
         this.synergismLevel = this.registerCalculationHelper(new SynergismLevelHelper(this));
     }
 
     /** An isolated calculation context: its helpers and caches use the supplied data, never the live player. */
     createCalculationSnapshot(data: GameData): HSGameDataAPI {
-        const snapshot = new HSGameDataAPI({ moduleName: this.moduleName, context: this.context });
+        const snapshot = new HSGameDataAPI({ moduleName: this.moduleName, context: this.context }, this);
         snapshot.gameData = data;
         snapshot.meData = this.meData;
         snapshot.pseudoData = this.pseudoData;
@@ -731,6 +735,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
         const cacheName = 'HepteractEffective' as keyof CalculationCache;
 
         const calculationVars: number[] = [
+            hepteractTypeList.indexOf(heptType),
             data.hepteracts[heptType].BAL,
             data.platonicUpgrades[19],
             data.goldenQuarkUpgrades.singQuarkHepteract.goldenQuarksInvested,
@@ -875,6 +880,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
             reduction,
             shopPenalty,
             antiquitiesLevel,
+            this.#activeNoOcteractsCompletions(),
         ];
 
         return this.memoizeCalculation<number>(cacheName, calculationVars, () => {
@@ -1033,6 +1039,11 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
         return val;
     }
 
+    #activeNoOcteractsCompletions(): number {
+        const challenge = this.gameData?.singularityChallenges.noOcteracts;
+        return challenge?.enabled ? challenge.completions : 0;
+    }
+
     calculateEffectiveSingularities(singularityCount: number = -1): number {
         if (!this.gameData) return 0;
         const data = this.gameData;
@@ -1041,23 +1052,15 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
 
         const actualSingularityCount = singularityCount === -1 ? data.singularityCount : singularityCount;
 
-        const calculationVars: number[] = [
-            actualSingularityCount,
-            data.insideSingularityChallenge ? 1 : 0,
-            data.singularityChallenges.noOcteracts.completions
-        ];
+        const completions = this.#activeNoOcteractsCompletions();
+        const calculationVars = [actualSingularityCount, completions];
 
         return this.memoizeCalculation(cacheName, calculationVars, () => {
             let effectiveSingularities = actualSingularityCount;
 
             effectiveSingularities *= Math.min(4.75, (0.75 * actualSingularityCount) / 10 + 1)
 
-            if (data.insideSingularityChallenge) {
-                if (data.singularityChallenges.noOcteracts.enabled) {
-                    effectiveSingularities *= Math.pow(data.singularityChallenges.noOcteracts.completions + 1, 3);
-                }
-
-            }
+            effectiveSingularities *= Math.pow(completions + 1, 3);
 
             if (actualSingularityCount > 10) {
                 effectiveSingularities *= 1.5;
@@ -1219,6 +1222,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
         const cacheName = (`RawAscensionSpeedMult${mode === 'true_base' ? '_TRUE_BASE' : mode === 'non_ambrosia' ? '_NO_AMB' : ''}`) as keyof CalculationCache;
 
         const cube59 = data.cubeUpgrades[59] ?? 0;
+        const ascensionDigits = digitCount(data.ascensionCount);
         const singularityDebuff = this.calculateSingularityDebuff('Ascension Speed', -1, undefined, mode);
 
         const calculationVars: number[] = [
@@ -1231,7 +1235,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
             data.octUpgrades.octeractImprovedAscensionSpeed.octeractsInvested,
             data.octUpgrades.octeractImprovedAscensionSpeed2.octeractsInvested,
             data.singularityChallenges.limitedAscensions.completions,
-            data.singularityChallenges.limitedAscensions.enabled ? data.ascensionCount : 0,
+            data.singularityChallenges.limitedAscensions.enabled ? data.ascensionCount : ascensionDigits,
             data.singularityChallenges.limitedTime.completions,
             data.shopUpgrades.shopChronometerS,
             cube59,
@@ -1262,7 +1266,7 @@ export class HSGameDataAPI extends HSGameDataAPIPartial {
                 'Chronometer INF Quark Upgrade': this.quarkShop.getShopUpgradeEffects('chronometerInfinity', 'ascensionSpeedMult', mode) as number,
                 'EXALT - Twenty Ascensions': Math.pow(
                     this.getSingularityChallengeEffect('limitedAscensions', 'ascensionSpeedMult'),
-                    1 + Math.max(0, Math.floor(Math.log10(data.ascensionCount))),
+                    ascensionDigits,
                 ),
                 'The Jack of all Trades': this.quarkShop.getShopUpgradeEffects('shopPanthema', 'ascensionSpeedMult', mode) as number,
                 'EXALT - Limited Time': this.getSingularityChallengeEffect('limitedTime', 'ascensionSpeed'),

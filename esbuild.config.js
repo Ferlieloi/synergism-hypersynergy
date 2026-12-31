@@ -3,6 +3,7 @@ const inlineImport = require('esbuild-plugin-inline-import');
 const fs = require('fs');
 const path = require('path');
 const heaterWorkerPlugin = require('./scripts/heater-worker-plugin.cjs');
+const hepteractWorkerPlugin = require('./scripts/hepteract-worker-plugin.cjs');
 const corruptionWorkerPlugin = require('./scripts/corruption-worker-plugin.cjs');
 const { writeLoaders, checkLoaders, sourceDir: loaderSourceDir } = require('./scripts/build-loaders.cjs');
 
@@ -60,7 +61,12 @@ async function build(env) {
             ...baseOptions,
             plugins: [...assetPlugins, heaterWorkerPlugin({
                 minify: env === 'release', plugins: assetPlugins, define: baseOptions.define,
-            }), corruptionWorkerPlugin({ minify: env === 'release' })],
+            }), corruptionWorkerPlugin({ minify: env === 'release' }),
+                hepteractWorkerPlugin({ minify: env === 'release', define: {
+                    ...baseOptions.define,
+                    HS_CHECKPOINT_HORIZON: JSON.stringify(env === 'release' || process.env.HS_CHECKPOINT_HORIZON !== '0'),
+                    HS_RESERVE_CANDIDATES: JSON.stringify(env !== 'release' && process.env.HS_RESERVE_CANDIDATES === '1'),
+                } })],
             outfile: env === 'release' ? 'release/mod/hypersynergism_release.js' : 'build/hypersynergism.js',
             minify: env === 'release',
             sourcemap: false,

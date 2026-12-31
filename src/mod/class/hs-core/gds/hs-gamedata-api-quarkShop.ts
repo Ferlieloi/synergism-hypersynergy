@@ -20,6 +20,13 @@ interface ShopUpgradeEnv {
     calculateFreeShopInfinityUpgrades: (mode?: CalculationMode) => number;
 }
 
+type ShopUpgradeEffect = number | boolean;
+
+interface ShopLevelCacheEntry {
+    readonly level: number;
+    effects?: Map<string, ShopUpgradeEffect>;
+}
+
 /**
  * Class: ShopUpgradeHelper
  * IsExplicitHSModule: No
@@ -35,11 +42,9 @@ export class ShopUpgradeHelper {
     readonly #isUtilityShopUpgradeCache = new Map<string, boolean>();
     readonly #shopUpgradeTypeBonusLevelCalculationVarsCache = new Map<ShopUpgradeGroups, number[]>();
     readonly #shopLevelCalculationVarsCache = new Map<string, number[]>();
-    readonly #shopLevelCache = new Map<string, number>();
-    readonly #shopEffectCache = new Map<string, any>();
+    readonly #shopLevelCache = new Map<string, ShopLevelCacheEntry>();
     readonly #shopLevelFreeLevelsCalculationVarsCache = new Map<string, number[]>();
-    readonly #shopLevelFreeLevelsCache = new Map<string, number>();
-    readonly #shopEffectFreeLevelsCache = new Map<string, any>();
+    readonly #shopLevelFreeLevelsCache = new Map<string, ShopLevelCacheEntry>();
 
     constructor(api: HSGameDataAPI) {
         this.#api = api;
@@ -62,8 +67,6 @@ export class ShopUpgradeHelper {
             this.#shopLevelFreeLevelsCalculationVarsCache.clear();
             this.#shopLevelCache.clear();
             this.#shopLevelFreeLevelsCache.clear();
-            this.#shopEffectCache.clear();
-            this.#shopEffectFreeLevelsCache.clear();
         }
     }
 
@@ -134,7 +137,7 @@ export class ShopUpgradeHelper {
         return vars;
     }
 
-    #getCachedShopLevel(upgradeKey: string): number {
+    #getCachedShopLevel(upgradeKey: string): ShopLevelCacheEntry {
         this.#clearCachesIfGameDataChanged();
         const cached = this.#shopLevelCache.get(upgradeKey);
         if (cached !== undefined) return cached;
@@ -142,7 +145,7 @@ export class ShopUpgradeHelper {
         const { rawLevel, gameData, isUtility } = this.#getShopLevelInputs(upgradeKey);
         const calculationVars = this.#getCachedShopLevelDependencies(upgradeKey);
         const cacheName = getShopLevelCacheName(upgradeKey) as keyof CalculationCache;
-        const result = this.#api.memoizeCalculation(cacheName, calculationVars, () => buildShopLevelResult(
+        const level = this.#api.memoizeCalculation(cacheName, calculationVars, () => buildShopLevelResult(
             upgradeKey,
             rawLevel,
             gameData,
@@ -150,8 +153,9 @@ export class ShopUpgradeHelper {
             () => getShopBonusLevels(upgradeKey, this.#env),
         ));
 
-        this.#shopLevelCache.set(upgradeKey, result);
-        return result;
+        const entry = { level };
+        this.#shopLevelCache.set(upgradeKey, entry);
+        return entry;
     }
 
     #getFreeLevelsOnlyEnv(): ShopUpgradeEnv {
@@ -181,7 +185,7 @@ export class ShopUpgradeHelper {
         return noAmbrosiaEnv;
     }
 
-    #getShopLevelFreeLevelsOnly(upgradeKey: string): number {
+    #getCachedShopLevelFreeLevelsOnly(upgradeKey: string): ShopLevelCacheEntry {
         this.#clearCachesIfGameDataChanged();
         const cached = this.#shopLevelFreeLevelsCache.get(upgradeKey);
         if (cached !== undefined) return cached;
@@ -190,7 +194,7 @@ export class ShopUpgradeHelper {
         const freeEnv = this.#getFreeLevelsOnlyEnv();
         const calculationVars = this.#getCachedShopLevelFreeLevelsDependencies(upgradeKey);
         const cacheName = (`${getShopLevelCacheName(upgradeKey)}_FREE`) as keyof CalculationCache;
-        const result = this.#api.memoizeCalculation(cacheName, calculationVars, () => buildShopLevelResult(
+        const level = this.#api.memoizeCalculation(cacheName, calculationVars, () => buildShopLevelResult(
             upgradeKey,
             rawLevel,
             gameData,
@@ -198,33 +202,21 @@ export class ShopUpgradeHelper {
             () => getShopBonusLevels(upgradeKey, freeEnv, 'true_base'),
         ));
 
-        this.#shopLevelFreeLevelsCache.set(upgradeKey, result);
-        return result;
+        const entry = { level };
+        this.#shopLevelFreeLevelsCache.set(upgradeKey, entry);
+        return entry;
     }
 
-    #getCachedShopEffect<T extends string, K extends string>(upgradeKey: T, key: K): any {
-        this.#clearCachesIfGameDataChanged();
-        const level = this.#getCachedShopLevel(upgradeKey);
-        const cacheKey = `${upgradeKey}:${key}:${level}`;
-        const cachedResult = this.#shopEffectCache.get(cacheKey);
+    #getCachedShopEffect(upgradeKey: string, key: string, freeLevelsOnly: boolean): ShopUpgradeEffect {
+        const entry = freeLevelsOnly
+            ? this.#getCachedShopLevelFreeLevelsOnly(upgradeKey)
+            : this.#getCachedShopLevel(upgradeKey);
+        const cachedResult = entry.effects?.get(key);
         if (cachedResult !== undefined) return cachedResult;
 
-        const upgradeEffects = SHOP_UPGRADE_EFFECTS[upgradeKey as string];
-        const result = upgradeEffects?.[key as string]?.(level, this.#env) ?? 0;
-        this.#shopEffectCache.set(cacheKey, result);
-        return result;
-    }
-
-    #getCachedShopEffectFreeLevelsOnly<T extends string, K extends string>(upgradeKey: T, key: K): any {
-        this.#clearCachesIfGameDataChanged();
-        const level = this.#getShopLevelFreeLevelsOnly(upgradeKey);
-        const cacheKey = `FREE:${upgradeKey}:${key}:${level}`;
-        const cachedResult = this.#shopEffectFreeLevelsCache.get(cacheKey);
-        if (cachedResult !== undefined) return cachedResult;
-
-        const upgradeEffects = SHOP_UPGRADE_EFFECTS[upgradeKey as string];
-        const result = upgradeEffects?.[key as string]?.(level, this.#getFreeLevelsOnlyEnv()) ?? 0;
-        this.#shopEffectFreeLevelsCache.set(cacheKey, result);
+        const env = freeLevelsOnly ? this.#getFreeLevelsOnlyEnv() : this.#env;
+        const result = SHOP_UPGRADE_EFFECTS[upgradeKey]?.[key]?.(entry.level, env) ?? 0;
+        (entry.effects ??= new Map()).set(key, result);
         return result;
     }
 
@@ -238,7 +230,7 @@ export class ShopUpgradeHelper {
     }
 
     getShopLevel(upgradeKey: string, mode: CalculationMode = 'normal'): number {
-        if (mode === 'true_base') return this.#getShopLevelFreeLevelsOnly(upgradeKey);
+        if (mode === 'true_base') return this.#getCachedShopLevelFreeLevelsOnly(upgradeKey).level;
         if (mode === 'non_ambrosia') {
             const { rawLevel, gameData, isUtility } = this.#getShopLevelInputs(upgradeKey);
             const env = this.#getNoAmbrosiaEnv();
@@ -250,17 +242,16 @@ export class ShopUpgradeHelper {
                 () => getShopBonusLevels(upgradeKey, env, mode),
             );
         }
-        return this.#getCachedShopLevel(upgradeKey);
+        return this.#getCachedShopLevel(upgradeKey).level;
     }
 
     getShopLevelDependencies(upgradeKey: string): number[] { return this.#getCachedShopLevelDependencies(upgradeKey) }
     getShopUpgradeEffects<T extends string, K extends string>(upgradeKey: T, key: K, mode: CalculationMode = 'normal'): any {
-        if (mode === 'true_base') return this.#getCachedShopEffectFreeLevelsOnly(upgradeKey, key);
         if (mode === 'non_ambrosia') {
             const level = this.getShopLevel(upgradeKey, mode);
             return SHOP_UPGRADE_EFFECTS[upgradeKey]?.[key]?.(level, this.#getNoAmbrosiaEnv()) ?? 0;
         }
-        return this.#getCachedShopEffect(upgradeKey, key);
+        return this.#getCachedShopEffect(upgradeKey, key, mode === 'true_base');
     }
     getShopFreeLevelsQuark(mode: CalculationMode = 'normal'): number {
         if (mode === 'true_base') {
@@ -672,7 +663,7 @@ const getHorseShoeEffectiveLevel = (env: ShopUpgradeEnv): number => env.api.rune
 
 // Effect formulas mirror the corresponding definitions in
 // SynergismOfficial/src/Shop.ts.
-const SHOP_UPGRADE_EFFECTS: Record<string, Record<string, (level: number, env: ShopUpgradeEnv) => any>> = {
+const SHOP_UPGRADE_EFFECTS: Record<string, Record<string, (level: number, env: ShopUpgradeEnv) => ShopUpgradeEffect>> = {
     calculator2: {
         addCodeCapacity: (level) => 1_800 * level,
         addQuarkMult: (level) => level === 12 ? 1.25 : 1,

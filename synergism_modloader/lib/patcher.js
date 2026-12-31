@@ -950,6 +950,49 @@ try{window.__HS_onSaveImport?.(${resetParam})}catch(__hsE){}
   } catch (e) {
     warn("Error while patching the save import hook", e);
   }
+  report.cubeOpeners = false;
+  const openers = findAssignedObjectLiteral(
+    code,
+    /(?<![\w$.])["']?wowCubes["']?\s*:\s*new\s+/g,
+    ["wowTesseracts", "wowHypercubes", "wowPlatonicCubes"],
+    "cubeOpeners"
+  );
+  if (openers && !ambiguous.includes("cubeOpeners")) {
+    code = code.slice(0, openers.start) + "window.__HS_cubeOpeners=" + code.slice(openers.start);
+    report.cubeOpeners = true;
+    log(`Patched native cube openers (${openers.name})`);
+  } else warn("Could not expose the native cube openers");
+  report.challengeCubeOpening = false;
+  report.autoAscendCubeOpening = false;
+  const challengeLabel = "challengeCubeOpening";
+  const cubeReset = findEnclosingFunction(
+    code,
+    /\.autoOpenCubes\b/g,
+    ["ascensionChallenge", ".autoOpenTesseracts", ".autoOpenHypercubes", ".autoOpenPlatonicsCubes", ".wowPlatonicCubes.open"],
+    challengeLabel
+  );
+  if (cubeReset && !ambiguous.includes(challengeLabel)) {
+    const header = code.slice(Math.max(0, cubeReset.bodyStart - 300), cubeReset.bodyStart);
+    const params = new RegExp(String.raw`(${PARAMS})\s*(?:=>\s*)?\{$`).exec(header)?.[1];
+    const names = params ? splitParams(params.slice(1, -1)).map((p) => p.split("=")[0].trim()) : [];
+    const kind = names[0];
+    const body = code.slice(cubeReset.bodyStart, cubeReset.bodyEnd);
+    const gates = [...body.matchAll(/\.highestSingularityCount\s*>=\s*10\b(?=\s*&&\s*\(\s*[\w$]+\.autoOpenCubes\b)/g)];
+    if (kind && /^[\w$]+$/.test(kind) && gates.length === 1) {
+      const at = cubeReset.bodyStart + gates[0].index + gates[0][0].length;
+      const origin = names.find((name) => /^[\w$]+$/.test(name) && new RegExp(
+        String.raw`(?<![\w$.])${name.replace(/\$/g, "\\$")}\s*!==\s*["']autoAscend["']`
+      ).test(body));
+      const automatic = origin ? `&&(${origin}!=="autoAscend"||window.__HS_openAutoAscendCubes?.()!==true)` : "";
+      code = code.slice(0, at) + `&&(${kind}==="ascensionChallenge"?window.__HS_openChallengeCubes?.()!==true:window.__HS_deferCubeOpening!==true${automatic})` + code.slice(at);
+      report.autoAscendCubeOpening = !!origin;
+      topLines.push("window.__HS_deferCubeOpening=false;");
+      report.challengeCubeOpening = true;
+      log("Patched ascension challenge cube opening");
+    }
+  }
+  if (!report.challengeCubeOpening) warn("Could not isolate ascension challenge cube opening");
+  else if (!report.autoAscendCubeOpening) warn("Could not identify Auto Ascend for cube opening");
   report.manualAscension = false;
   const ascensionLabel = "manualAscension";
   const confirmation = findEnclosingFunction(

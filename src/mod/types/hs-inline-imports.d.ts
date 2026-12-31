@@ -39,6 +39,11 @@ declare module 'hs-heater-worker-source' {
     export default source;
 }
 
+declare module 'hs-hepteract-worker-source' {
+    const source: string;
+    export default source;
+}
+
 declare module 'hs-corruption-worker-source' {
     const source: string;
     export default source;

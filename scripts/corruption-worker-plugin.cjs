@@ -36,3 +36,4 @@ module.exports = function corruptionWorkerPlugin({ minify } = {}) {
         minify,
     });
 };
+module.exports.workerDiagnostics = workerDiagnostics;

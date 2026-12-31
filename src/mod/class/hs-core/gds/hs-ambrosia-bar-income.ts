@@ -11,10 +11,10 @@ const RED_FILL_FUSION_MAX_POINTS = 80_000_000;
  * Expected sustained fill rates for a fixed Ambrosia loadout. Vanilla routes,
  * converts and fills bars in 0.125-second batches; fractional fills here are
  * their long-run average, with RNG rewards replaced by their expectation.
- * Current partial-bar and reactor-tank progress is intentionally not treated
- * as a loadout penalty.
+ * The default excludes tank inventories for comparing loadouts. EX10 farm
+ * projections can opt into a finite interval for ordinary reactor routing.
  */
-export function calculateAmbrosiaBarIncome(input: AmbrosiaBarIncomeInput): AmbrosiaBarIncome {
+export function calculateAmbrosiaBarIncome(input: AmbrosiaBarIncomeInput, seconds = Infinity): AmbrosiaBarIncome {
     const { reactor } = input;
     const blueRequirement = input.twoMind ? 10_000_000 : input.blueRequirementWithoutTwoMind;
     const redRequirement = input.twoMind ? 7_500 : input.redRequirementWithoutTwoMind;
@@ -98,6 +98,14 @@ export function calculateAmbrosiaBarIncome(input: AmbrosiaBarIncomeInput): Ambro
         }));
     }
 
+    // At fixed rates, each tank can also supply its initial stock or
+    // absorb its remaining room over the projected interval. Excess that
+    // cannot be stored is refunded to the corresponding regular bar.
+    const finite = reactor.barDependenceEnabled && !reactor.overcapEnabled && seconds > 0 && Number.isFinite(seconds);
+    const blueStock = finite ? Math.min(reactor.blueStoredPoints, reactor.blueCapacity) / recipeBlue / seconds : 0;
+    const redStock = finite ? Math.min(reactor.redStoredPoints, reactor.blueCapacity / 1_000) / seconds : 0;
+    const blueRoom = finite ? reactor.blueCapacity / recipeBlue / seconds - blueStock : 0;
+    const redRoom = finite ? reactor.blueCapacity / 1_000 / seconds - redStock : 0;
     const ratesAtBlueProduction = (blueProduction: number, purpleFills: number) => {
         // With overcap OFF, post-extraction rebates cannot react immediately.
         // Their sustained supply can be solved together with ordinary points.
@@ -105,11 +113,11 @@ export function calculateAmbrosiaBarIncome(input: AmbrosiaBarIncomeInput): Ambro
         const redSupply = baseRedProduction + purpleFills * reactor.purpleFillRedPoints;
         const blueBatches = blueRoute * blueSupply / recipeBlue;
         const redBatches = redRoute * redSupply;
-        const normalBatches = Math.min(blueBatches, redBatches, throughputBatches);
+        const normalBatches = Math.min(blueBatches + blueStock, redBatches + redStock, throughputBatches);
         const regularBlueFills = Math.max(0,
-            (blueSupply - normalBatches * recipeBlue) / blueRequirement);
+            (blueSupply - (finite ? Math.min(blueBatches, normalBatches + blueRoom) : normalBatches) * recipeBlue) / blueRequirement);
         const regularRedFills = Math.max(0,
-            (redSupply - normalBatches) / redRequirement);
+            (redSupply - (finite ? Math.min(redBatches, normalBatches + redRoom) : normalBatches)) / redRequirement);
         const purplePoints = normalBatches * recipePurple;
         // Inside Bar Dependence, an extraction fills each bar with
         // barDependenceFillChance instead of yielding Purple Honey.
@@ -137,8 +145,8 @@ export function calculateAmbrosiaBarIncome(input: AmbrosiaBarIncomeInput): Ambro
             const redBatches = redRoute * (baseRedProduction + purpleFills * reactor.purpleFillRedPoints);
             const rebatedBlue = purpleFills * reactor.purpleFillBluePoints;
             const breakpoints = [0,
-                blueRoute > 0 ? redBatches * recipeBlue / blueRoute - rebatedBlue : Number.POSITIVE_INFINITY,
-                blueRoute > 0 ? throughputBatches * recipeBlue / blueRoute - rebatedBlue : Number.POSITIVE_INFINITY]
+                blueRoute > 0 ? (redBatches - redRoom - blueStock) * recipeBlue / blueRoute - rebatedBlue : Number.POSITIVE_INFINITY,
+                blueRoute > 0 ? (throughputBatches - blueStock) * recipeBlue / blueRoute - rebatedBlue : Number.POSITIVE_INFINITY]
                 .filter((value) => Number.isFinite(value) && value >= 0)
                 .sort((left, right) => left - right);
             const boundaries = [...new Set(breakpoints), Number.POSITIVE_INFINITY];

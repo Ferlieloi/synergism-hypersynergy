@@ -13,6 +13,7 @@ import {
     CORRUPTION_TARGETS, type CorruptionTarget,
 } from './hs-corruption-prediction-model';
 import type { CorruptionPrediction } from './hs-corruption-prediction';
+import { ANT_TIMER_WARNING, checkAntTimer } from './hs-corruption-sacrifices';
 import { searchCorruption } from './hs-corruption-search';
 import { snapshotCorruptionData } from './hs-corruption-snapshot';
 import predictorCSS from 'inline:../../../resource/css/module/hs-corruption-predictor.css';
@@ -20,7 +21,7 @@ import predictorCSS from 'inline:../../../resource/css/module/hs-corruption-pred
 type TargetPreference = CorruptionTarget | 'auto';
 const TARGET_PREFERENCE_KEY = 'corruption-predictor-target';
 const ESTIMATE_TITLE = 'Estimate the yield after four C1–C10 sweeps.';
-const ASSUMPTIONS = 'Models automatic purchases, rune XP and ant growth. Research stays fixed.';
+const ASSUMPTIONS = 'Models automatic purchases, rune XP and ant growth. With auto-sacrifice off, assumes a sacrifice after each of the first two loops when available. Research stays fixed.';
 const RESOURCE_SHORT_LABELS: Record<CorruptionTarget, string> = {
     cubes: 'Cu', tesseracts: 'Te', hypercubes: 'Hy', platonics: 'Pl', hepteracts: 'He', octeracts: 'Oc',
 };
@@ -281,11 +282,16 @@ export class HSCorruptionPredictor extends HSModule {
             assertCurrent();
             if (!result) throw new Error(`No ${estimate} is predicted. Check C10 progression.`);
             const { best, current } = result;
+            const latest = HSGlobal.exposedPlayer ?? api.getGameData();
+            const warning = result.warnAntTimer && latest && checkAntTimer(latest)
+                && latest.ants.toggles.autoSacrificeMode === data.ants.toggles.autoSacrificeMode
+                && latest.ants.toggles.autoSacrificeThreshold === data.ants.toggles.autoSacrificeThreshold
+                ? ANT_TIMER_WARNING : '';
             if (surface === 'quickbar') {
                 const kept = this.#applyLevel(best.level);
-                this.#showStatus(controls.status, `Next ascension set to ${kept}`);
+                this.#showStatus(controls.status, `Next ascension set to ${kept}${warning ? '. ' + warning : ''}`);
             } else if (current) {
-                this.#showStatus(controls.status, '');
+                this.#showStatus(controls.status, warning);
                 this.#showResult(best, current, target === 'octeracts' ? 'Octeracts/hour' : targetName, assertCurrent);
             }
         } catch (error) {

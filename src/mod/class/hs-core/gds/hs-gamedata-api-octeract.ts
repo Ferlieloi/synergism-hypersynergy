@@ -9,6 +9,9 @@ export const dailyOcteractFreeLevelCaps: Partial<Record<OcteractUpgradeKey, numb
 };
 
 const OCTERACT_LEVEL_TOLERANCE = 1e-10;
+// The curve is fixed per upgrade. Keep one exact inverse per curve across
+// the planner's snapshots, never a reference to a player or upgrade object.
+const paidLevels = new Map<OcteractUpgradeKey, { investment: number; level: number }>();
 
 /**
  * Class: OcteractHelper
@@ -38,6 +41,8 @@ export class OcteractHelper {
             return investment === Number.POSITIVE_INFINITY ? definition.maxLevel : Number(saved.level ?? 0);
         }
         if (investment < 0) return 0;
+        const prior = paidLevels.get(upgradeKey);
+        if (prior?.investment === investment) return prior.level;
 
         // SynergismOfficial/src/Octeracts.ts setOcteractUpgradeLevels: accumulated costs can round slightly below the
         // cumulative level cost, so the game reads a level with this relative tolerance.
@@ -49,6 +54,7 @@ export class OcteractHelper {
             if (definition.costFormula(middle) <= budget) low = middle;
             else high = middle - 1;
         }
+        paidLevels.set(upgradeKey, { investment, level: low });
         return low;
     }
 

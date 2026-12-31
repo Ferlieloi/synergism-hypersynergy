@@ -7,6 +7,7 @@ const net = require('node:net')
 const { once } = require('node:events')
 const { trace } = require('./cdp.cjs')
 const { chromePath } = require('./env.cjs')
+const { temporaryProfile } = require('./temporary-profile.cjs')
 
 const BLOCKED_HOSTS = '--host-resolver-rules=MAP synergism.cc ~NOTFOUND, MAP *.synergism.cc ~NOTFOUND, MAP api.github.com ~NOTFOUND'
 
@@ -22,11 +23,14 @@ async function launchChrome({ port, profile, width = 1600, height = 1000, args =
         } finally { if (probe.listening) await new Promise(resolve => probe.close(resolve)) }
     }
     // An old profile holds the last run's save: the game would run its offline progress at load, before any import
-    if (fresh) {
+    const executable = chromePath()
+    const temporary = profile === undefined ? temporaryProfile() : null
+    if (temporary) profile = temporary.dir
+    else if (fresh) {
         fs.rmSync(profile, { recursive: true, force: true })
         fs.mkdirSync(profile, { recursive: true })
     }
-    const proc = spawn(chromePath(), [
+    const proc = spawn(executable, [
         '--headless=new', '--disable-gpu', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
         `--window-size=${width},${height}`, BLOCKED_HOSTS,
         // The game's timers run at full speed while nothing is visible
@@ -37,11 +41,15 @@ async function launchChrome({ port, profile, width = 1600, height = 1000, args =
     trace(`Started browser PID ${proc.pid} (debug port ${port || 'automatic'})`)
     proc.once('exit', (code, signal) => trace(`Browser PID ${proc.pid} exited (${signal ?? code})`))
     // The whole tree: Chrome's child processes outlive a plain kill
+    let stopped = false
     const kill = () => {
-        if (proc.exitCode !== null || proc.signalCode !== null) return
+        if (stopped || !proc.pid || proc.exitCode !== null || proc.signalCode !== null) return
         try {
             if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore', timeout: 10000 })
             else process.kill(-proc.pid, 'SIGKILL')
+            stopped = true
+            // Some harnesses exit before the browser's exit event arrives.
+            temporary?.closed()
         } catch (error) {
             if (proc.exitCode === null && proc.signalCode === null) {
                 trace(`Could not confirm cleanup of browser PID ${proc.pid}: ${error.message}`)
@@ -50,7 +58,11 @@ async function launchChrome({ port, profile, width = 1600, height = 1000, args =
             }
         }
     }
-    return { pid: proc.pid, port, kill }
+    try { temporary?.track(proc) } catch (error) {
+        kill()
+        throw error
+    }
+    return { pid: proc.pid, port, profile, kill }
 }
 
 module.exports = { launchChrome, BLOCKED_HOSTS }

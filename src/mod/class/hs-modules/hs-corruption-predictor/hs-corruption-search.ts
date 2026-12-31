@@ -1,7 +1,8 @@
 import workerSource from 'hs-corruption-worker-source';
-import { rankCorruptionResults, shortlistCorruptionLevels, type CorruptionPrediction } from './hs-corruption-prediction';
+import { refineCorruptionWinner, shortlistCorruptionLevels, type CorruptionPrediction } from './hs-corruption-prediction';
 import { corruptionMaxLevel } from './hs-corruption-prediction-model';
 import type { CorruptionSearchInput, CorruptionWorkerRequest, CorruptionWorkerResponse } from './hs-corruption-worker';
+import { checkAntTimer, manualAntsWorthwhile } from './hs-corruption-sacrifices';
 import { scanCorruptionAdaptively } from './hs-corruption-adaptive-scan';
 
 type WorkerResult = Extract<CorruptionWorkerResponse, { ok: true }>;
@@ -55,6 +56,7 @@ class CorruptionWorker {
 export interface CorruptionSearchResult {
     best: CorruptionPrediction;
     current?: CorruptionPrediction;
+    warnAntTimer?: boolean;
 }
 
 export async function searchCorruption(input: CorruptionSearchInput, compareCurrent: boolean,
@@ -82,18 +84,33 @@ export async function searchCorruption(input: CorruptionSearchInput, compareCurr
             }));
             return results;
         };
-        if (!prepared.capScores) throw new Error('The corruption worker did not return payout bounds.');
-        const ranked = await scanCorruptionAdaptively(max, prepared.capScores, prepared.observed,
+        const { capScores } = prepared;
+        if (!capScores) throw new Error('The corruption worker did not return payout bounds.');
+        const ranked = await scanCorruptionAdaptively(max, capScores, prepared.observed,
             levels => score(levels, 'scan'));
         if (!ranked.length) return null;
         const shortlist = shortlistCorruptionLevels(ranked, max, prepared.observed?.level);
         const currentLevel = Math.min(input.data.corruptions.used, max);
         const detailLevels = [...new Set(compareCurrent ? [...shortlist, currentLevel] : shortlist)];
         const details = await score(detailLevels, 'detailed');
-        const best = rankCorruptionResults(details.filter(result => shortlist.includes(result.level)))[0] ?? ranked[0];
-        if (!compareCurrent) return { best };
+        const search = refineCorruptionWinner(shortlist, details, ranked[0], max, level => capScores[level], lanes);
+        let step = search.next();
+        while (!step.done) step = search.next(await score(step.value, 'detailed'));
+        const best = step.value;
+        let warnAntTimer = false;
+        if (checkAntTimer(input.data)) {
+            const sample = async (lane: number, manual: boolean) =>
+                (await workers[lane].run({ phase: 'sacrifice', level: best.level, manual })).results[0];
+            try {
+                const [auto, manual] = lanes === 2 ? await Promise.all([sample(0, false), sample(1, true)])
+                    : [await sample(0, false), await sample(0, true)];
+                warnAntTimer = manualAntsWorthwhile(auto, manual);
+            } catch {
+                // Optional advice must never discard a successful level search.
+            }
+        }
         const current = currentLevel === best.level ? best : details.find(result => result.level === currentLevel);
-        return { best, current };
+        return { best, current: compareCurrent ? current : undefined, warnAntTimer };
     } finally {
         for (const worker of workers) worker.close();
         URL.revokeObjectURL(url);

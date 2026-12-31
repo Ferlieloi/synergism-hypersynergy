@@ -154,6 +154,22 @@ close(income(twoMindFusion).redAmbrosiaPerSecond, 8 / 3, 'Two Mind red reward sc
 assert.deepEqual(income(make({}, { blueStoredPoints: 1e9, redStoredPoints: 1e6 })), income(base),
     'sustained rates do not charge a candidate for the saved tanks');
 const changedInput = make();
+// EX10 with stocked tanks can keep extracting while both routes are off.
+// Each 100 batches burns 100,000 blue and 100 red, gives 10,000 purple
+// points and has a 50% chance of one direct fill of each bar.
+const tank = make({ bluePointsPerSecond: 0, redPointsPerSecond: 0 }, {
+    blueRoutingPercent: 0, redRoutingPercent: 0, blueStoredPoints: 100000, redStoredPoints: 100,
+    purpleRequirementWithoutTwoMind: 10000, barDependenceEnabled: true, overcapEnabled: false,
+});
+assert.equal(income(tank).redRewardPerSecond, 0);
+close(income(tank, 60).redRewardPerSecond, 0.5 / 60, 'EX10 tank exhaustion');
+close(income(tank, 1).redRewardPerSecond, 1 / 6, 'EX10 throughput cap');
+const storing = make({ bluePointsPerSecond: 0, redPointsPerSecond: 100 }, {
+    blueRoutingPercent: 0, redRoutingPercent: 100, redStoredPoints: 999950,
+    barDependenceEnabled: true, overcapEnabled: false,
+});
+close(income(storing, 1).redRewardPerSecond, 50 / 7500, 'EX10 tank headroom');
+close(income(storing).redRewardPerSecond, 100 / 7500, 'loadout comparison ignores tank headroom');
 income(changedInput);
 changedInput.reactor.blueRoutingPercent = 75;
 assert.deepEqual(income(changedInput), income(make({}, { blueRoutingPercent: 75 })),

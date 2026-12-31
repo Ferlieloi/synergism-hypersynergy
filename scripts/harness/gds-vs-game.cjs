@@ -166,7 +166,7 @@ function stripped(player) {
 ;(async () => {
     const dir = outDir('gds-vs-game')
     const server = game.startGameServer({ port: HTTP, patch: true })
-    const chrome = await launchChrome({ port: PORT, profile: outDir('profiles', 'gds-vs-game'), width: 1600, height: 1000, fresh: true })
+    const chrome = await launchChrome({ port: PORT, width: 1600, height: 1000 })
     const started = Date.now()
     try {
         const cdp = await connectCdp(PORT)
