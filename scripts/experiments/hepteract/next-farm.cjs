@@ -78,7 +78,7 @@ function due(plan,{cleared,stock,pending,now}) {
     if (!cleared) return false
     const wallet=stock+pending
     return (Number.isFinite(plan.goal) && wallet>=plan.goal)
-        || (plan.kind==='reset' && wallet>=plan.targetStock && (!plan.bonus || now>=plan.bonus.at && now<plan.bonus.until))
+        || (plan.kind==='reset' && !plan.confirming && wallet>=plan.targetStock && (!plan.bonus || now>=plan.bonus.at && now<plan.bonus.until))
 }
 // The wallet search can deliberately leave a cheap sheet prefix unbought.
 // A paid row's quote is cumulative. An unpaid row only quotes itself.

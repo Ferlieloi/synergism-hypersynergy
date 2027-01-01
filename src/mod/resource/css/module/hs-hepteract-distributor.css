@@ -320,7 +320,8 @@
     width: max-content;
     max-width: 90vw;
 }
-.hs-hept-progress::before {
+.hs-hept-progress::before,
+.hs-hept-activity::before {
     content: "";
     flex: none;
     width: 10px;
@@ -331,7 +332,8 @@
     border-radius: 50%;
 }
 @media (prefers-reduced-motion: no-preference) {
-    .hs-hept-progress::before { animation: hs-hept-spin 0.8s linear infinite; }
+    .hs-hept-progress::before,
+    .hs-hept-activity::before { animation: hs-hept-spin 0.8s linear infinite; }
 }
 @keyframes hs-hept-spin { to { transform: rotate(1turn); } }
 
@@ -375,9 +377,23 @@
     gap: 4px 16px;
 }
 .hs-hept-summary {
+    position: relative;
     width: 100%;
     border-top: 1px solid #393942;
-    padding: 5px 6px 0;
+    padding: 5px 6px 0 26px;
+}
+/* Keep the countdown still as searches start and finish. The full phase
+   name remains available as a tooltip and to screen readers. */
+.hs-hept-activity {
+    position: absolute;
+    left: 5px;
+    width: 14px;
+    height: 14px;
+    overflow: hidden;
+}
+.hs-hept-activity::before {
+    display: block;
+    box-sizing: content-box;
 }
 .hs-hept-summary > :empty,
 .hs-hept-summary:not(:has(> :not(:empty))),

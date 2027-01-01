@@ -33,6 +33,7 @@ export type AscensionTarget = {
     kind: 'finish' | 'funded' | 'hold' | 'reset';
     goal?: number | null;
     targetStock?: number;
+    confirming?: boolean;
     bonus?: { at: number; until: number; bells: number; drop: number; flexible?: boolean };
     wait?: number;
     steps?: PurchaseStep[];
@@ -109,7 +110,7 @@ export function targetReached(plan: AscensionTarget, bank: number, elapsedSinceQ
     if (plan.kind === 'funded') return true;
     if (plan.goal != null && Number.isFinite(plan.goal) && bank >= plan.goal) return true;
     // EX7 can pass its maximum between samples and never reach the quoted wallet again.
-    if (plan.kind !== 'reset') return false;
+    if (plan.kind !== 'reset' || plan.confirming) return false;
     if (plan.bonus && (now < plan.bonus.at || now >= plan.bonus.until)) return false;
     return bank >= (plan.targetStock ?? Infinity)
         || (plan.reason === 'peak' && elapsedSinceQuote + 1e-8 >= (plan.wait ?? Infinity));

@@ -100,6 +100,7 @@ export class HSHepteractAdvisor {
     readonly #workers = node('select');
     readonly #workerLabel = node('label', 'Workers');
     readonly #status = node('span');
+    readonly #activity = node('span');
     readonly #progress = node('div');
     readonly #auto = node('input');
     readonly #lastDay = node('input');
@@ -193,6 +194,7 @@ export class HSHepteractAdvisor {
         this.#workerLabel.append(this.#workers);
         bar.append(this.#toggle, label, this.#dayLabel, this.#workerLabel, this.#refresh);
         this.#status.setAttribute('role', 'status');
+        this.#activity.className = 'hs-hept-activity';
         this.#progress.className = 'hs-hept-progress';
         this.#progress.setAttribute('role', 'status');
         this.#bank.className = 'hs-hept-bank';
@@ -201,7 +203,7 @@ export class HSHepteractAdvisor {
         this.#preview.hidden = true;
         const summary = node('div');
         summary.className = 'hs-hept-summary';
-        summary.append(this.#status, this.#decision, this.#eta, this.#bank);
+        summary.append(this.#status, this.#decision, this.#eta, this.#bank, this.#activity);
         this.#eta.className = 'hs-hept-eta';
         this.#eta.title = 'Rough active-play estimate using the sheet strategy and repeated ascensions. PU20 alone excludes the final rune offerings.';
         // The panel has display: contents. Observe its visible toolbar.
@@ -450,6 +452,7 @@ export class HSHepteractAdvisor {
     #clear(keepOpenOrder = false) {
         this.#stopForecast(true);
         this.#timingBusy = false;
+        this.#activity.textContent = this.#activity.title = '';
         // A manual order may have dozens of steps. Keep an expanded list
         // readable while the player follows it, clearly marked as historical.
         const open = this.#quote.querySelector('details[open]');
@@ -528,8 +531,12 @@ export class HSHepteractAdvisor {
             if (!data || data.plannerError) return this.#fail(data?.plannerError || 'Could not read optimiser reply.');
             if (data.stage === 'priority') {
                 if (data.epoch === this.#epoch) {
-                    this.#timingBusy = data.busy;
-                    this.#forecast?.postMessage({ busy: data.busy });
+                    this.#activity.textContent = this.#activity.title = data.busy ? 'Checking ascension time…'
+                        : data.preparing ? 'Preparing purchases…' : '';
+                    if (this.#timingBusy !== data.busy) {
+                        this.#timingBusy = data.busy;
+                        this.#forecast?.postMessage({ busy: data.busy });
+                    }
                 }
                 return;
             }
@@ -918,6 +925,7 @@ export class HSHepteractAdvisor {
             const score = challenge15Rewards.abyssHepteractUnlocked.requirement.toExponential().replace('e+', 'e');
             message = 'Abyss unlocks at C15 score ' + score;
         } else if (best.kind === 'hold') message = 'Keep farming';
+        else if (best.confirming && !finish && (seconds <= 0 || bank >= (best.targetStock ?? Infinity))) message = 'Checking ascension time…';
         else if (bonus && now >= bonus.until) message = 'Updating bonuses…';
         else if (bonus && reached) message = 'Ascend now for the ' + (bonus.bells ? 'bell' : 'event') + ' bonus';
         else if (bonus?.flexible && seconds > 0) message = 'Ascend within ' + formatDuration(seconds);

@@ -147,6 +147,10 @@ assert.ok(adviceTransition(bought, adviceStamp(p)).settle);
 const plan = { kind: 'reset', targetStock: 1e15, goal: 5e15 };
 assert.equal(targetReached(plan, 1e15), true);
 assert.equal(targetReached(plan, 0), false);
+// An affordable first estimate must not flash "Ascend now". A funded
+// AOAG bill still takes precedence while the full comparison is running.
+assert.equal(targetReached({ ...plan, confirming: true }, 1e15), false);
+assert.equal(targetReached({ ...plan, confirming: true }, 5e15), true);
 const peak = { ...plan, reason: 'peak', wait: 17 };
 assert.equal(targetReached(peak, 1e15 - 1, 16.95), false);
 assert.equal(targetReached(peak, 1e15 - 1, 17 - 1e-10), true);

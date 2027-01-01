@@ -40,7 +40,7 @@ if (self.name==='hs-aoag-forecast') {
     const makePlanner=workers=>createAdaptivePlanner({
         workers,
         isolatedMessages:true,
-        onTimingBusy:busy=>send({stage:'priority',busy}),
+        onTimingBusy:(busy,preparing)=>send({stage:'priority',busy,preparing}),
         onUpdate:update=>{
             if (update.stage==='timing') {
                 const {best,policy,blocked,warnings}=update.timing

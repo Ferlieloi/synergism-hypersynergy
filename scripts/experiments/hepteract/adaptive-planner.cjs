@@ -138,7 +138,9 @@ function createAdaptivePlanner({onUpdate=()=>{},onError=console.error,onTimingBu
         const old=job
         job=undefined
         if (old) {
-            if (old.timing) onTimingBusy?.(false)
+            // Settlement has its own progress display. The background job
+            // can stop during either timing or subsequent order preparation.
+            if (!old.resolve) onTimingBusy?.(false,false)
             old.worker.terminate()
             old.resolve?.(undefined)
         }
@@ -172,7 +174,7 @@ function createAdaptivePlanner({onUpdate=()=>{},onError=console.error,onTimingBu
         const {s,bank,farm}=latest
         const worker=spawn('adaptive-planner',{s,bank,pending:farm.pending,workers,timingMode,step,spendingLoadout})
         const task=job={worker,timing:true}
-        onTimingBusy?.(true)
+        onTimingBusy?.(true,false)
         const fail=err=>{
             if (task!==job) return
             stop()
@@ -191,16 +193,23 @@ function createAdaptivePlanner({onUpdate=()=>{},onError=console.error,onTimingBu
                     const timing=currentTiming(msg.timing,farm,latest.farm)
                     if (task.timing && timing.policy==='hybrid') {
                         task.timing=false
-                        onTimingBusy?.(false)
+                        onTimingBusy?.(false,true)
                     }
                     const next=refreshAt(bank,targets,step)
                     anchor={bank,next}
-                    // Crossing a Platonic digit can reverse an immediate
-                    // recommendation. Keep the early recipe for a manual
-                    // reward, but wait for this comparison to finish.
-                    if (reprice && task.timing && timing.policy==='sheet') {
+                    // A sheet row can be affordable even when the full search
+                    // prefers waiting. Never replace a live countdown with it.
+                    // Keep the recipe for settlement and a sheet-only finish.
+                    if (task.timing && timing.policy==='sheet') {
                         task.provisional={timing,elapsed:farm.elapsed}
-                        return
+                        if (reprice || ready) return
+                        const best=timing.best
+                        if (best.kind==='reset' && !best.bonus && best.reason!=='peak' &&
+                            best.reason!=='resume' && best.reason!=='materials') {
+                            ready={timing:{...timing,best:{...best,confirming:true}},elapsed:farm.elapsed}
+                            publish()
+                            return
+                        }
                     }
                     // Preserve the bell on an earned target during this
                     // calculation. A subsequent refresh can advise waiting.
@@ -220,7 +229,7 @@ function createAdaptivePlanner({onUpdate=()=>{},onError=console.error,onTimingBu
                         schedule()
                     }
                 } else if (msg.stage==='done') {
-                    if (reprice && task.timing) {
+                    if (task.timing && (reprice || task.provisional)) {
                         if (!task.provisional) return fail(Error('Timing comparison returned no result.'))
                         ready=task.provisional
                         publish()

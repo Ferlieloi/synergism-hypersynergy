@@ -43,6 +43,65 @@ function handoff(isolatedMessages) {
 }
 assert.deepEqual(handoff(true),handoff(false))
 
+// S298: each early sheet order was already affordable, while the
+// complete comparison preferred a later wallet. Only the latter may ring.
+for (const isolatedMessages of [false,true]) {
+    const phases=[],updates=[]
+    let reply
+    const {createAdaptivePlanner}=load({listen(){},spawn(){
+        return {terminate(){},on(name,fn){if (name==='message') reply=fn}}
+    }})
+    const planner=createAdaptivePlanner({isolatedMessages,onUpdate:q=>updates.push(q),
+        onTimingBusy:(busy,preparing)=>phases.push([busy,preparing])})
+    const farm={ants:{toggles:{}},singularityCount:298,ascensionCounterReal:69,
+        currentChallenge:{ascension:0},challengecompletions:{10:120},corruptions:{used:57},wowAbyssals:41}
+    const quote=(policy,targetStock,extra={})=>reply({stage:'timing',targets:[targetStock],
+        timing:{policy,best:{kind:'reset',reason:'purchase',goal:500,targetStock,...extra}}})
+    planner.observe(farm,70)
+    quote('sheet',97)
+    assert.ok(updates.at(-1).timing.best.confirming)
+    assert.equal(updates.at(-1).reached,false)
+    assert.equal(planner.observe(farm,71).reached,false)
+    quote('hybrid',175)
+    reply({stage:'done'})
+    assert.deepEqual(phases,[[true,false],[false,true],[false,false]])
+    assert.equal(updates.length,2)
+    assert.equal(updates.at(-1).timing.best.targetStock,175)
+    planner.observe(farm,94)
+    quote('sheet',97)
+    assert.equal(updates.length,2)
+    quote('hybrid',270)
+    reply({stage:'done'})
+    assert.equal(updates.at(-1).timing.best.targetStock,270)
+    assert.ok(updates.every(q=>!q.bell && !q.reached))
+    planner.observe(farm,180)
+    quote('sheet',165)
+    assert.ok(planner.observe(farm,229).reached)
+    quote('hybrid',350)
+    assert.equal(updates.at(-1).timing.best.targetStock,270)
+    assert.equal(updates.filter(q=>q.bell).length,1)
+    planner.cancel()
+    assert.deepEqual(phases.at(-1),[false,false])
+    // Provisional crossing during pricing must not pin the sheet result.
+    planner.observe(farm,70)
+    quote('sheet',115)
+    assert.equal(planner.observe(farm,75).reached,false)
+    quote('hybrid',175)
+    assert.equal(updates.at(-1).timing.best.targetStock,175)
+    planner.cancel()
+    // A real deadline and the final funding goal remain actionable.
+    planner.observe(farm,70)
+    quote('sheet',97,{reason:'peak'})
+    assert.ok(updates.at(-1).bell)
+    planner.cancel()
+    planner.observe(farm,70)
+    quote('sheet',97)
+    assert.ok(planner.observe(farm,459).reached)
+    assert.ok(updates.at(-1).bell)
+    assert.deepEqual(phases.at(-1),[false,false])
+    planner.cancel()
+}
+
 function verifyPlatonic(isolatedMessages,outcome) {
     const updates=[],jobs=[]
     let reply,fail,busy,error
@@ -102,12 +161,13 @@ function verifyPlatonic(isolatedMessages,outcome) {
         reply({stage:'done'})
         assert.equal(updates.at(-1).timing.best.kind,outcome==='hybrid'?'hold':'reset')
         assert.ok(!busy)
-        // A subsequent ordinary refresh still publishes its sheet promptly.
+        // A refresh retains the last complete decision, including a hold.
         planner.observe(after,120)
         const count=updates.length
         reply({stage:'timing',timing:{policy:'sheet',best:early},targets:[]})
-        assert.equal(updates.length,count+1)
-        assert.equal(updates.at(-1).timing.policy,'sheet')
+        assert.equal(updates.length,count)
+        reply({stage:'timing',timing:{policy:'hybrid',best:early},targets:[]})
+        assert.equal(updates.at(-1).timing.policy,'hybrid')
         planner.cancel()
         return
     }
