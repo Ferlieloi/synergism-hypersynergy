@@ -759,7 +759,10 @@ Plan your next ascension and purchases to reach the AOAG rune sooner, then grow 
 **Where:** Hepteract Forge → Distributor → Optimiser
 
 - Start the optimiser to see a suggested ascension time, corruption level and spending plan. It recalculates from your actual balance when you ascend.
+- After AOAG, the optimiser compares Hepteracts per second over the next 24 hours. An upgrade can be worth buying even if it takes longer to pay for itself. You can ascend whenever you like.
+- The payout includes time from Adds. If a bell or event bonus is about to expire, you may see a recommendation to ascend before it ends, even when saving your Hepteracts.
 - Auto-buy can spend the full wallet after a manual Ascend or Shift+A with C10. This includes crafting resets. You decide when to ascend, push challenges and buy the rune.
+- Watch Auto-buy progress while it works. If it needs more materials, check the message before making a manual purchase.
 - From S10, Auto-buy includes Smart open on supported game builds. It opens surplus cubes while keeping Ambrosia holding bonuses.
 - Without instant Powder, select Last ascension of the day before your final manual reward to price Orbs for midnight.
 - Workers defaults to Auto. Choose a lower number to leave more CPU time for the game.

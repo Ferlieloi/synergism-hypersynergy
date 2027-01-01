@@ -27,6 +27,105 @@
   ],
   "entries": [
     {
+      "id": "live-2.16.1",
+      "version": "2.16.1",
+      "channel": "live",
+      "repository": "Ferlieloi/synergism-hypersynergy",
+      "commit": "4fce00592ab1bab7209db652f3d3ed7fd4b781ef",
+      "previous_commit": "0e8729b3ea18f55d5ba225ba63679996ae984095",
+      "date": "2027-01-01",
+      "date_kind": "published",
+      "status": "published",
+      "release_url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.16.1",
+      "sources": [
+        {
+          "label": "Published release",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.16.1"
+        },
+        {
+          "label": "Git tag",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/tree/v2.16.1"
+        },
+        {
+          "label": "Release build",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/commit/4fce00592ab1bab7209db652f3d3ed7fd4b781ef"
+        }
+      ],
+      "notes": [],
+      "changes": [
+        {
+          "type": "changed",
+          "text": "After AOAG, the Hepteract Optimiser prioritises Hepteracts per second. It can recommend an investment that takes longer than a day to pay for itself, so Auto-buy may spend more of your balance.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/c3bde521fd3981236ac09ef5f016e32330a8ba79"
+          ]
+        },
+        {
+          "type": "changed",
+          "text": "The optimiser compares more partial Chronos fills and mixed purchases. When production is nearly equal, it favours keeping more Hepteracts for later.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/c3bde521fd3981236ac09ef5f016e32330a8ba79"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "The optimiser accounts for active bells, events and time credited by Adds. It can suggest ascending before a bonus ends, even when the best choice is to save your Hepteracts.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/c3bde521fd3981236ac09ef5f016e32330a8ba79"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Auto-buy shows its progress and tells you when it needs more materials. Check Last Auto-buy to see which purchases went through.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/c3bde521fd3981236ac09ef5f016e32330a8ba79"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "Auto-buy rechecks prices and available materials before crafting and stops if a manual cube opening invalidates the plan.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/c3bde521fd3981236ac09ef5f016e32330a8ba79"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "Improved Orb purchase estimates for Last ascension of the day and fixed rounding errors when spending the remaining balance.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/c3bde521fd3981236ac09ef5f016e32330a8ba79"
+          ]
+        },
+        {
+          "type": "changed",
+          "text": "Challenge advice accounts for more of the time spent rebuilding. The corruption predictor also estimates C9 completions more accurately near upgrade thresholds.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/c3bde521fd3981236ac09ef5f016e32330a8ba79"
+          ]
+        },
+        {
+          "type": "changed",
+          "text": "Compact modules and right alignment now apply to all resource rows in the header. Find Compact modules under Layout.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/b3f3bf85d3590a056e2a1be4696b7c133dbee90e"
+          ]
+        }
+      ],
+      "contributors": [
+        {
+          "id": "Ferlieloi",
+          "roles": [
+            "changes",
+            "release"
+          ],
+          "commits": [
+            "4fce00592ab1bab7209db652f3d3ed7fd4b781ef",
+            "c3bde521fd3981236ac09ef5f016e32330a8ba79",
+            "b3f3bf85d3590a056e2a1be4696b7c133dbee90e"
+          ]
+        }
+      ]
+    },
+    {
       "id": "live-2.16.0",
       "version": "2.16.0",
       "channel": "live",
