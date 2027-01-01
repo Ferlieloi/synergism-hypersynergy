@@ -91,8 +91,9 @@ const MAX_KEEP_EXPONENT = 300;
 const ASCENSION_WARNING = 'Distribute ascends several times in a row: your current ascension ends.';
 // The feature in a few lines, shown by the "?" after the panel's title. Each control has its own tooltip
 const HELP_LINES = [
-    'Optimiser targets AOAG, then 24-hour net hepteract gain outside Exalts. It uses the full wallet, independent of Keep and the ratios.',
-    'After AOAG, the Optimiser compares full and partial meters. Cookie 13 can reward keeping some hepteracts for more cubes.',
+    'Optimiser targets AOAG, then hepteracts per second outside Exalts. It uses the full wallet, independent of Keep and the ratios.',
+    'Payout includes redeemed Add time. Bank before bells or events end if advised. “Ascend within” means banking now is within 1% of the best projected gain.',
+    'After AOAG, it compares partial fills and revisits cube openings as the timer grows. Cookie 13 can reward holding hepteracts.',
     'The rough AOAG time assumes active play. PU20 excludes the final rune offerings. Estimates run only while viewing the Optimiser.',
     'Choose Workers while stopped. Auto adapts to your device. Lower it if the game slows down.',
     'Complete suggested challenges manually in order. Numbers are total clears. Turn Auto Challenge off and use Retry on C10. For single clears turn Retry off.',
@@ -100,17 +101,18 @@ const HELP_LINES = [
     'Supports ordinary runs and EX1–EX10. EX7 is advice only. In EX2, turn off Auto Platonic Upgrades to keep the 2× cube bonus until Omega is worth buying.',
     'EX3 includes the speed penalty. Skip C10 inside C15 to avoid spending an ascension on exit.',
     'Total includes the payout. Near AOAG, wait for the full Abyss cost. Expand a plan to see the exact order.',
-    'Auto-buy uses extra crafting ascensions after Ascend or Shift+A with C10. It pauses Auto Challenge while buying. Push C15 and buy the rune yourself.',
+    'From S1, Auto-buy uses extra crafting ascensions after Ascend or Shift+A with C10. It pauses Auto Challenge while buying. Push C15 and buy the rune yourself.',
     'Without instant Powder, tick Last ascension of the day before your final manual C10 reward. It prices Orbs for local midnight, then clears.',
-    'For P4x2–4 it temporarily crafts at corruption 0 for offerings, then returns to farming corruption.',
+    'For P4x2–4 it temporarily crafts at corruption 0 for offerings, then returns to farming corruption. Auto Warp can move Orb purchases after these upgrades.',
     'Platonic purchases use available cubes before Smart open. If a level stalls, check Last Auto-buy. Challenge advice uses what you bought.',
     'Auto-buy can wait up to 6 extra seconds per order for offerings or obtainium after crafting, or 12 in EX10.',
     'From S10, Smart open replaces cube percentages on Ascend with C10, Auto Ascend and C11–15 resets. Only a manual reward can trigger Auto-buy.',
     'Smart open keeps each Ambrosia bonus and saves for the next digit when opening adds little. Click it to edit the game’s saved percentage.',
     'After AOAG, a note warns when gaining a digit would sharply reduce a large Platonic opening.',
+    'If a C15 plan suggests a longer C9, set the advised corruption before exiting C15. Retry C9 after the other challenges.',
     'Until Abyss unlocks, the optimiser compares hepteract income. A separate prompt tells you when to push C15.',
     'If Auto Cube Upgrades would spend the PU20 cubes, wait for a larger payout or pause that Auto.',
-    'In EX10 you can sacrifice ants while waiting for offerings. If a discounted purchase stops, use the reducer build to finish it.',
+    'You can sacrifice ants while waiting for offerings. If a discounted purchase stops, use the reducer build to finish it.',
     'Spends your hepteracts between the hepteract types, following your ratios.',
     'A ratio is what a type\'s balance should be worth in hepteracts (its units x the hepteracts one unit costs), compared with the others: 4 and 1 means four times as many hepteracts. 0 leaves a type alone.',
     'Each step goes to the type furthest behind its ratio: its meter is filled, or expanded then filled. It stops when that type can\'t pay.',
@@ -907,7 +909,8 @@ export class HSHepteractDistributor extends HSModule {
                             await HSUtils.sleep(ms);
                             check();
                             const now = adviceStamp(player);
-                            if (now.run !== stamp.run || now.key !== stamp.key || now.count !== stamp.count || now.elapsed < stamp.elapsed
+                            if (now.run !== stamp.run || now.key !== stamp.key || now.opened !== stamp.opened
+                                || now.count !== stamp.count || now.elapsed < stamp.elapsed
                                 || now.cleared || player.currentChallenge.reincarnation || player.currentChallenge.transcension) {
                                 // Next is already restored. Do not reset a changed
                                 // wallet or a run the player has taken over.
@@ -941,11 +944,11 @@ export class HSHepteractDistributor extends HSModule {
                         if (player.platonicUpgrades[id] === before) {
                             let quote = window.__HS_getPlatonicUpgradeQuote?.(id);
                             if (recoveryLeft > 0 && waitingOnProduction(quote)) {
-                                this.#advisor?.waitingForMaterials(id, bars && quote?.affordable.offerings === false);
                                 const interval = bars ? 200 : 100;
                                 const allowance = bars ? recoveryLeft : Math.min(1_500, recoveryLeft);
                                 const deadline = performance.now() + allowance;
                                 for (let ms = 0; ms < allowance && waitingOnProduction(quote); ms += interval) {
+                                    if (quote) this.#advisor?.waitingForMaterials(id, quote.affordable);
                                     recoveryLeft -= interval;
                                     await wait(interval);
                                     if (performance.now() > deadline + interval) break;

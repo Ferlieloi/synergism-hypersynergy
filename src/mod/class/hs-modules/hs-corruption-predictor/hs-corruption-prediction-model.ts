@@ -10,7 +10,7 @@ import { corruptionCompletionCeilings, type CorruptionPredictionModel } from './
 import { createCorruptionProductionRun, corruptionProductionStats } from './hs-corruption-production';
 import { createCorruptionGrowth, type CorruptionGrowthState } from './hs-corruption-growth';
 import { AchievementId } from '../../hs-core/gds/hs-gamedata-api-achievement';
-import { projectCorruptionTributes, type AscensionPayout } from './hs-corruption-snapshot';
+import { hasFreeBuildings, projectCorruptionTributes, type AscensionPayout } from './hs-corruption-snapshot';
 
 export const CORRUPTION_TARGETS = {
     cubes: 'Cubes', tesseracts: 'Tesseracts', hypercubes: 'Hypercubes',
@@ -124,6 +124,7 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
     const hasOcteractCookie = target === 'octeracts' && (data.cubeUpgrades[70] ?? 0) > 0;
     const hasDivinePack = target === 'octeracts' && api.goldenQuark.actualGQUpgradeTotalLevels('divinePack') > 0;
     const freeCrystalProducers = CRYSTAL_AUTOBUY_MILESTONES.map(milestone => api.getLevelMilestone(milestone));
+    const freeBuildings = hasFreeBuildings(api);
     const startingCompletions = [0, 0, 0, 0, 0, 0, +(data.highestSingularityCount >= 4), +(data.highestSingularityCount >= 7),
         +(data.highestSingularityCount >= 10) + 4 * +(data.highestSingularityCount >= 15), +(data.highestSingularityCount >= 20), 0];
     const startingTotal = startingCompletions.reduce((total, n) => total + n, 0);
@@ -136,7 +137,7 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
                 .map((ceiling, i) => Math.min(ceiling, data.challengecompletions[i] ?? 0)) }
         : undefined;
     const createRun = (level: number, detailed: boolean) => createCorruptionProductionRun({
-        data, stats: states.map(s => s.production), speedLog10: states.map(s => s.globalSpeedLog10), freeCrystalProducers,
+        data, freeBuildings, stats: states.map(s => s.production), speedLog10: states.map(s => s.globalSpeedLog10), freeCrystalProducers,
         growth: detailed ? createCorruptionGrowth(api, data, level, calculateState, onGrowth, rebuilding) : undefined,
         constructionPenalty: api.corruption.getCorruptionEffectNumber(level, 'construction'),
         viscosity: api.corruption.getCorruptionEffectNumber(level, 'viscosity'),

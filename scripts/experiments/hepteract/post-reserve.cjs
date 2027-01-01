@@ -1,5 +1,24 @@
 const {settle}=require('./ascension-search.cjs')
 
+// Keep a second mixed order for large wallets. Chronos directly increases
+// the farm clock. The lighter support weights still fund a paid C15 push.
+const focusedWeights={chronos:160,hyperrealism:1,challenge:8,accelerator:1,acceleratorBoost:1,multiplier:1}
+function focusedOrder(start,community,quote,powder,keepDigits) {
+    if (!community?.spentByType.chronos || !community.spentByType.challenge ||
+        start.hsLastAscension || !(powder>0)) return
+    const order=quote(focusedWeights)
+    const paid=order?.spentByType
+    if (!paid?.chronos || !(paid.accelerator || paid.acceleratorBoost || paid.multiplier || paid.hyperrealism)) return
+    if (!keepDigits || order.remaining>start.wowAbyssals*1e-12) return order
+
+    // A final Orb debit can otherwise leave only rounding dust. Trim it
+    // to the smallest quoted reserve, with room for native craft rounding.
+    let best
+    for (const q of require('./reserve-orders.cjs').reserveOrders(start,order,powder,true))
+        if (!best || q.reserve<best.reserve) best=q
+    return best
+}
+
 // Price the original paid build once. Change only the Orb count, preserving
 // the selected C15 decision, the corruption and any reliable held digits.
 // The projected end-of-window cubes are a tie-break only. There is no
@@ -75,4 +94,4 @@ async function choosePostReserve({pool,result,finish,variants,recheck,start,auto
     return valid.filter(x=>top-x.value<=tolerance).sort((a,b)=>a.change-b.change)[0]?.run
 }
 
-module.exports={choosePostReserve}
+module.exports={choosePostReserve,focusedOrder}

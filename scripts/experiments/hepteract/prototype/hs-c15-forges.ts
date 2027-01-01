@@ -55,6 +55,58 @@ type Upgrade = keyof typeof upgrades;
 type Step = { craft: Key; units: number } | { expand: Key } | { upgrade: Upgrade };
 export type Candidate = { spend?: Amounts; upgrades?: Upgrade[]; fundAbyss?: boolean };
 
+// PU20 uses a single automatic Abyss craft. Reset.ts floors its allocation
+// once. Repricing the remainder at every expansion can lose the final unit.
+// With very large balances even subtracting the fills must follow game order.
+function directAbyss(forge: Forge, required: number, stock: number, steps?: Step[]) {
+    let { balance, capacity, baseCapacity, expansions } = forge;
+    if (!(balance >= 0 && balance <= capacity && baseCapacity > 0 && Number.isFinite(capacity)
+        && forge.unit > 0 && Number.isFinite(forge.unit))) throw new Error('Invalid starting forge.');
+    let left = Math.floor(Math.floor(stock) / forge.unit);
+    let units = 0;
+    while (balance < required) {
+        const fill = Math.min(left, capacity - balance);
+        if (fill > 0) {
+            let amount = Math.min(fill, required - balance);
+            // A rounded difference can fail to reconstruct a huge target
+            // when added back to a small, irregular starting balance.
+            if (balance + amount < required && balance + fill >= required)
+                amount = Math.min(fill, Math.ceil(amount * (1 + Number.EPSILON)));
+            balance += amount;
+            left -= amount;
+            units += amount;
+            steps?.push({ craft: 'abyss', units: amount });
+        }
+        if (balance >= required) break;
+        if (balance < capacity || left < baseCapacity) return;
+        balance -= baseCapacity;
+        baseCapacity *= 2;
+        capacity *= 2;
+        expansions++;
+        steps?.push({ expand: 'abyss' });
+    }
+    return { balance, expansions, units };
+}
+
+// Only the wallet shown to the player needs this final rounding check.
+// The target can be much larger than the missing balance. Rounding the
+// sum of the two can move the minimum payment by many budget ULPs.
+export function autoAbyssBill(forge: Forge, required: number, estimate: number): number {
+    if (!(estimate > 0 && Number.isFinite(estimate))) return estimate;
+    let low = 0, high = Math.ceil(estimate);
+    if (!directAbyss(forge, required, high)) {
+        low = high;
+        high *= 2;
+        if (!Number.isFinite(high) || !directAbyss(forge, required, high)) return Infinity;
+    }
+    for (;;) {
+        const mid = Math.floor(low + (high - low) / 2);
+        if (mid <= low || mid >= high) return high;
+        if (directAbyss(forge, required, mid)) high = mid;
+        else low = mid;
+    }
+}
+
 export function manualPlatonicPrice(id: Upgrade, level: number, penalty: number) {
     const info = upgrades[id];
     if (!info || !Number.isInteger(level) || level < 0 || level >= info.cap) throw new Error('Unavailable PU' + id);
@@ -169,7 +221,18 @@ export function prepareC15Forges(api: HSGameDataAPI, start: GameData, entry: C15
         for (const key of keys) if (spend[key]) craft(key,spend[key]!);
         for (const id of chosen) {
             const cost = manualPlatonicPrice(id,levels[id],platonicPrice);
-            if (fundAbyss && next.hepteracts.abyss.BAL < cost.abyss) craft('abyss',remaining,cost.abyss);
+            if (fundAbyss && next.hepteracts.abyss.BAL < cost.abyss) {
+                if (autoCraft && id === 20 && !steps.length) {
+                    const abyss = wallet.forge.abyss;
+                    if (!abyss.unlocked) throw new Error('Locked forge abyss');
+                    const batch = directAbyss(abyss, cost.abyss, remaining, steps);
+                    if (!batch) throw new Error('PU20 needs more Abyss');
+                    const debit = Math.min(remaining, batch.units * price * HEPTERACT_DATA.abyss.conversion);
+                    remaining -= debit;
+                    spentByType.abyss = debit;
+                    next.hepteracts.abyss = { ...next.hepteracts.abyss, BAL: batch.balance, TIMES_CAP_EXTENDED: batch.expansions };
+                } else craft('abyss',remaining,cost.abyss);
+            }
             const shortage = (k: string) => { throw new Error('PU'+id+' needs more '+k); };
             if (next.hepteracts.abyss.BAL < cost.abyss) shortage('Abyss');
             for (const k of ['offerings','obtainium'] as const) {

@@ -114,6 +114,11 @@ const bars = { ...p, insideSingularityChallenge: true, singularityChallenges: { 
     purpleReactor: { redAmbrosiaBarPointPercentage: 10 }, ascensionCounterReal: 12.7, ascensionCounterRealReal: 207.5 };
 const stamp = adviceStamp(bars);
 assert.equal(stamp.elapsed, 207.5);
+assert.equal(stamp.credit, 0);
+assert.equal(adviceStamp({ ...bars, ascensionCounterReal: 300 }).credit, 0);
+const added = adviceStamp({ ...p, ascensionCounterReal: 300, ascensionCounterRealReal: 120 });
+assert.equal(added.credit, 180);
+assert.equal(added.key, farming.key);
 assert.equal(adviceTransition(stamp, adviceStamp({ ...bars, ascensionCounterReal: 13.35, ascensionCounterRealReal: 208 })).changed, false);
 assert.equal(adviceTransition(stamp, adviceStamp({ ...bars, ascensionCounterRealReal: 0 })).changed, true);
 assert.equal(adviceTransition(stamp, adviceStamp({ ...bars, purpleReactor: { redAmbrosiaBarPointPercentage: 20 } })).changed, true);
@@ -170,6 +175,34 @@ const payer = { highestSingularityCount: 103, cubeUpgrades: capped, wowCubes: 1e
 const need = 2.109e46
 const soon = 3.57971e48
 assert.equal(autoUpgradeShortfall(payer, soon, need), true)
+const row5 = [...capped, 0, 1, 1, 5, 1, 30]
+const { cubeWindowShare } = runtime.exports
+const near = { ...payer, cubeUpgrades: row5, wowCubes: 0 }
+const step17 = 1e40 * 17 ** 3
+const step18 = 1e40 * 18 ** 3
+const availableShare = cubeWindowShare(near, step17, step17 + step18, step18 / 3)
+assert.ok(Math.abs(availableShare - 2 / 3) < 1e-12)
+assert.equal(cubeWindowShare(near,step17,step17 + step18,step18),0)
+assert.equal(cubeWindowShare(near,step17,1e100,need),0)
+// When CU69 is cheaper, the game pays 1e50 first and recalculates
+// the number of CU68 levels. The original bulk quote here was level 447.
+const with69 = { ...near, cubeUpgrades: row5.with(68, 0) }
+const level101 = 1e40 * (101 * 102 / 2) ** 2
+const to102 = 1e40 * 102 ** 3
+const after69 = 1e50 + level101
+assert.ok(Math.abs(cubeWindowShare(with69, after69, after69 + to102, to102 / 4) - 0.75) < 1e-10)
+// If the last CU68 level was cheaper, CU69 can be bought second.
+const last = { ...near, cubeUpgrades: row5.with(68, 999) }
+assert.ok(Math.abs(cubeWindowShare(last, 9e49, 1.2e50, 1e49) - 2 / 3) < 1e-12)
+assert.ok(Math.abs(cubeWindowShare({ ...last, wowCubes: 1e49 }, 8e49, 1.1e50, 1e49) - 2 / 3) < 1e-12)
+assert.equal(cubeWindowShare({ ...last, cubeUpgrades: last.cubeUpgrades.with(69, 1) }, 9e49, 1.2e50, 1e49), 1)
+assert.ok(Math.abs(cubeWindowShare({ ...last, cubeUpgrades: last.cubeUpgrades.with(68, 1000) },
+    9e49, 1.1e50, 5e48) - 0.75) < 1e-12)
+assert.equal(cubeWindowShare({...near,cubeUpgradesBuyMaxToggle:false},step17,step17 + step18,1e38),0)
+assert.equal(cubeWindowShare(payer,step17,step17 + step18,1e38),0)
+assert.equal(autoUpgradeShortfall({...payer,cubeUpgrades:row5}, soon, need, true), true)
+for (let i=71;i<=75;i++)
+    assert.equal(autoUpgradeShortfall({...payer,cubeUpgrades:row5.with(i,row5[i]-1)},soon,need,true),false)
 assert.equal(autoUpgradeShortfall(payer, soon + 3e46, need), false)
 assert.equal(autoUpgradeShortfall(payer, soon + 7.6e46, need), true)
 for (const state of [{autoCubeUpgradesToggle:false}, {autoPlatonicUpgradesToggle:true}, {highestSingularityCount:49},
@@ -228,6 +261,11 @@ assert.equal(sameBank(bank, {...bank,key:'new settings'}),true);
     const original = adviceStamp(paid);
     paid.particleBuildings[0] = 1;
     assert.ok(sameBank(original, adviceStamp(paid)), 'buying particles is still the paid run');
+    for (const k of ['cubeOpenedDaily', 'tesseractOpenedDaily', 'hypercubeOpenedDaily', 'platonicCubeOpenedDaily']) {
+        const after = adviceStamp({ ...paid, [k]: 100 });
+        assert.equal(sameBank(original, after), false);
+        assert.equal(original.key, after.key);
+    }
     paid.particleBuildings = [...paid.particleBuildings];
     assert.equal(sameBank(original, adviceStamp(paid)), false, 'a C10-free reset ends spending authority');
 }
@@ -244,6 +282,12 @@ assert.equal(sameBank(bank, {...bank,key:'new settings'}),true);
     assert.equal(sameBank(adviceStamp(done, {}, true), adviceStamp({ ...done, autoWarpCheck: true }, {}, true)), false);
 }
 assert.equal(sameBank(bank,bought),false);
+const timedReward = {kind:'reset', targetStock:100, bonus:{at:8000,until:9900}, goal:500};
+assert.equal(targetReached(timedReward, 100, 1e5, 7999),false);
+assert.equal(targetReached(timedReward, 99, 1e5, 8000),false);
+assert.equal(targetReached(timedReward, 100, 0, 8000),true);
+assert.equal(targetReached(timedReward, 100, 1e5, 9900),false);
+assert.equal(targetReached(timedReward, 500, 0, 7500),true);
 assert.equal(sameBank(bank,{...bank,count:bank.count+1}),false);
 assert.equal(sameBank(bank,{...bank,elapsed:0}),false);
 assert.equal(sameBank(bank,{...bank,cleared:true}),false);
@@ -253,6 +297,22 @@ for (const key of ['autoFortifyToggle','autoBuyFragment','buyTalismanShardPercen
     assert.ok(adviceTransition(adviceStamp(p), changed).settle);
 }
 const batches = craftBatches(steps);
+{
+    const { warpSafeBatches, needsOfferingFarm } = runtime.exports;
+    const a = {key:'abyss', units:338, expansions:0}, o = {key:'orbs', units:871885, expansions:0};
+    const o2 = {...o,units:9}, extra = {key:'chronos',units:3,expansions:0};
+    const u = upgrade => ({upgrade});
+    const before = [a,u(15),o,u(17),a,o2,u(18),u(19),extra,o];
+    const moved = warpSafeBatches(before,0,1);
+    assert.deepEqual(moved,[a,u(15),u(17),a,u(18),u(19),o,o2,extra,o]);
+    assert.ok(needsOfferingFarm(moved,0) && needsOfferingFarm(moved,3));
+    assert.deepEqual(before,[a,u(15),o,u(17),a,o2,u(18),u(19),extra,o]);
+    assert.equal(warpSafeBatches(before,25,1),before);
+    assert.equal(warpSafeBatches(before,0,0),before);
+    for(const same of [[a,o,u(16),u(17)], [...before,u(20)], [o,u(17)], [a,u(17),o], [a,o,u(15)],
+        [a,{...o,units:2502500},u(18)], [a,u(17)],[]]) assert.equal(warpSafeBatches(same,0,1),same);
+    assert.deepEqual(warpSafeBatches([a,{...o,units:2502500},u(17)],0,.1),[a,u(17),{...o,units:2502500}]);
+}
 {
     const { needsOfferingFarm } = runtime.exports;
     const abyss = {key:'abyss', units:123, expansions:0};

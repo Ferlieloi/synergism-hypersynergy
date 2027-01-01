@@ -5,6 +5,8 @@ const {projectSheetTurn,target}=require('./plan-ascensions.cjs')
 const {sheetOrders,sheetOptions}=require('./sheet-policy.cjs')
 const {nextSheetOrder}=require('./next-farm.cjs')
 const {settle,when}=require('./ascension-search.cjs')
+const {earned,period:bonusPeriod}=require('./bonus-clock.cjs')
+const {advanceWallet}=require('./rollout-clock.cjs')
 const {rebuildTime}=require('./rollout-rebuild.cjs')
 const {settleConstants,bankBuildings}=require('./rollout-growth.cjs')
 const {build}=require('./planner-platform.cjs')
@@ -46,16 +48,28 @@ function bankCubes(t,api,source,rewards,manage=false) {
     return {...next,...buildings}
 }
 
-function visit(t,api,direct,grown,run,manage) {
+function visit(t,api,direct,grown,run,manage,delay) {
     // The policy has already committed the time. Rebuild once from the
     // paid inventory, even if the actual push sets no new record.
     const entry=t.settleCubes(grown,undefined,true,manage,manage?t.cubeDigitGain(api):0).next
     const {control,record}=t.projectC15Visit(api,entry,run.at)
     if (!Number.isFinite(record)) throw Error('Missing C15 exit record')
     const exit={...control.hold,challenge15Exponent:Math.max(entry.challenge15Exponent,record)}
+    if (run.decay) exit.singChallengeTimer+=delay
+    const clock=run.bonus
+    const window=clock && bonusPeriod(clock,delay+run.at)
+    if (clock) {
+        // The visit includes the old timer. Adjust only its new units,
+        // keeping the order delay before the visit and the payment after.
+        const timer=(held,total,rate,real=false)=>held+rate*earned(clock,0,delay,real)
+            +(total-held)*earned(clock,delay,run.at,real)/run.at
+        exit.ascensionCounter=timer(entry.ascensionCounter,exit.ascensionCounter,direct.speed)
+        exit.ascensionCounterReal=timer(entry.ascensionCounterReal,exit.ascensionCounterReal,barClockRate(api,entry),true)
+        if (!exit.challengecompletions[10]) run={...run,counter:exit.ascensionCounter,awarded:exit.ascensionCounterReal}
+    }
     const scratch=api.createCalculationSnapshot(exit)
-    const rewards=t.cubePayouts(scratch,exit)
-    const ascensionCount=entry.ascensionCount+t.outgoingCount(scratch,exit)
+    const rewards=t.cubePayouts(scratch,exit,window?.factor)
+    const ascensionCount=entry.ascensionCount+t.outgoingCount(scratch,exit,window?.count)
     const next=bankCubes(t,api,{...entry,ascensionCount,challenge15Exponent:exit.challenge15Exponent},rewards,manage)
     const s=settleConstants(t,api,next)
     return {...run,s,exit,stock:direct.stock}
@@ -86,21 +100,22 @@ async function simulateSheet(initial,options={}) {
             // The chosen order was priced from the untouched wallet. Buildings
             // granted on banking can increase shard income before the push.
             const grown=settleConstants(t,api,direct.s)
+            const delay=costs(run.actions)
             if (run.exit) {
-                run=await recheck(visit(t,api,direct,grown,run,!!initial.hsManageCubes && initial.hsChallengeCubes!==false))
+                run=await recheck(visit(t,api,direct,grown,run,!!initial.hsManageCubes && initial.hsChallengeCubes!==false,delay))
                 if (!run) throw Error('Could not rebuild after the selected C15 push')
             }
             const {farm}=run.rebuiltFarm
             if (resetAtOmega && !s.platonicUpgrades[15] && run.s.platonicUpgrades[15]) stage=0
-            const delay=costs(run.actions)
             const push=!!run.exit
             const rebuild=rebuildTime(t,api,run.s,run.level)
             // Without a C15 reset the new ascension also earns during
             // settlement. A C15 clear resets both counters.
             const credit=push?0:delay
-            const active={...run,rebuild,elapsed:run.elapsed+credit,counter:run.counter+credit*run.speed,
-                awarded:credit?run.s.ascensionCounterReal+credit*barClockRate(api,s):run.awarded,
-                pending:Math.floor((run.pending**(1/run.tau)+run.rate*credit)**run.tau)}
+            const units=earned(run.bonus,run.at,credit)
+            const active={...run,at:run.at+delay,rebuild,elapsed:run.elapsed+credit,counter:run.counter+units*run.speed,
+                awarded:credit?run.s.ascensionCounterReal+earned(run.bonus,run.at,credit,true)*barClockRate(api,s):run.awarded,
+                pending:Math.floor((run.pending**(1/run.tau)+run.rate*units)**run.tau)}
             const wallet=sheetModel.wallet(run.s)
             const goal=target(t,api,run.s,wallet)
             if (options.onCheckpoints && !initial.insideSingularityChallenge) {
@@ -135,13 +150,14 @@ async function simulateSheet(initial,options={}) {
             const settled=bankCubes(t,api,run.exit?run.s:grown,rewards,!!initial.hsManageCubes)
             // Persist inventory and the newly credited corruption rewards.
             // Never import a reference farm's clock or credit its payout.
-            const outgoing={...settled,wowAbyssals:payment.stock,ascensionCount:next.ascensionCount,
-                corruptions:farm.corruptions,ascensionCounter:0,ascensionCounterReal:0,ascensionCounterRealReal:0}
+            const outgoing=advanceWallet(t,{...settled,wowAbyssals:payment.stock,ascensionCount:next.ascensionCount,
+                corruptions:farm.corruptions,ascensionCounter:0,ascensionCounterReal:0,ascensionCounterRealReal:0},payment.at)
             // The new buildings start producing on the following tick.
-            const forecast=await t.forecastFarm(api,{...outgoing,ascendShards:
-                t.shardFloor(api.createCalculationSnapshot(outgoing),outgoing)},60)
+            const fresh=outgoing.hsPlannerContext===s.hsPlannerContext?api:plannerAPI(t,outgoing)
+            const forecast=await t.forecastFarm(fresh,{...outgoing,ascendShards:
+                t.shardFloor(fresh.createCalculationSnapshot(outgoing),outgoing)},60)
             outgoing.corruptions={...farm.corruptions,used:forecast.level,next:forecast.level}
-            seconds+=delay+run.at+wait
+            seconds+=payment.at
             options.onState?.(outgoing,i+1)
             record({order:i+1,at,bank,delay,push,rebuild,wait:wait-rebuild,level:run.level,
                 c10:farm.challengecompletions[10],levels:run.s.platonicUpgrades.slice(15,21),
@@ -151,7 +167,8 @@ async function simulateSheet(initial,options={}) {
         })
         if (step.next) {s=step.next;continue}
         const end=terminalOrder(step,s,seconds,options.verifyRune,
-            delay=>require('./rollout-rune.cjs').checkRune(runtime,s,delay))
+            // If settlement outlasts a bonus, require the final rate.
+            delay=>require('./rollout-rune.cjs').checkRune(runtime,advanceWallet(runtime,s,delay),delay))
         const {delay,complete,offeringsLog10,pu20Seconds}=end
         record({order:i+1,at,bank,delay,push:false,complete,offeringsLog10,
             steps:step.best.actions.find(a=>a.action==='buy')?.steps??[]})

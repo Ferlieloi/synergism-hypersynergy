@@ -5,6 +5,10 @@ function capForC10(cap,c10) {
     return Math.min(cap,c10<=10?c10:5+Math.floor(c10/2))
 }
 function requiredC10(n) {return n<=10?n:2*n-10}
+function instantTime(id,clears,target) {
+    return 1.5+.025*(id===13?requiredC10(target):clears)
+}
+
 function options(counts,cap,instant) {
     const remaining=ids.filter(i=>counts[i]<cap)
     if (!remaining.length) return []
@@ -19,7 +23,7 @@ function options(counts,cap,instant) {
             const clears=target-counts[id]
             // C13 limits C10 to one clear per tick. Other instant clears
             // reuse C10. Allow two 750 ms input gaps per challenge.
-            if (instant) duration+=1.5+.025*(id===13?requiredC10(target):clears)
+            if (instant) duration+=instantTime(id,clears,target)
             else {
                 duration+=1.5
                 for(let n=counts[id]+1;n<=target;n++)
@@ -59,7 +63,18 @@ function menu(t,api,s) {
     cap+=Number(ctx.getSingularityChallengeEffect('oneChallengeCap','ascCapIncrease2')??0)
     const limit=capForC10(cap,t.corruptionChallengeCaps(ctx,s)[10])
     if (!(limit>0) || !Number.isSafeInteger(limit)) return []
-    return options(s.challengecompletions,limit,ctx.quarkShop.getShopUpgradeEffects('instantChallenge2','unlocked'))
+    const instant=ctx.quarkShop.getShopUpgradeEffects('instantChallenge2','unlocked')
+    const plans=options(s.challengecompletions,limit,instant)
+    // An automatic exit at the actual cap skips the reset with Instant
+    // Challenge 2. A manual exit or running Auto Ascend resets instead.
+    if (instant && limit===cap && s.retrychallenges && !s.autoAscend && !s.autoChallengeRunning &&
+        !s.singularityChallenges.limitedAscensions.enabled && !s.singularityChallenges.barDependence.enabled) {
+        for (const plan of plans) {
+            const {id,target}=plan.targets.at(-1)
+            plan.finalSeconds=instantTime(id,target-s.challengecompletions[id],target)
+        }
+    }
+    return plans
 }
 
 // A push can start after several seconds of challenge play. Keep the

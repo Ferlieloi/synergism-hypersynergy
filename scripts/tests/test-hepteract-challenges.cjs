@@ -57,6 +57,22 @@ test('Omega changes both caps, single-clear and time exalts cannot suggest a swe
     })}
     assert.equal(menu(t,api,player())[0].targets[0].target,50)
     assert.equal(menu(t,api,player(true))[0].targets[0].target,70)
+    const paid=player(true)
+    paid.retrychallenges=true
+    for (const name of ['limitedAscensions','barDependence'])
+        paid.singularityChallenges[name]={enabled:false}
+    const cap=menu(t,api,paid)
+    assert.equal(cap[0].finalSeconds,4.75)
+    assert.equal(cap[1].finalSeconds,2)
+    assert.equal(cap[2].finalSeconds,4.75)
+    const limited={corruptionChallengeCaps:()=>({10:110})}
+    assert.ok(menu(limited,api,paid).every(p=>!p.finalSeconds))
+    for (const change of [{autoAscend:true},{autoChallengeRunning:true},{retrychallenges:false}])
+        assert.ok(menu(t,api,{...paid,...change}).every(p=>!p.finalSeconds))
+    for (const name of ['limitedAscensions','barDependence']) {
+        const challenges={...paid.singularityChallenges,[name]:{enabled:true}}
+        assert.ok(menu(t,api,{...paid,singularityChallenges:challenges}).every(p=>!p.finalSeconds))
+    }
     for(const key of ['oneChallengeCap','limitedTime']) {
         const p=player()
         p.singularityChallenges[key].enabled=true

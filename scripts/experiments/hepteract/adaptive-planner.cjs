@@ -18,8 +18,8 @@ function fingerprint(s,revision) {
     // reward advances EX3 once, while a crafting reset leaves it unchanged.
     const count=s.singularityChallenges?.limitedAscensions?.enabled
         ?s.ascensionCount+Number(s.challengecompletions[10]>0):undefined
-    return JSON.stringify([revision,count,s.runeLevels?.[6]>0,s.hsSpendingPrices,s.hsBarTree,!!s.hsAutoCraft,!!s.hsManageCubes,!!s.hsAssumePlatonicMaterials,s.singularityCount,s.highestSingularityCount,farmingMode(s),
-        s.challenge15Exponent,[11,12,13,14].map(i=>s.challengecompletions?.[i]),s.hsChallengeCubes!==false,
+    return JSON.stringify([revision,s.hsBonusClock?.key,count,s.runeLevels?.[6]>0,s.hsSpendingPrices,s.hsBarTree,!!s.hsAutoCraft,!!s.hsManageCubes,!!s.hsAssumePlatonicMaterials,s.singularityCount,s.highestSingularityCount,farmingMode(s),
+        s.challenge15Exponent,[11,12,13,14].map(i=>s.challengecompletions?.[i]),s.hsChallengeCubes!==false,!!s.hsCheckCubeWindow,
         s.platonicUpgrades,s.hepteracts,s.overfluxOrbs,powder,s.hsLastAscension,
         s.ambrosiaUpgrades,s.purpleAmbrosiaUpgrades,s.redAmbrosiaUpgrades,s.ants.toggles,barRouting(s),
         s.autoFortifyToggle,s.autoBuyFragment,s.buyTalismanShardPercent,s.autoSacrificeToggle,
@@ -73,6 +73,9 @@ function settlementInputs(latest,entries,s,revision=0,paths=[]) {
 // purchase recipe to a compatible post-AOAG wallet. The banked balances,
 // prices, corruption and push decision are always evaluated from scratch.
 function postPreview(s,best) {
+    // Reprice these mixes independently. Feeding their steps back as
+    // percentages can erode the reserve or spend the rest of the wallet.
+    if (best?.purchase==='focused' || best?.purchase==='marginal') return
     if (!(s.runeLevels?.[6]>0) || s.insideSingularityChallenge || best?.kind!=='reset' ||
         !best.steps?.length || !neighbours([best],s.wowAbyssals).length) return
     return structuredClone(best.steps)
@@ -94,6 +97,30 @@ function refreshPlatonic(before,after) {
     if (now===undefined) return false
     const prior=platonicDigit(before)
     return prior!==undefined && prior!==now
+}
+
+// A large held balance can hide an entire day's production. Revisit
+// the post-rune comparison as a known bonus enters it, and once near
+// expiry in case the projected advantage has faded with the rolling day.
+function refreshBonus(before,after) {
+    const prior=before?.hsBonusClock?.stages
+    if (!prior || !after.hsBonusClock || !(after.runeLevels?.[6]>0)) return false
+    // Only recheck the nearest expiry at short notice. Earlier drops
+    // refresh the entire clock and closely spaced bells would otherwise
+    // keep replacing each other's unfinished search.
+    return after.hsBonusClock.stages.some((stage,i)=>{
+        const was=prior[i]?.at
+        return (was>86400 && stage.at<=86400) || (i===1 && was>120 && stage.at<=120)
+    })
+}
+
+// Add codes advance the ascension timer independently of elapsed time.
+// This matters even if a large held wallet barely changes. Ordinary and
+// offline ticks advance both clocks, while EX10 earns its timer from bars.
+function creditedTime(before,after) {
+    return !!before && !after.singularityChallenges?.barDependence?.enabled &&
+        after.ascensionCounterReal-before.ascensionCounterReal-
+        (after.ascensionCounterRealReal-before.ascensionCounterRealReal)>1e-3
 }
 
 // Keep one in-flight calculation and just the latest observation. The
@@ -218,12 +245,19 @@ function createAdaptivePlanner({onUpdate=()=>{},onError=console.error,onTimingBu
         if (latest && (latest.key!==key || elapsed<latest.farm.elapsed || stock!==latest.farm.stock ||
             latest.count!==s.ascensionCount || latest.level!==s.corruptions.used)) cancel()
         const bank=Math.min(1e300,stock+pending)
-        const farm={stock,pending,elapsed,cleared:true}
+        const farm={stock,pending,elapsed,cleared:true,now:s.hsBonusClock?.origin}
         const previous=latest
-        // The first EX10 payout can be tiny compared with the saved
-        // balance. Refresh even if adding it rounds back to the same bank.
-        const firstBar=previous?.farm.pending===0 && pending>0 && s.singularityChallenges?.barDependence?.enabled
-        const reprice=bank>0 && !job?.resolve && (firstBar || refreshPlatonic(previous?.s,s))
+        // A first payout (notably EX10's first red bar) can be too
+        // small to move the bank at all. It still ends the wait.
+        const firstCredit=previous?.farm.pending===0 && pending>0
+        const staleIncome=ready?.timing.reviewAfter>0 && elapsed-ready.elapsed>=ready.timing.reviewAfter
+        const reprice=bank>0 && !job?.resolve &&
+            (staleIncome || firstCredit || creditedTime(previous?.s,s) || refreshPlatonic(previous?.s,s))
+        // A cube-only opening can lose to waiting as an expiry enters the
+        // comparison. Preserve a specific cash-in cue that's already due.
+        const target=ready?.timing.best
+        const roll=bank>0 && !job?.resolve && refreshBonus(previous?.s,s) &&
+            (!target || !due(target,farm) || target.reason==='opening' && !target.bonus)
         if (reprice) {
             // Preserve compatible recipes and prepared budgets for a
             // manual reset while the new timing search is running.
@@ -232,6 +266,10 @@ function createAdaptivePlanner({onUpdate=()=>{},onError=console.error,onTimingBu
             anchor=ready=undefined
             announced=false
             onUpdate({stage:'repriceTiming'})
+        } else if (roll) {
+            // Retain the prior notice until the comparison is ready.
+            stop()
+            anchor=undefined
         }
         latest={s:snapshot(s),bank,key,farm,count:s.ascensionCount,level:s.corruptions.used,next:s.corruptions.next}
         const best=ready?.timing.best
@@ -246,8 +284,18 @@ function createAdaptivePlanner({onUpdate=()=>{},onError=console.error,onTimingBu
             return {bank,reached:true,preparing:false}
         }
         if (previous?.falling) anchor=undefined
+        // An opening-only reset may expire after its answer was published,
+        // including while the player was away. Reuse the late-reply check
+        // against the same snapshot time, without starting another search.
+        if (best?.reason==='opening' && bank<best.goal && !limitedTimeClock(s)) {
+            const timing=currentTiming(ready.timing,ready,farm)
+            if (timing!==ready.timing) {
+                ready={timing,elapsed:ready.elapsed}
+                publish()
+            }
+        }
         if (ready && !announced && due(ready.timing.best,farm)) publish()
-        if (bank>0) schedule(reprice)
+        if (bank>0 || !s.corruptions.used) schedule(reprice || roll)
         return {bank,reached:!!ready && due(ready.timing.best,farm),next:anchor?.next,preparing:!!job}
     }
     function settle(s,revision=0,followUp=false) {
@@ -344,4 +392,4 @@ async function run({s,bank,pending,workers,timingMode,step,settle,followUp,warme
 }
 
 listen(module,'adaptive-planner',run)
-module.exports={createAdaptivePlanner,settlementInputs,postPreview,refreshPlatonic,neighbours,refreshAt,shouldRefresh,fingerprint,fallingReward}
+module.exports={createAdaptivePlanner,settlementInputs,postPreview,refreshPlatonic,refreshBonus,creditedTime,neighbours,refreshAt,shouldRefresh,fingerprint,fallingReward}

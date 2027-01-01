@@ -1,3 +1,4 @@
+const {collection,earned,deadlines}=require('./bonus-clock.cjs')
 // A node is an ordinary run in progress. Its stock excludes the pending payout.
 // Project every prefix all the way to the same objective before pruning it.
 // A live C10 clear can be banked immediately. Simulated branches
@@ -13,10 +14,12 @@ function payout(run,wait) {
     // EX7 rates use the planning snapshot's prices. The entire unclaimed
     // payout depreciates in overtime, including time earned before the limit.
     const overtime=run.decay?Math.max(0,(run.at??0)+wait-Math.max(0,run.decay.remaining)):0
-    if (wait===0 && !overtime) return run.pending
+    const bonus=run.bonus?collection(run,wait):1
+    if (wait===0 && !overtime && bonus===1) return run.pending
     const tau=run.tau??1
-    const base=run.pending**(1/tau)/durationFactor(run.elapsed,run.growth)+run.rate*wait
-    const factor=overtime?run.decay.divisor**-overtime:1
+    const seconds=run.bonus?earned(run.bonus,run.at??0,wait):wait
+    const base=run.pending**(1/tau)/durationFactor(run.elapsed,run.growth)+run.rate*seconds
+    const factor=overtime?run.decay.divisor**-overtime*bonus:bonus
     return Math.min(1e300,Math.floor((base*durationFactor(run.elapsed+wait,run.growth)*factor)**tau))
 }
 
@@ -24,10 +27,39 @@ function payout(run,wait) {
 // factors and the EX7 exponential. Its log derivative decreases throughout.
 // Check both sides of the continuous maximum on each whole-second interval.
 function* peaks(run,floor,limit) {
+    if (!run.bonus) return yield* turns(run,floor,limit)
+    for (const {low,high,x} of slices(run,floor,limit)) yield* turns(run,low,high,x)
+}
+
+// Check the same forward clock as collection. For example, 28.7 + 9
+// reaches 37.7 even though subtracting the endpoints rounds above 9.
+function secondsUntil(at,end) {
+    const wait=Math.floor(end-at)
+    return at+wait<end?wait+1:wait
+}
+
+// A step down in the payout can make a previously reachable wallet
+// unaffordable. Intersect with whole seconds, keeping the strict bell end.
+function* slices(run,floor,limit) {
+    const at=run.at??0
+    const windows=run.bonus.windows
+    const carry=run.pending**(1/(run.tau??1))/durationFactor(run.elapsed,run.growth)/run.rate
+    let low=floor
+    for (let i=0;i<windows.length && low<=limit;i++) {
+        const {rate,factor}=windows[i]
+        const high=i+1===windows.length?limit:Math.min(limit,secondsUntil(at,windows[i+1].at)-1)
+        if (high<low) continue
+        // Inside this window the pre-Tau payout grows like (wait+x).
+        const x=(carry+earned(run.bonus,at,low))/rate-low
+        yield {low,high,x,rate,factor}
+        low=high+1
+    }
+}
+function* turns(run,floor,limit,offset) {
     const {remaining,divisor}=run.decay
     const deadline=Math.max(0,remaining)-(run.at??0)
     const lifetime=1/Math.log(divisor)
-    const x=run.pending**(1/(run.tau??1))/durationFactor(run.elapsed,run.growth)/run.rate
+    const x=offset??run.pending**(1/(run.tau??1))/durationFactor(run.elapsed,run.growth)/run.rate
     const segments=[]
     if (run.growth>1) {
         // Solve 1/(w+x) + 1/(w+y) = 1/lifetime on the rising ramp.
@@ -55,39 +87,70 @@ function peakWait(run,limit=Infinity) {
     for (const wait of peaks(run,best,limit)) if (payout(run,wait)>payout(run,best)) best=wait
     return best
 }
+// The lower bound misses and the upper bound pays. Stay within one
+// rising interval so a later event drop cannot hide an earlier crossing.
+function firstPaid(run,cost,low,high) {
+    while (high-low>1) {
+        const mid=Math.floor(low+(high-low)/2)
+        if (mid===low || mid===high) break
+        if (run.stock+payout(run,mid)>=cost) high=mid
+        else low=mid
+    }
+    return high
+}
+
+// Only the final non-decaying interval can grow without a deadline.
+// Inverting Tau and subtracting the carried timer can round either way.
+// A quote is exact only when the previous legal second still falls short.
+function finalWait(run,cost,low,estimate) {
+    let high=Math.max(low+1,Math.ceil(estimate))
+    if (!Number.isFinite(high)) return Infinity
+    if (run.stock+payout(run,high)>=cost) {
+        if (high-low<=1 || run.stock+payout(run,high-1)<cost) return high
+        return firstPaid(run,cost,low,high-1)
+    }
+    low=high
+    for (let gap=1;;gap*=2) {
+        high=low+gap
+        if (!Number.isFinite(high)) return Infinity
+        if (run.stock+payout(run,high)>=cost) return firstPaid(run,cost,low,high)
+    }
+}
+
 function when(run,cost,final=false) {
-    if (!(run.rate>0 && Number.isFinite(cost))) return Infinity
+    if (!(run.rate>0 && Number.isFinite(cost)) || cost>1e300) return Infinity
     const floor = final && run.cleared ? 0 : minimum(run)
     if (run.stock+payout(run,floor)>=cost) return floor
+    if (run.bonus) {
+        for (const {low,high,x,rate,factor} of slices(run,floor,Infinity)) {
+            if (run.stock+payout(run,low)>=cost) return low
+            if (!run.decay && !Number.isFinite(high)) {
+                const target=Math.ceil(cost-run.stock)**(1/(run.tau??1))
+                return finalWait(run,cost,low,target/(run.rate*rate*factor)-x)
+            }
+            const maxima=run.decay?turns(run,low,high,x):[high]
+            for (const right of maxima) {
+                if (run.stock+payout(run,right)>=cost) return firstPaid(run,cost,low,right)
+            }
+        }
+        return Infinity
+    }
     if (run.decay) {
         // Beyond the peak a larger wallet can be unreachable. Find the
         // first affordable second, never binary-search a falling tail.
-        for (let high of peaks(run,floor,Infinity)) {
-            if (run.stock+payout(run,high)<cost) continue
-            let low=floor
-            while(high-low>1) {
-                const mid=Math.floor((high+low)/2)
-                if (run.stock+payout(run,mid)>=cost) high=mid
-                else low=mid
-            }
-            return high
+        for (const high of peaks(run,floor,Infinity)) {
+            if (run.stock+payout(run,high)>=cost) return firstPaid(run,cost,floor,high)
         }
         return Infinity
     }
     const inverse=1/(run.tau??1)
     const pending=run.pending**inverse/durationFactor(run.elapsed,run.growth)
-    if (run.growth>1 && run.elapsed+floor<219 && run.stock+payout(run,219-run.elapsed)>=cost) {
-        let low=floor,high=Math.ceil(219-run.elapsed)
-        while(high-low>1) {
-            const mid=Math.floor((high+low)/2)
-            if (run.stock+payout(run,mid)>=cost) high=mid
-            else low=mid
-        }
-        return high
+    if (run.growth>1 && run.elapsed+floor<219) {
+        const end=Math.ceil(219-run.elapsed)
+        if (run.stock+payout(run,end)>=cost) return firstPaid(run,cost,floor,end)
     }
-    const wait = Math.max(floor,Math.ceil(((cost-run.stock)**inverse/(run.growth??1)-pending)/run.rate))
-    // At large magnitudes one ulp in the quotient can put a craft just out of reach.
-    return run.stock+payout(run,wait)>=cost ? wait : wait+1
+    const target=Math.ceil(cost-run.stock)**inverse
+    return finalWait(run,cost,floor,(target/(run.growth??1)-pending)/run.rate)
 }
 function settle(run,wait,final=false) {
     if (!(Number.isFinite(wait) && wait>=0) || (wait<minimum(run) && !(final && run.cleared)))
@@ -103,6 +166,7 @@ function timings(run,targets,limit) {
     const min = minimum(run)
     const times = new Set([min,Math.max(min,Math.ceil(219-run.elapsed))])
     if (run.decay) times.add(peakWait(run))
+    if (run.bonus) for (const {wait} of deadlines(run)) times.add(wait)
     for (const t of [600,3600,14400,43200,86400]) if (t<limit) times.add(Math.max(min,t))
     for (const cost of targets) times.add(when(run,cost))
     return [...times].filter(t=>t<limit && t<=Number.MAX_SAFE_INTEGER && payout(run,t)>0).sort((a,b)=>a-b)
@@ -232,4 +296,4 @@ function fortificationGrowth(ref,seconds,bonus) {
     if (!(after>before && before>0)) return 1
     return Math.min(final/ref.counter,after/before)
 }
-module.exports={fortificationGrowth,incomeAtDeadline,durationFactor,minimum,payout,when,peakWait,settle,timings,choose,search}
+module.exports={fortificationGrowth,incomeAtDeadline,durationFactor,minimum,secondsUntil,payout,when,peakWait,settle,timings,choose,search}

@@ -5,14 +5,15 @@ const entry={ contents: `export { tesseractOwned, settledForgeKey, sampleC15Grow
     export * from '${base}hs-c15-farm';
     export { shardFloor } from '${base}hs-c15-settled';
     export { getRuneEXP, parseGameDataDecimal } from './src/mod/class/hs-core/gds/hs-gamedata-utils';
+    export { cubeWindowShare } from './src/mod/class/hs-modules/hs-hepteracts/hs-hepteract-advice';
     export { planHepteractDistribution } from './src/mod/class/hs-modules/hs-hepteracts/hs-hepteract-distributor-plan';
     export { checkAntTimer, manualAntSettings } from '${base}hs-corruption-sacrifices';
     export { hepteractUnitsToReach } from './src/mod/class/hs-modules/hs-hepteracts/hs-hepteract-state';
     export { fortifyLegacyPlayer } from '${base}hs-c15-talismans';
     export { projectC15Control, projectC15Passes, projectC15Visit, resetPushTalismans } from '${base}hs-c15-control';
     export { prepareManualC15, prepareActiveIncome } from '${base}hs-c15-income';
-    export { orderShortfall, manualPlatonicPrice, prepareC15Forges, readC15Wallet } from '${base}hs-c15-forges';
-    export { addProductionLogs, subtractLogs, affordableProductionBuildings } from '${base}hs-corruption-production';
+    export { orderShortfall, manualPlatonicPrice, prepareC15Forges, readC15Wallet, autoAbyssBill } from '${base}hs-c15-forges';
+    export { addProductionLogs, subtractLogs, affordableProductionBuildings, corruptionProductionStats } from '${base}hs-corruption-production';
     export { predictC15Coins, predictCorruptionLevel } from '${base}hs-corruption-prediction';
     export { buildC15ProductionModel, buildCorruptionPredictionModel, corruptionMaxLevel, corruptionChallengeCaps } from '${base}hs-corruption-prediction-model';
     export { computeFreeAntUpgradeLevels } from './src/mod/class/hs-core/gds/hs-gamedata-api-ant';

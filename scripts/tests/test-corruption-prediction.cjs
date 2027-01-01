@@ -250,6 +250,53 @@ async function main() {
     assert.equal(findOptimalCorruption({
         ...shortlistModel, rewardLog10: () => 1, createDetailedProductionRun: constantProduction(1e10 + 100),
     }).level, 0, 'the lower level also wins a detailed tie');
+    // A real C9 trajectory can stay just below upgrade 13 in coarse
+    // steps, then cap C9 immediately after purchasing it on a game tick.
+    const threshold = (coins, detailed, c10 = 10) => {
+        let c9 = false;
+        let elapsed = 0;
+        let small = 0;
+        const createProductionRun = () => ({
+            enter(id) { c9 = id === 9; elapsed = small = 0; },
+            advance(seconds) {
+                if (c9 && elapsed >= 1 && seconds <= 0.025) small++;
+                elapsed += seconds;
+            },
+            amount(id) { return id !== 9 ? 0 : small >= 4 ? 1e15 : coins; },
+        });
+        return predictCorruptionLevel({ ...model, createProductionRun,
+            startingCompletions: [0, ...Array(8).fill(10), 1, c10],
+        }, 0, 1, detailed).completions[9];
+    };
+    assert.equal(threshold(124.98, true), 10);
+    assert.equal(threshold(124.98, false), 1);
+    assert.equal(threshold(124.98, true, 9), 1);
+    assert.equal(threshold(119, true), 1);
+    assert.equal(threshold(125, true), 1);
+
+    // Check both clocks. A longer C9 may cross U13 within one attempt.
+    // Time on a capped challenge is still elapsed time on the farm.
+    function c9Budget(extraC9, interval = .25) {
+        let clock = 0, attempt = 0, level, longest = 0;
+        const createProductionRun = () => ({
+            enter(id) { level = id; attempt = 0; },
+            advance(dt) {
+                clock += dt;
+                if (level === 9) longest = Math.max(longest, attempt += dt);
+            },
+            amount(id) { return id !== 9 ? 0 : attempt >= 25 ? 1e15 : 120; },
+        });
+        const counts = predictCorruptionLevel({ ...model, createProductionRun,
+            startingCompletions: [0, ...Array(8).fill(10), 1, 10],
+        }, 0, 1, true, undefined, interval, extraC9);
+        return [counts.completions[9], Math.round(clock), Math.floor(longest)];
+    }
+    assert.deepEqual(c9Budget(0), [1, 219, 20]);
+    assert.deepEqual(c9Budget(40), [10, 259, 25]);
+    assert.deepEqual(c9Budget(40, .05), [10, 259, 25]);
+    assert.throws(() => c9Budget(-10), /interval/);
+    assert.throws(() => c9Budget(40, 0), /interval/);
+
     const seen = [];
     predictCorruptionLevel({ ...model, createProductionRun: constantProduction(2.5e9 * 9 + 100, seen) }, 0);
     assert.ok(seen.some(row => row[0] === 10 && row[7] === 10), 'C6 bonuses carry into C10');
@@ -319,6 +366,12 @@ async function main() {
     // Decimal for integration testing; this is not a recovered player measurement.
     const finite = {...normal, ascendShards: {mantissa:1, exponent:1e18}};
     const finiteAPI = api.createCalculationSnapshot(finite);
+    {
+        const points = finiteAPI.synergismLevel.calculateAchievementPoints();
+        assert.ok(points > finiteAPI.achievement.sumEarnedAchievementPoints());
+        assert.equal(runtime.exports.corruptionProductionStats(finiteAPI, finite).achievementPoints, points,
+            'Crystal and Mythos multipliers include progressive achievements');
+    }
     {
         const { recoveredResearch } = runtime.exports;
         const fresh = structuredClone(finite);
@@ -407,6 +460,18 @@ async function main() {
     assert.equal(noQuarkAPI.quarkShop.getShopLevel('challengeExtension'), 0);
     assert.equal(noQuarkAPI.quarkShop.getShopLevel('seasonPass3'), 0);
     assert.equal(noQuarkAPI.quarkShop.getShopLevel('shopMindPalace'), 1);
+    // Utility purchases survive EX4. The shop effect still needs Wow Pass II.
+    for (const [shop, invested, freeLevel, expected] of [
+        [0,12500,0,false], [1,0,0,false], [1,12500,0,true], [1,0,1,true],
+    ]) {
+        const input = {
+            ...noQuarkData,
+            shopUpgrades: { ...noQuarkData.shopUpgrades, shopMindPalace: shop },
+            goldenQuarkUpgrades: { ...noQuarkData.goldenQuarkUpgrades,
+                wowPass2: { goldenQuarksInvested: invested, freeLevel } },
+        };
+        assert.equal(runtime.exports.hasFreeBuildings(finiteAPI.createCalculationSnapshot(input)), expected);
+    }
     assert.equal(noQuarkAPI.quarkShop.getShopLevel('shopFreeRuneLevels'), 1);
     assert.equal(noQuarkAPI.quarkShop.getShopUpgradeEffects('challenge15Auto', 'unlocked'), true);
     assert.equal(noQuarkAPI.goldenQuark.getGQUpgradeEffect('halfMind', 'unlocked'), 1);
@@ -713,11 +778,15 @@ async function main() {
     const earlyData={researches:Array(201).fill(0),cubeUpgrades:Array(81).fill(0),upgrades:Array(126).fill(0),
         unlocks:{},highestSingularityCount:0,goldenQuarks:0,prestigeCount:0,transcendCount:0,
         reincarnationPoints:'0',particleBuildings:Array(5).fill(0),challengecompletions:Array(16).fill(0)};
-    const earlyOptions={data:earlyData,level:0,stats:Array(11).fill(emptyStats),speedLog10:Array(11).fill(0),
+    const earlyOptions={data:earlyData,freeBuildings:false,level:0,stats:Array(11).fill(emptyStats),speedLog10:Array(11).fill(0),
         tax:()=>1e-20,constructionPenalty:1,viscosity:1,recession:1};
     const early=createCorruptionProductionRun(earlyOptions);
     early.enter(1); early.advance(1,Array(11).fill(0));
     assert.ok(Math.abs(early.amount(1)-Math.log10(110))<1e-10,'one worker earns ten coins per real second at speed one');
+    const palace=createCorruptionProductionRun({...earlyOptions,freeBuildings:true});
+    palace.enter(1); palace.advance(1,Array(11).fill(0));
+    assert.ok(Math.abs(early.amount(9)-1)<1e-10,'the first worker normally spends the initial 100 coins');
+    assert.ok(Math.abs(palace.amount(9)-Math.log10(110))<1e-10,'Mind Palace keeps the initial 100 coins and the worker earns ten');
     early.enter(6); early.advance(20,Array(11).fill(0));
     assert.equal(early.amount(6),-Infinity,'no mythos production does not grant capped C6');
     const earlyModel={...model,maxLevel:33,createProductionRun:()=>createCorruptionProductionRun(earlyOptions)};

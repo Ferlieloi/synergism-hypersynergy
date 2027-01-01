@@ -80,6 +80,7 @@ function allCubeFactor(ctx: HSGameDataAPI, data: GameData, counter: number) {
     }
     factor *= ctx.goldenQuark.getGQUpgradeEffect('platonicDelta','cubeMult');
     factor *= 1 + .25 * Number(event) * (data.cubeUpgrades[58] ?? 0);
+    if (event) factor *= 1 + ctx.calculateEventSourceBuff(EventBuffType.Cubes);
     factor *= 1 + (data.cubeUpgrades[66] ?? 0) * (1 - omega);
     factor *= octeracts;
     factor *= ctx.getSingularityChallengeEffect('noSingularityUpgrades','cubes');
@@ -101,14 +102,14 @@ function allCubeFactor(ctx: HSGameDataAPI, data: GameData, counter: number) {
 
 // The four other currencies claimed alongside hepteracts. Each uses the
 // outgoing run's timer, shared cube multiplier and its own Tau application.
-export function cubePayouts(ctx: HSGameDataAPI, s: GameData) {
+export function cubePayouts(ctx: HSGameDataAPI, s: GameData, collection = 1) {
     const zero = {wowCubes:0,wowTesseracts:0,wowHypercubes:0,wowPlatonicCubes:0};
     if (!s.challengecompletions[10]) return zero;
     ctx._updateGameData(s);
     const level = ctx.calculateSynergismLevel();
     const effective = ctx.corruption.getAscensionEffectiveCorruptionLevel();
     const actual = ctx.corruption.getAscensionCorruptionLevel();
-    const common = allCubeFactor(ctx,s,s.ascensionCounter);
+    const common = allCubeFactor(ctx,s,s.ascensionCounter) * collection;
     const tau = ctx.goldenQuark.getGQUpgradeEffect('platonicTau','tauPower');
     const a = (i: AchievementId) => Number(s.achievements[i] ?? 0);
     const b = s.platonicBlessings;
@@ -258,7 +259,7 @@ export function snapshotPayout(ctx: HSGameDataAPI, counter: number) {
 
 // Statistics.ascensionCountMultStatsProduct. Crossing a power of ten
 // changes the next run's ascension speed. The count is paid only once.
-export function outgoingCount(ctx: HSGameDataAPI, data: GameData) {
+export function outgoingCount(ctx: HSGameDataAPI, data: GameData, countFactor = 1) {
     if (!data.challengecompletions[10]) return 0;
     if (data.singularityChallenges.limitedAscensions.enabled) return 1;
     const time = data.ascensionCounter;
@@ -283,7 +284,7 @@ export function outgoingCount(ctx: HSGameDataAPI, data: GameData) {
         * (1 + data.platonicUpgrades[16]*.02*(1 + Math.min(1,data.overfluxPowder/1e5)))
         * (1 + data.singularityCount/10)*(1 + 2*gq/100)*(1 + Math.floor(gq/10)/100)
         * oct('octeractAscensions')*oct('octeractAscensions2')*panthema
-        * (ctx.goldenQuark.getGQUpgradeEffect('oneMind','unlocked') ? ctx.calculateAscensionSpeedMult()/1e6 : 1));
+        * (ctx.goldenQuark.getGQUpgradeEffect('oneMind','unlocked') ? ctx.calculateAscensionSpeedMult()*countFactor/1e6 : 1));
 }
 
 // Campaign.ts credits the outgoing C10 count at every cleared level.
@@ -296,10 +297,11 @@ export function creditedCorruptions(data: GameData, level: number) {
     return {...data.corruptions,tokenCompletions};
 }
 
-// Three short visits per challenge, then divide the remaining active time evenly.
-// The settled model stops after 219 s. Later gains assume constant speed and stats.
+// Three short visits per challenge, then up to 20 seconds each.
+// An explicit extra C9 visit budget is part of the measured clock.
+export const SETTLED_FARM_SECONDS = 219;
 function farmVisits(seconds: number) {
-    return [.5,.5,.5,(Math.min(seconds,219)-19)/10];
+    return [.5,.5,.5,(Math.min(seconds,SETTLED_FARM_SECONDS)-19)/10];
 }
 
 type FarmResult = ReturnType<typeof predictCorruptionLevel>;
@@ -308,7 +310,7 @@ type FarmBatch = (data: GameData, levels: number[], detailed: boolean) => Promis
 
 // One independent growth state per detailed run. The search often ends
 // on a losing neighbour, so keep each result paired with its own farm.
-export function createFarmSweep(api: HSGameDataAPI, data: GameData, seconds: number, manualSacrifices?: boolean) {
+export function createFarmSweep(api: HSGameDataAPI, data: GameData, seconds: number, manualSacrifices?: boolean, extraC9 = 0) {
     const visits = farmVisits(seconds);
     let current: GameData | undefined;
     const model = buildCorruptionPredictionModel(api,data,'hepteracts',undefined,s=>{current=s;});
@@ -318,13 +320,13 @@ export function createFarmSweep(api: HSGameDataAPI, data: GameData, seconds: num
     validateCorruptionModel(model);
     const simulate = (level: number, interval: number): FarmRun => {
         current = undefined;
-        const result = predictCorruptionLevel(model,level,1,true,visits,interval);
+        const result = predictCorruptionLevel(model,level,1,true,visits,interval,extraC9);
         const end = current as GameData | undefined;
         if (!end || end.corruptions.used !== level) throw new Error('Missing projected farming state.');
         return { result, end };
     };
     const batch = (levels: number[], detailed: boolean): {result: FarmResult; end?: GameData}[] => levels.map(level =>
-        detailed ? simulate(level,.25) : {result:predictCorruptionLevel(model,level,1,false,visits)});
+        detailed ? simulate(level,.25) : {result:predictCorruptionLevel(model,level,1,false,visits,.25,extraC9)});
     return {model,simulate,batch};
 }
 
@@ -358,7 +360,7 @@ export function farmTimers(data: Pick<GameData,'challengecompletions'|'ascension
 /** Forecast one new ordinary ascension. Never credit the outgoing payout or
  * assume its challenge counts can be reproduced within the new time budget. */
 export async function forecastFarm(api: HSGameDataAPI, data: GameData, seconds: number, requestedLevel?: number,
-    options: { manualSacrifices?: boolean; onFarm?: (state: GameData) => void; scoreBatch?: FarmBatch } = {}) {
+    options: { manualSacrifices?: boolean; extraC9?: number; onFarm?: (state: GameData) => void; scoreBatch?: FarmBatch } = {}) {
     if (!Number.isFinite(seconds) || seconds < 60) throw new Error('Use at least 60 seconds for an ordinary farm.');
     assertCorruptionPredictionMode(data);
     if (!farmingMode(data)) throw new Error('Use a hepteract farm in an ordinary run or EX1–EX10.');
@@ -385,7 +387,12 @@ export async function forecastFarm(api: HSGameDataAPI, data: GameData, seconds: 
         state = {...data,...farmTimers(data,awarded*clock,seconds,awarded)};
         mode = 'repeat-capped';
     } else {
-        const {model,simulate,batch} = createFarmSweep(ctx,data,seconds,options.manualSacrifices);
+        // Pad the final C9 only when explicitly testing a longer rebuild.
+        // Extrapolate just the time beyond that sweep. Counting these
+        // seconds as idle time as well would inflate the projected income.
+        const extraC9 = Math.min(options.extraC9 ?? 0, Math.max(0, seconds - SETTLED_FARM_SECONDS));
+        const elapsedFactor = Math.max(1, seconds / (SETTLED_FARM_SECONDS + extraC9));
+        const {model,simulate,batch} = createFarmSweep(ctx,data,seconds,options.manualSacrifices,extraC9);
         const detailed = new Map<number,FarmRun>();
         const level = requestedLevel ?? await chooseLevel(model,async (levels,detail=false)=>{
             const runs = options.scoreBatch && levels.length>1
@@ -403,8 +410,8 @@ export async function forecastFarm(api: HSGameDataAPI, data: GameData, seconds: 
         const { result, end } = (interval===.25 ? detailed.get(level) : undefined) ?? simulate(level,interval);
         state = {...end, currentChallenge:{ascension:0,transcension:0,reincarnation:0},
             challengecompletions:[...result.completions.slice(0,11),...data.challengecompletions.slice(11)],
-            ...farmTimers(data,end.ascensionCounter * Math.max(1,seconds/219),seconds,
-                data.singularityChallenges.barDependence.enabled ? end.ascensionCounterReal * Math.max(1,seconds/219) : seconds)};
+            ...farmTimers(data,end.ascensionCounter * elapsedFactor,seconds,
+                data.singularityChallenges.barDependence.enabled ? end.ascensionCounterReal * elapsedFactor : seconds)};
         mode = 'simulation';
     }
     // C10 credits every level up to the one in use. Recompute the derived

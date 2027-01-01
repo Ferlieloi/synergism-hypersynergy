@@ -300,6 +300,41 @@
     min-width: 74px;
     padding-inline: 9px;
 }
+.hs-hept-progress {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1000;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    border: 1px solid #bd8f9c;
+    border-radius: 4px;
+    background: #101015;
+    color: #eee;
+    font: 13px/1.4 Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+    width: max-content;
+    max-width: 90vw;
+}
+.hs-hept-progress::before {
+    content: "";
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border: 2px solid #644754;
+    border-top-color: pink;
+    border-right-color: pink;
+    border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .hs-hept-progress::before { animation: hs-hept-spin 0.8s linear infinite; }
+}
+@keyframes hs-hept-spin { to { transform: rotate(1turn); } }
+
 #hs-hept-advisor {
     display: contents;
     line-height: 1.45;

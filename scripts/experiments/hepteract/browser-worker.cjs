@@ -5,6 +5,7 @@ const {createAdaptivePlanner}=require('./adaptive-planner.cjs')
 const {workerOptions}=require('../../../src/mod/class/hs-modules/hs-hepteracts/hs-hepteract-workers.cjs')
 require('./farm-workers.cjs')
 
+self.onmessageerror=()=>report(Error('Could not read optimiser request.'))
 self.addEventListener('unhandledrejection',event=>{
     event.preventDefault()
     report(event.reason)

@@ -26,7 +26,7 @@ const plugin={name:'trace',setup(b){
   if(opt('--budget'))s=s.replace('function awardOfferings(gain: number): void {','function awardOfferings(gain: number): void {globalThis.tot=addProductionLogs(globalThis.tot??-Infinity,gain);').replace('const base = sum(ctx.allBaseOfferingStats', 'const base = sum(ctx.allBaseOfferingStats')
   if(opt('--log'))s=s.replace('if (antToggles.autobuyMasteries)', 'if(clock<0.7||(!globalThis.once && crumbs>300)){console.log({clock,seconds,antTimer,antReal,crumbs,crumbsThisSacrifice}); if(crumbs>300)globalThis.once=true} if (antToggles.autobuyMasteries)')
   if(opt('--epsilon'))s=s.replace('antReal >= ANT_UPDATE','antReal >= ANT_UPDATE - 1e-9')
-  if(opt('--ticks'))s=s.replace('0.25 / resolution','0.025 / resolution').replace('STARTUP_TICK_SECONDS : 0.25','STARTUP_TICK_SECONDS : 0.025')
+  if(opt('--ticks'))s=s.replace('interval = 0.25','interval = 0.025')
   if(opt('--freeze'))s=s.replace('snapshot.calculateSynergismLevel =','snapshot.calculateSynergismLevel =').replace('stage.upgrades = [...upgrades];','stage.upgrades = [...upgrades]; Object.assign(stage.ants.upgrades,globalThis.frozen);')
   return {contents:s,loader:'ts'}
  })
@@ -38,7 +38,7 @@ async function main(){
   globalThis.tot=-Infinity;globalThis.trace={};globalThis.steps=[];globalThis.frozen=q.data.ants.upgrades
   const m=x.model(p)
   m.observed=undefined
-  const r=x.predictCorruptionLevel(m,level,1,true,b.sweep.map(n=>n/1000))
+  const r=x.predictCorruptionLevel(m,level,1,true,opt('--live')?undefined:b.sweep.map(n=>n/1000))
   console.log(key,'native',q.passes.at(-1).join(),'model',r.completions.slice(1).join(),'native ants',q.data.ants.upgrades[2],'model',globalThis.stage.ants.upgrades[2])
   if(opt('--budget')){
    const z=globalThis.stage

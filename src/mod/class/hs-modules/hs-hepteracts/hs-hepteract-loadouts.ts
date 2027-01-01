@@ -1,5 +1,5 @@
 import type { GameData } from '../../../types/data-types/hs-player-savedata';
-import type { HSGameDataAPI } from '../../hs-core/gds/hs-gamedata-api';
+import { HSGameDataAPI, type HSGameCalculationContext } from '../../hs-core/gds/hs-gamedata-api';
 import { HSModuleRegistry } from '../../hs-core/module/hs-module-registry';
 import { HSSettings } from '../../hs-core/settings/hs-settings';
 import { HSAmbrosiaAutoLoadout } from '../hs-ambrosia/hs-ambrosia-auto-loadout';
@@ -49,16 +49,17 @@ export function treePrices(api: HSGameDataAPI) {
 // Only the projected investment data crosses the worker boundary. The original
 // player's wallet, timers and reactor remain authoritative on all three trees.
 export function plannerProjection(api: HSGameDataAPI, p: GameData, trees: ReturnType<typeof plannerTrees>,
-    pending: number, hsPendingPlatonic?: number) {
-    const current = api.createCalculationSnapshot(p);
+    pending: number, hsPendingPlatonic?: number, context?: HSGameCalculationContext) {
+    // Match the worker's page and bell totals for both the cube ratio and EX10 idle bars.
+    const current = context ? HSGameDataAPI.fromCalculationContext(p, context) : api.createCalculationSnapshot(p);
     const project = (tree: typeof trees.cube) => tree && window.__HS_validateBlueberryTree?.(tree)
-        ? snapshotForLoadout(api, p, tree) : current;
+        ? snapshotForLoadout(current, p, tree) : current;
     const cube = project(trees.cube);
     const bar = project(trees.bar);
     const live = treePrices(current);
     const { reducerSwap } = planReducers((added, talisman) => current.calculateSingularityDebuff(
         'Hepteract Costs', added ? Math.max(0, p.singularityCount - added) : -1, talisman));
-    const discount = reducerSwap && treePrices(snapshotForLoadout(api, p, reducerSwap.tree));
+    const discount = reducerSwap && treePrices(snapshotForLoadout(current, p, reducerSwap.tree));
     const cheaper = discount && discount.forge < live.forge && discount.platonic <= live.platonic;
     const prices = cheaper ? discount : live;
     // Both payouts use the Ascension tree, before opening cubes or loading a spending tree.

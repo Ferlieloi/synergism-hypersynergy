@@ -1,7 +1,7 @@
 // Daily reset converts every held Orb, including those held before the
 // purchase. The whole unclaimed timer receives the new cube multiplier.
 // Only quote a single conversion in a comparison that crosses midnight.
-const {payout}=require('./ascension-search.cjs')
+const {payout,when,minimum,secondsUntil}=require('./ascension-search.cjs')
 const {orbCost,orbOrder}=require('./orb-purchases.cjs')
 
 function multiplier(powder) {
@@ -66,15 +66,35 @@ function dailyHold(run,{horizon,delay,perOrb}) {
     const {overfluxOrbs:held,overfluxPowder:powder}=run.s
     const base=powder+held*perOrb
     if (!(delay>run.at && delay<horizon && held>0 && base>powder && Number.isFinite(base))) return run
-    return {...converted(run,multiplier(base)/multiplier(powder),Math.ceil(delay-run.at),base),cleared:false}
+    return {...converted(run,multiplier(base)/multiplier(powder),secondsUntil(run.at,delay),base),cleared:false}
 }
 
-function dailyProjection(run,{horizon,delay,perOrb,goal}) {
+// A paid example can put PU20 inside the direct comparison window even
+// when the unconverted farm would take weeks. Require the projected bank
+// to pass the ordinary purchase checks as well as covering the price.
+function reachesAfterConversion(run,daily,goal,check) {
+    const converted=dailyHold(run,daily)
+    if (converted===run) return false
+    const wait=when(converted,goal)
+    return Number.isSafeInteger(wait) && wait<=daily.horizon && !!check(converted,wait).actions
+}
+
+function dailyProjection(run,{horizon,delay,perOrb,goal,conversion}) {
     const {actions,s,stock,at,tau}=run
-    if (!(at+30<delay && delay<horizon)) return run
+    // The order is paid before any visits or C15. If midnight passes
+    // during the push, the next farm already has the converted Powder.
+    const old=actions.findIndex(a=>a.action==='buy')
+    // Orb-only alternatives have no buy step yet. The first challenge
+    // starts when the wallet is ready, after any ascension recovery.
+    const first=old>=0?old:actions.findIndex(a=>a.action!=='ascend')
+    const purchaseAt=actions[first]?.at??at
+    if (!(purchaseAt+30<delay && delay<horizon && at<horizon)) return run
     const gross=payout(run,horizon-at)
-    const clock=Math.ceil(delay-at)
+    const clock=Math.max(minimum(run),secondsUntil(at,delay))
     if (!(gross>0 && stock+payout(run,clock)<goal)) return run
+    // C15 updates the Powder reward on exit. A push still in progress
+    // at midnight has no known intermediate record to credit.
+    if (run.exit && at<delay && conversion) perOrb=conversion(s)
     const already=actions.some(a=>a.steps?.some(step=>step.orbs))
     const price=income=>priceConversion({held:s.overfluxOrbs,powder:s.overfluxPowder,
         perOrb,gross:income,stock:already?0:stock,tau})
@@ -84,8 +104,28 @@ function dailyProjection(run,{horizon,delay,perOrb,goal}) {
     // extra earnings after it. Do not spend just because the next
     // midnight can get there with the Orbs already in the wallet.
     const shortfall=goal-stock
-    if (choice.net>=shortfall) {
-        let low=clock,high=Math.ceil(horizon-at)
+    let low=clock,high=Math.ceil(horizon-at)
+    if (run.bonus && Number.isFinite(shortfall)) {
+        // A drop can erase a finish before midnight or before the horizon.
+        // Each stage grows monotonically. Search the first one that pays.
+        for (const window of run.bonus.windows) {
+            const end=secondsUntil(at,window.at)-1
+            if (end<minimum(run)) continue
+            if (end>=high) break
+            const income=payout(run,end)
+            if (end<clock) {
+                if (stock+income>=goal) return run
+                continue
+            }
+            if (end<low) continue
+            if (price(income)?.net>=shortfall) {
+                high=end
+                break
+            }
+            low=end+1
+        }
+    }
+    if (high<Math.ceil(horizon-at) || choice.net>=shortfall) {
         while (low<high) {
             const mid=Math.floor((high+low)/2)
             if (price(payout(run,mid))?.net>=shortfall) high=mid
@@ -113,16 +153,14 @@ function dailyProjection(run,{horizon,delay,perOrb,goal}) {
     const spent=orbs*orbCost
     const remaining=stock-spent
     const list=actions.slice()
-    const old=list.findIndex(a=>a.action==='buy')
     if (old>=0) {
         const a=list[old]
-        list[old]={...a,steps:[...a.steps,{orbs}],spent:a.spent+spent,remaining}
+        list[old]={...a,dailyOrbs:true,steps:[...a.steps,{orbs}],spent:a.spent+spent,remaining}
     } else {
-        const i=list.findIndex(a=>a.action!=='ascend')
-        list.splice(i<0?list.length:i,0,{action:'buy',at:list[0]?.action==='ascend'?list[0].at:0,
+        list.splice(first<0?list.length:first,0,{action:'buy',dailyOrbs:true,at:purchaseAt,
             steps:[{orbs}],spent,remaining,forgeTargets:{},seed:'daily'})
     }
     return {...projected,stock:remaining,actions:list,
         s:{...s,wowAbyssals:remaining,overfluxOrbs:s.overfluxOrbs+orbs}}
 }
-module.exports={priceConversion,dailyHold,dailyProjection,dailyRecheck,finalOpportunity}
+module.exports={priceConversion,dailyHold,dailyProjection,dailyRecheck,finalOpportunity,reachesAfterConversion}

@@ -45,4 +45,15 @@ assert.equal(choosePreReserve(options),rival)
 assert.equal(choosePreReserve({...options,push:()=>undefined}),undefined)
 assert.equal(choosePreReserve({...options,push:()=>({loss:10})}),undefined)
 assert.equal(choosePreReserve({...options,finish:()=>({limit:25}),variants:()=>assert.fail()}),undefined)
+// A pre-rune investment after opening can reverse the order. Reprice the
+// community continuation for each wallet, even when neither can push.
+const openings=[]
+const reinvest=opening=>{
+    openings.push(opening.loss)
+    return [{loss:opening.loss===24?17:23}]
+}
+assert.equal(choosePreReserve({...options,push:()=>undefined,reinvest}),rival)
+assert.deepEqual(openings,[23,24])
+assert.equal(choosePreReserve({...options,finish:r=>({limit:r.loss>22?30:100,loss:r.loss}),
+    reinvest:()=>assert.fail('Insufficient time to reinvest')}),undefined)
 console.log('Reserve pricing and continuation checks passed')

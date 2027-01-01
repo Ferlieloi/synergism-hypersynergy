@@ -67,7 +67,7 @@ function checkpointMilestone(current,model) {
     const initial=rate(levels)
     const bank=current.cleared
         ?{stock,rate:initial,
-            pending:0,elapsed:0,tau:current.tau,growth:model.growth,rebuild:1}
+            pending:0,elapsed:0,tau:current.tau,bonus:current.bonus,growth:model.growth,rebuild:1}
         :current
     if (!(bank.rate>0)) return
     let best

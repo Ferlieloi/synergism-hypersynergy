@@ -36,7 +36,9 @@ async function check(files) {
             }
             const ms=()=>performance.now()-start
             const preparation=ms()
-            const full=await plan(s,{policy:'hybrid'})
+            // The post-rune strategy runs on the reward wallet. Compare a
+            // cold settlement against the warmed one on the same objective.
+            const full=await plan(s,{policy:'hybrid',adaptive:s.runeLevels?.[6]>0?{orders:[]}:undefined})
             const fullMs=ms()-preparation
             const prepared=settlementInputs(latest,entries,s,0,paths)
             const controls=[settlementInputs(latest,[],s)]
@@ -55,7 +57,7 @@ async function check(files) {
                     assert.ok(pick.menu.sheet>0)
                     // Prepared orders only extend the same candidate set. Compare
                     // scores when no prepared projections were reused.
-                    if (!adaptive.refs) {
+                    if (!adaptive.refs && pick.objective!=='hepteract production') {
                         const value=pick.objective==='AOAG'?-pick.best.seconds:pick.best.net
                         if (baseline!==undefined) assert.ok(value>=baseline)
                         baseline=value
@@ -78,9 +80,11 @@ async function check(files) {
                 }
                 const checked=audit?await audit():pick.best
                 const auditMs=ms()-begin-pricing
-                const income=full.objective==='net hepteracts'
-                const control=income?full.best.net:full.best.seconds
-                const achieved=income?checked.net:checked.seconds
+                const value=decision=>full.objective==='hepteract production'
+                    ? decision.output??decision.actions.at(-1).payout
+                    : full.objective==='net hepteracts'?decision.net:decision.seconds
+                const control=value(full.best)
+                const achieved=value(checked)
                 assert.ok(Number.isFinite(achieved))
                 console.log(JSON.stringify({singularity:s.singularityCount,source,menu:pick.menu,probes,
                     objective:full.objective,control,achieved,fullMs,preparationMs:source==='budget'?preparation:0,

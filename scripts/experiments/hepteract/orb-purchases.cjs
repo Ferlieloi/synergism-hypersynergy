@@ -10,6 +10,24 @@ function orbOrder(stock,percent) {
     return {orbs,spent,stock:stock-spent}
 }
 
+// Filling a cheap forge then spending the residue on Orbs is sensitive
+// to subtraction order. In a large wallet stock - (stock - paid) can
+// round far below paid. Reserve the actual forge quote in both orders,
+// trimming only the tail of the proposed Orb count when required.
+function surplusOrbs(stock,q) {
+    const order=orbOrder(q.remaining,100)
+    let {orbs,spent}=order
+    if (stock-spent<q.spent || spent+q.spent>stock) {
+        orbs=Math.max(0,Math.min(orbs,Math.floor((stock-q.spent)/cost)))
+        spent=orbs*cost
+        if (stock-spent<q.spent || spent+q.spent>stock) {
+            orbs=Math.floor(orbs*(1-2*Number.EPSILON))
+            spent=orbs*cost
+        }
+    }
+    return {orbs,spent,stock:stock-spent}
+}
+
 // The forge quote already uses only the post-Orb budget. Keep Orbs out of
 // forge balances and the subsequent Distributor ratio calculation.
 function withOrbs(q,order,powderPerOrb) {
@@ -48,8 +66,7 @@ function* orbAlternatives(wallet,quote,result,powderPerOrb,shortlist=false) {
         const bucket=Math.floor(Math.log2(q.remaining/stock))
         if (cash.has(bucket)) continue
         cash.add(bucket)
-        const order=orbOrder(q.remaining,100)
-        yield* add(q,{...order,stock:stock-order.spent})
+        yield* add(q,surplusOrbs(stock,q))
         if (cash.size===(shortlist?1:6)) break
     }
     const top=result.best.q
@@ -96,4 +113,4 @@ function* blessingAlternatives(wallet,quote,top,powderPerOrb) {
         yield withOrbs(q,order,powderPerOrb)
     }
 }
-module.exports={orbCost:cost,orbOrder,withOrbs,distributorQuote,orbAlternatives,blessingAlternatives}
+module.exports={orbCost:cost,orbOrder,surplusOrbs,withOrbs,distributorQuote,orbAlternatives,blessingAlternatives}

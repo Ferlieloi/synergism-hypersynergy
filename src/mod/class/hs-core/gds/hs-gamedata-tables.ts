@@ -56,6 +56,7 @@ export const SHOP_UPGRADE_TYPE_KEYS: Record<ShopUpgradeGroups, string[]> = {
     'shopAmbrosiaLuck2',
     'shopAmbrosiaLuck3',
     'shopAmbrosiaLuck4',
+    'shopAmbrosiaLuck5',
     'shopPanthema'
   ],
   [ShopUpgradeGroups.RedAmbrosiaLuck]: [

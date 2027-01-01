@@ -2,6 +2,7 @@
 // Only the time of the next reset is binding. Reprice the actual wallet.
 const {minimum,payout,when,peakWait}=require('./ascension-search.cjs')
 const {nextFill}=require('./sheet-policy.cjs')
+const {deadlines}=require('./bonus-clock.cjs')
 
 // A 1% gain has a similar value across early farms. Near the end compare
 // seconds directly. The score is a ranking heuristic, never a reported ETA.
@@ -41,13 +42,43 @@ function currentTiming(timing,farm,latest) {
     return timing
 }
 
+// A large held bank can hide a whole day's earnings. For a cube-only
+// reset, reprice when keeping the accumulated Tau timer would erase the
+// quoted gain. This schedules a fresh comparison, never a reset.
+function incomeReview(run,{best,incomeHorizon:horizon}) {
+    if (!(horizon>0) || run.decay) return
+    // A long event can outlast the comparison. Stay strictly inside its
+    // first interval. The rolling-window check handles the boundary itself.
+    const end=run.bonus?.windows[1]?.at??Infinity
+    const at=run.at??0
+    let limit=Math.min(horizon,Math.floor(end-at)-horizon)
+    if (at+(limit+horizon)>=end) limit--
+    if (limit<60) return
+    const revisit=limit===horizon?horizon:undefined
+    if (best.kind==='hold') return revisit
+    if (best.kind!=='reset' || best.reason!=='opening' || best.wait!==0) return
+    const resetIncome=best.net-run.pending
+    const catchesUp=wait=>payout(run,wait+horizon)-payout(run,wait)>=resetIncome
+    if (!(run.tau>1 && resetIncome>0) || !catchesUp(limit)) return revisit
+
+    // Beyond the initial build-up the rolling gain increases with age.
+    // Throttle near ties only, without delaying a live wallet or event.
+    let low=60,high=limit
+    while (low<high) {
+        const mid=Math.floor((low+high)/2)
+        if (catchesUp(mid)) high=mid
+        else low=mid+1
+    }
+    return low
+}
+
 // The estimate is for display. Keep the order size fixed while the
 // player farms, so faster/slower production advances/delays the bell.
-function due(plan,{cleared,stock,pending}) {
+function due(plan,{cleared,stock,pending,now}) {
     if (!cleared) return false
     const wallet=stock+pending
     return (Number.isFinite(plan.goal) && wallet>=plan.goal)
-        || (plan.kind==='reset' && wallet>=plan.targetStock)
+        || (plan.kind==='reset' && wallet>=plan.targetStock && (!plan.bonus || now>=plan.bonus.at && now<plan.bonus.until))
 }
 // The wallet search can deliberately leave a cheap sheet prefix unbought.
 // A paid row's quote is cumulative. An unpaid row only quotes itself.
@@ -70,10 +101,11 @@ function needsQuote(run,wait,spent) {
 }
 // The same price sequence drives serial ranking and parallel precomputation.
 // Return only legal investments strictly before the uninterrupted finish.
-function priceWaits(run,targets,direct) {
+function priceWaits(run,targets,direct,latest=Infinity) {
     const times=new Set([minimum(run)])
+    if (run.bonus) for (const {wait} of deadlines(run)) times.add(wait)
     for (const cost of targets) if (cost>run.stock) times.add(when(run,cost))
-    return [...times].filter(wait=>wait<direct && wait<=Number.MAX_SAFE_INTEGER && payout(run,wait)>0)
+    return [...times].filter(wait=>wait<direct && wait<=latest && wait<=Number.MAX_SAFE_INTEGER && payout(run,wait)>0)
         .sort((a,b)=>a-b)
 }
 // Test the actual settlement wallets, including payout overshoot. Keep
@@ -144,9 +176,11 @@ function nextFarm(run,{goal,holding=run,switchLoss=0,targets=[],waits,preview,fi
         return result(bank,bank)
     }
     let best=bank,paid=bank
+    const windows=run.bonus?deadlines(run):undefined
     for (const wait of waits??priceWaits(run,targets,direct)) {
         if (!income && paid!==finish && wait>=paid.score && wait>=best.score) break
         const credit=payout(run,wait)
+        const edge=windows?.find(row=>row.wait===wait)
         let winner,order
         const offers=[]
         let keep=Infinity,keepTime=Infinity
@@ -162,7 +196,9 @@ function nextFarm(run,{goal,holding=run,switchLoss=0,targets=[],waits,preview,fi
             const fundedIn=income?undefined:wait+delay+remaining
             // Compare against banking the last payout first. Only the
             // choice between viable investments discounts distant income.
-            const score=income?-plan.net:wait+delay+remainingCost(remaining,window)
+            const value=plan.output??plan.net
+            if (income && !Number.isFinite(value)) continue
+            const score=income?-value:wait+delay+remainingCost(remaining,window)
             // A reset can pay off through openings alone. Never justify
             // it with a token purchase that adds nothing to that benefit.
             // Compare holding (with or without C15) even at later prices.
@@ -170,12 +206,15 @@ function nextFarm(run,{goal,holding=run,switchLoss=0,targets=[],waits,preview,fi
                 keep=Math.min(keep,score)
                 if (!income) keepTime=Math.min(keepTime,delay+(plan.walletWait??remaining))
             }
-            if (income?plan.net<=bank.net:fundedIn>=direct) continue
-            if (when(run,targetStock)!==wait) continue
+            if (income?value<=bank.net:fundedIn>=direct) continue
+            // A bonus is a second, independent reason to collect a
+            // previously affordable wallet. A no-spend bank competes too.
+            if (!edge && when(run,targetStock)!==wait) continue
             const candidate={...plan,kind:'reset',wait,goal,targetStock,delay,
                 requiredPayout:Math.max(0,targetStock-run.stock),
                 reason:plan.steps?.length || targetStock>0?'purchase':plan.challenges?'challenges':plan.push?'C15':'opening',
                 stock:run.stock+credit,expectedPayout:credit,score,fundedIn}
+            if (edge) candidate.bonus={...edge,at:run.bonus.origin+wait*1000}
             if (!winner || score<winner.score) winner=candidate
             if (targetStock>run.stock && plan.steps?.length) offers.push(candidate)
         }
@@ -196,6 +235,14 @@ function nextFarm(run,{goal,holding=run,switchLoss=0,targets=[],waits,preview,fi
         // improvement by committing to an unnecessary reset.
         if (best===bank || winner.score<best.score) best=winner
     }
+    // A precise reminder can leave very little time before a payout
+    // drops. For the first expiry only, distinguish a comparable claim
+    // available now. Both options have already beaten holding. Keep the
+    // original wait for the bell, order preparation and all decisions.
+    if (best.bonus && best.wait>0 && best.reason==='opening' && income && goal===undefined &&
+        !run.decay && best.bonus.until===run.bonus.origin+1000*run.bonus.windows[1].at &&
+        options.some(plan=>plan.wait===0 && plan.reason==='opening' && plan.net>=.99*best.net))
+        best.bonus.flexible=true
     return result(best,paid)
 }
 
@@ -209,4 +256,4 @@ function boundaries(wallet,available=0) {
         return cost
     })
 }
-module.exports={nextFarm,currentTiming,imminentFinish,due,boundaries,nextSheetOrder,needsQuote,priceWaits,omegaOutOfReach}
+module.exports={nextFarm,incomeReview,currentTiming,imminentFinish,due,boundaries,nextSheetOrder,needsQuote,priceWaits,omegaOutOfReach}

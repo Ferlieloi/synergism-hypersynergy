@@ -1,6 +1,38 @@
 const assert=require('node:assert/strict')
 const {nextWait,simulateSheet,terminalOrder}=require('../sheet-rollout.cjs')
 const {routeTime}=require('../aoag-forecast.cjs')
+{
+    const {advanceWallet}=require('../rollout-clock.cjs')
+    const event={end:31000,cubes:.3}
+    const source={hsBonusClock:{origin:1000,stages:[
+        {at:0,active:true,event,bells:2},{at:5,active:true,event,bells:1},
+        {at:14,active:true,event,bells:0},{at:30.001,active:false,event:null,bells:0}]},
+        hsPlannerContext:{isEvent:true,vanillaGlobalEvent:event,eventData:{HAPPY_HOUR_BELL:{amount:2,ends:[6000,15000]}}},
+        hsDailySeconds:17,hsBarTree:{idle:true},singularityChallenges:{barDependence:{enabled:true}}}
+    const t={HSGameDataAPI:{fromCalculationContext(s,ctx){
+        assert.ok(s.ambrosiaUpgrades.idle)
+        const n=ctx.eventData.HAPPY_HOUR_BELL.amount
+        return {ambrosia:{calculateBarChargingIncome:()=>({redRewardPerSecond:1+n,blueRewardPerSecond:3+n})}}
+    }}}
+    const first=advanceWallet(t,source,4)
+    assert.equal(first.hsBonusClock.stages[1].at,1)
+    assert.equal(first.hsPlannerContext,source.hsPlannerContext)
+    const second=advanceWallet(t,first,1)
+    assert.equal(second.hsBonusClock.origin,6000)
+    assert.equal(second.hsBonusClock.stages[1].at,9)
+    assert.equal(second.hsDailySeconds,12)
+    assert.deepEqual(second.hsPlannerContext.eventData.HAPPY_HOUR_BELL,{amount:1,ends:[15000]})
+    assert.deepEqual(second.hsBarRates,{redRewardPerSecond:2,blueRewardPerSecond:4})
+    const final=advanceWallet(t,second,26)
+    assert.equal(final.hsDailySeconds,undefined)
+    assert.equal(final.hsBonusClock,undefined)
+    assert.equal(final.hsPlannerContext.isEvent,false)
+    assert.equal(final.hsPlannerContext.vanillaGlobalEvent,null)
+    assert.equal(final.hsBarRates.redRewardPerSecond,1)
+    assert.deepEqual(final,advanceWallet(t,source,31))
+    assert.equal(source.hsPlannerContext.eventData.HAPPY_HOUR_BELL.amount,2)
+}
+
 assert.deepEqual(routeTime(12,{complete:true,seconds:18}),{seconds:30,complete:true})
 assert.deepEqual(routeTime(12,{complete:false,seconds:90,pu20Seconds:35}),{seconds:47,complete:false})
 assert.equal(routeTime(0,{complete:false,seconds:3600}),undefined)

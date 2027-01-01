@@ -188,6 +188,22 @@ async function main() {
     // changing a cap nor evicting an old replay may leak a level into another run.
     const source = newApi()
     feed(source, structuredClone(reference.base))
+    {
+        const points = (mind, runes, highest) => {
+            const data = structuredClone(reference.base)
+            data.shopUpgrades.shopMindPalace = mind
+            data.shopUpgrades.shopFreeRuneLevels = runes
+            data.highestSingularityCount = highest
+            data.singularityChallenges.taxmanLastStand.enabled = true
+            return source.createCalculationSnapshot(data).synergismLevel.calculateProgressiveAchievementPoints()
+        }
+        // Shop achievement points count purchases even where the effects are disabled.
+        const initial = points(0, 0, 299)
+        assert.equal(points(1, 0, 299).quarkUpgrades, initial.quarkUpgrades + 4)
+        assert.equal(points(1, 1, 299).quarkUpgrades, initial.quarkUpgrades + 8)
+        assert.equal(initial.singularityCount, 3585)
+        assert.equal(points(0, 0, 301).singularityCount, 3600)
+    }
     const sample = structuredClone(reference.base)
     const talisman = sample.talismans.chronos
     for (const k of Object.keys(talisman)) talisman[k] = '1e290'
@@ -307,6 +323,7 @@ async function main() {
     modern.singularityChallenges.noQuarkUpgrades.enabled = false
     Object.assign(modern.shopUpgrades, {
         shopInfiniteShopUpgrades2: 31,
+        shopAmbrosiaLuck4: 100,
         shopAmbrosiaLuck5: 100,
         shopPurpleHoneyLuck: 100,
         shopPurpleHoneyLuckFreeLevels: 20,
@@ -322,9 +339,23 @@ async function main() {
     const infinityLevels = api.calculateAllShopTablets(true)
         + api.getSingularityChallengeEffect('noQuarkUpgrades', 'freeInfinityLevels')
         + api.rune.getRuneEffects('topHat').freeInfinityLevels
-    assert.ok(same(api.quarkShop.getShopUpgradeEffects('shopAmbrosiaLuck5', 'additiveAmbrosiaLuckMult'), 0.0001 * (100 + infinityLevels)))
+    const luckLevels = api.ambrosia.getAmbrosiaUpgradeEffects('ambrosiaFreeLuckUpgrades').freeLuckUpgrades
+    assert.ok(same(api.quarkShop.getShopUpgradeEffects('shopAmbrosiaLuck5', 'additiveAmbrosiaLuckMult'), 0.0001 * (100 + infinityLevels + luckLevels)))
     assert.ok(same(api.purple.calculatePurpleHoneyLuckBreakdown().shopLuck, 0.01 * (120 + infinityLevels)))
     assert.equal(api.calculateTotalCubesExp(), 8)
+
+    // Luck V receives both voucher and Luck levels. Infinite upgrades alone miss the latter.
+    const extraLuck = structuredClone(modern)
+    extraLuck.singularityChallenges.noAmbrosiaUpgrades.enabled = false
+    extraLuck.singularityChallenges.sadisticPrequel.enabled = false
+    extraLuck.ambrosiaUpgrades.ambrosiaFreeLuckUpgrades.ambrosiaInvested = 25 * 25 * 5000
+    const luckApi = newApi()
+    feed(luckApi, extraLuck)
+    assert.ok(luckApi.ambrosia.getAmbrosiaUpgradeEffects('ambrosiaFreeLuckUpgrades').freeLuckUpgrades >= 25)
+    assert.ok(same(luckApi.quarkShop.getShopLevel('shopAmbrosiaLuck5') - 100,
+        luckApi.quarkShop.getShopLevel('shopAmbrosiaLuck4') - extraLuck.shopUpgrades.shopAmbrosiaLuck4 +
+        luckApi.calculateAllShopTablets(true) + luckApi.getSingularityChallengeEffect('noQuarkUpgrades', 'freeInfinityLevels') +
+        luckApi.rune.getRuneEffects('topHat').freeInfinityLevels))
 
     // Equal balances are common at expansion caps. Their softcaps differ.
     for (const order of [['chronos','hyperrealism'],['hyperrealism','chronos']]) {

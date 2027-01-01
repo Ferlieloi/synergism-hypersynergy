@@ -42,6 +42,32 @@ for (const seconds of [11,60,3600,86400]) {
     assert.ok(n>500+seconds*10)
 }
 
+// A rounded inverse can land one second late. A fractional shortfall
+// still needs a whole payout, even after an event has expired.
+{
+    const paid={...current,stock:0,rate:4281874404964.899,tau:1.01,pending:29101137714017,elapsed:5}
+    const amount=64529288375794
+    assert.ok(payout(paid,5)<amount && payout(paid,6)>=amount)
+    assert.equal(when(paid,amount),6)
+    assert.equal(when({...paid,rebuild:7},amount),7)
+    const late={...current,stock:0,rate:1e10,pending:2.6e12,elapsed:260,growth:1.2}
+    assert.equal(when(late,2.672e12),6)
+    const edge=(at,factor)=>({windows:[{at:0,rate:1,factor:1,offset:0},{at,rate:1,factor,offset:0}]})
+    const slow={...current,rate:.125,stock:0,pending:0}
+    assert.equal(when(slow,.5),8)
+    assert.equal(when({...slow,bonus:edge(1,.5)},.5),16)
+    // The final legal second before an expiry can hit the actual cap.
+    const cap={...slow,rate:1e299}
+    assert.equal(when({...cap,bonus:edge(10.001,.25)},1e300),10)
+    assert.equal(when({...cap,bonus:edge(10,.25)},1e300),40)
+    assert.equal(when({...cap,stock:5e299},1.1e300),Infinity)
+    const cliff={...cap,at:28.7,rate:1.25e299,bonus:edge(37.7,.25)}
+    assert.equal(when(cliff,1e300),8)
+    assert.equal(when({...cliff,rebuild:9},1e300),32)
+    const held={...cliff,s:{overfluxPowder:0,overfluxOrbs:1}}
+    assert.equal(require('../daily-powder.cjs').dailyHold(held,{delay:37.7,horizon:60,perOrb:1}).rebuild,9)
+}
+
 // An immediately profitable 700 purchase loses to waiting 20 seconds longer
 // to buy a stronger 900 upgrade. Give neither branch the old payout twice.
 function finish(r) {
@@ -236,6 +262,22 @@ assert.ok(offers.some(q=>q.steps[0].orbs===4 && q.remaining===0 && q.spentByType
 assert.ok(offers.every(q=>q.remaining>=0 && Math.abs(q.spent+q.remaining-1e7)<1e-6))
 assert.equal(fixed.entry.overfluxPowder,20)
 assert.throws(()=>withOrbs(fixed,orbOrder(1e7,50),.12))
+{
+    const {surplusOrbs}=require('../orb-purchases.cjs')
+    // A near-total Orb allocation can leave less than a quoted forge
+    // because subtraction rounds at the scale of the opening wallet.
+    const bank=2.6724506753381664e39
+    for (const spent of [3.4652786476372e24,2.0043380065036247e34,1e15,1e21,1e28,1e38,bank]) {
+        const q={...fixed,spent,remaining:bank-spent}
+        const before=orbOrder(q.remaining,100)
+        const order=surplusOrbs(bank,q)
+        assert.ok(order.stock>=spent && order.orbs<=before.orbs && Number.isInteger(order.orbs))
+        assert.ok(before.spent-order.spent<=4*Number.EPSILON*bank)
+        assert.ok(withOrbs(q,order,.12).spent<=bank)
+    }
+    assert.deepEqual(surplusOrbs(1e7,{spent:9e6,remaining:1e6}),orbOrder(1e7,10))
+    assert.deepEqual(surplusOrbs(1e7,{spent:9e6,remaining:1250000}),orbOrder(1e7,10))
+}
 const {blessingAlternatives}=require('../orb-purchases.cjs')
 const mixed=({spend})=>({...orbQuote({spend}),spent:spend.chronos+spend.hyperrealism,
     steps:Object.entries(spend).map(([craft,units])=>({craft,units}))})
@@ -247,7 +289,7 @@ assert.deepEqual(anchor.spentByType,{chronos:9e6})
 // Compare daily Orb counts against every affordable integer, including
 // the kink at 10k Powder and the cases where zero or all Orbs are best.
 {
-    const {priceConversion,dailyProjection,finalOpportunity,dailyRecheck}=require('../daily-powder.cjs')
+    const {priceConversion,dailyProjection,finalOpportunity,dailyRecheck,dailyHold,reachesAfterConversion}=require('../daily-powder.cjs')
     const last={hsLastAscension:123,hsDailySeconds:500}
     assert.ok(finalOpportunity(last,Infinity,0,false))
     assert.ok(finalOpportunity({...last,hsDailySeconds:25*3600},Infinity,0,false))
@@ -276,6 +318,8 @@ assert.deepEqual(anchor.spentByType,{chronos:9e6})
         pending:0,rate:100000,tau:1,rebuild:1,elapsed:0}
     const config={horizon:86400,delay:500,perOrb:1000,goal:stock+payout(run,1000)}
     const projected=dailyProjection(run,config)
+    assert.equal(projected.actions[0].dailyOrbs,true)
+    assert.equal(run.actions[0].dailyOrbs,undefined)
     const n=projected.actions[0].steps[1].orbs
     const funded=k=>payout(run,500)*multiplier(250+(3+k)*1000)/multiplier(250)-k*orbCost>=config.goal-stock
     assert.ok(n>0 && funded(n) && !funded(n-1))
@@ -283,7 +327,20 @@ assert.deepEqual(anchor.spentByType,{chronos:9e6})
     assert.equal(projected.dailyPowder,250+(3+n)*1000)
     assert.equal(dailyRecheck({...projected,rate:run.rate*2}).rate,projected.rate*2)
     assert.equal(dailyRecheck(run),run)
-    assert.equal(require('../daily-powder.cjs').dailyHold(run,config).dailyPowder,3250)
+    const held=dailyHold(run,config)
+    assert.equal(held.dailyPowder,3250)
+    const paid=(candidate,seconds)=>{
+        assert.ok(seconds>=config.delay && candidate.stock+payout(candidate,seconds)>=config.goal)
+        return {actions:[{action:'buy'}]}
+    }
+    const edge={...config,horizon:when(held,config.goal)}
+    assert.ok(edge.horizon<when(run,config.goal))
+    assert.equal(reachesAfterConversion(run,edge,config.goal,paid),true)
+    assert.equal(reachesAfterConversion(run,edge,config.goal,()=>({blocked:'Missing cubes'})),false)
+    assert.equal(reachesAfterConversion(run,{...edge,horizon:edge.horizon-1},config.goal,assert.fail),false)
+    assert.equal(reachesAfterConversion(run,{...edge,perOrb:0},config.goal,assert.fail),false)
+    assert.equal(reachesAfterConversion(run,{...edge,delay:edge.horizon},config.goal,assert.fail),false)
+    assert.equal(run.dailyPowder,undefined)
     assert.equal(when(projected,config.goal),500)
     assert.equal(projected.actions[0].remaining,stock-n*orbCost)
     assert.equal(projected.actions[0].spent,6+n*orbCost)
@@ -292,6 +349,83 @@ assert.deepEqual(anchor.spentByType,{chronos:9e6})
     for (const bounds of [{delay:1},{horizon:499},{goal:stock+payout(run,500)}])
         assert.equal(dailyProjection(run,{...config,...bounds}),run)
     assert.equal(dailyProjection({...run,s:{...run.s,overfluxOrbs:2000}},config).stock,stock)
+    // A long push starts after the order. The deadline protects the
+    // payment, not the end of the optional challenge sequence.
+    const afterVisit={...run,at:600,actions:[{...buy,at:10},{action:'challenges',at:10,seconds:590}]}
+    const crossed=dailyProjection(afterVisit,config)
+    assert.equal(crossed.actions[0].dailyOrbs,true)
+    const paidOrbs=crossed.actions[0].steps.at(-1).orbs
+    assert.ok(paidOrbs>0)
+    assert.equal(crossed.dailyPowder,250+(3+paidOrbs)*1000)
+    assert.equal(crossed.rebuild,run.rebuild)
+    assert.equal(crossed.actions[1],afterVisit.actions[1])
+    assert.equal(crossed.actions[0].at,10)
+    assert.equal(afterVisit.actions[0].steps.length,1)
+    assert.equal(dailyProjection(afterVisit,{...config,delay:40}),afterVisit)
+    assert.equal(dailyProjection(afterVisit,{...config,horizon:600}),afterVisit)
+    assert.equal(dailyProjection({...afterVisit,at:450},config).rebuild,50)
+    assert.equal(dailyProjection({...afterVisit,at:500},config).rebuild,run.rebuild)
+    const waiting={...afterVisit,actions:[{action:'ascend',at:6},afterVisit.actions[1]]}
+    const onlyOrbs=dailyProjection(waiting,config)
+    assert.deepEqual(onlyOrbs.actions.map(a=>a.action),['ascend','buy','challenges'])
+    assert.equal(onlyOrbs.actions[1].at,10)
+    assert.deepEqual(onlyOrbs.actions[1].steps,[{orbs:paidOrbs}])
+    assert.equal(onlyOrbs.dailyPowder,crossed.dailyPowder)
+    assert.equal(dailyProjection(waiting,{...config,delay:40}),waiting)
+    const owned={...waiting,s:{...run.s,overfluxOrbs:2000}}
+    const convert=dailyProjection(owned,config)
+    assert.equal(convert.dailyPowder,250+2000*1000)
+    assert.equal(convert.actions,owned.actions)
+    // A completed C15 improves the conversion of both held and paid Orbs.
+    // A simultaneous exit and a push crossing midnight keep the original price.
+    const pushed={...run,exit:true,s:{...run.s,challenge15Exponent:7e15},
+        actions:[{...buy,at:0},{action:'push',at:0,seconds:30}],at:30}
+    const updated=dailyProjection(pushed,{...config,conversion:s=>{
+        assert.equal(s,pushed.s)
+        return 1100
+    }})
+    assert.ok(updated.s.overfluxOrbs>3)
+    assert.equal(updated.dailyPowder,250+updated.s.overfluxOrbs*1100)
+    for (const at of [499,500,501]) {
+        const branch={...pushed,at,actions:[pushed.actions[0],{action:'push',at:0,seconds:at}]}
+        const before=at<config.delay
+        const quote=dailyProjection(branch,{...config,conversion:before?()=>1100:assert.fail})
+        assert.equal(quote.dailyPowder,250+quote.s.overfluxOrbs*(before?1100:1000))
+    }
+    assert.equal(dailyProjection({...owned,at:30},{...config,conversion:assert.fail}).dailyPowder,convert.dailyPowder)
+}
+// Ten bells and CU58 expire between midnight and the end of the quote.
+// The cheapest order funding the later crossing can miss an earlier one.
+{
+    const {dailyProjection,dailyHold,dailyRecheck}=require('../daily-powder.cjs')
+    const {powderPrices}=require('../bonus-clock.cjs')
+    const bonus={windows:[{at:0,factor:1,rate:1,offset:0,powder:1},
+        {at:100,factor:1/(1.95*1.25),rate:1,offset:0,powder:.5}]}
+    const stock=1e10
+    const run={s:{overfluxPowder:0,overfluxOrbs:0,wowAbyssals:stock},at:0,stock,actions:[],
+        pending:0,rate:3e8,tau:1,rebuild:1,elapsed:0,bonus}
+    const day={delay:60,horizon:86400,perOrb:.1,goal:4.153e10}
+    const result=dailyProjection(run,day)
+    assert.equal(when(result,day.goal),99)
+    assert.ok(result.stock+payout(result,99)>=day.goal)
+    assert.ok(result.stock+payout(result,100)<day.goal)
+    assert.equal(when(dailyProjection(run,{...day,horizon:120}),day.goal),99)
+    // Another paid branch can finish before midnight, then fall below its goal.
+    const earlier={...day,delay:120,goal:stock+payout(run,99)}
+    assert.equal(dailyProjection(run,earlier),run)
+    const held=dailyHold({...run,s:{...run.s,overfluxOrbs:40000}},day)
+    assert.equal(when(held,day.goal+stock),99)
+    assert.equal(when(dailyRecheck({...held,rate:run.rate}),day.goal+stock),99)
+    const instant=powderPrices(bonus,s=>s.base)
+    const wallet={base:2}
+    const before={...wallet,...instant.at(99.5)}
+    const after={...before,...instant.at(100)}
+    assert.equal(instant.perOrb(wallet),2)
+    assert.equal(instant.perOrb(before),2)
+    assert.equal(instant.perOrb(after),1)
+    assert.equal(instant.perOrb({...after,base:4}),2)
+    assert.equal(instant.perOrb({...after,...instant.at(105)}),1)
+    assert.equal(powderPrices(undefined,s=>s.base).perOrb(after),2)
 }
 // Give both a direct farm and the matched push a chance to reinvest.
 {

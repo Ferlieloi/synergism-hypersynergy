@@ -1,6 +1,12 @@
 import { AutoAscensionModes, type GameData } from '../../../types/data-types/hs-player-savedata';
+import type { HSGameDataAPI } from '../../hs-core/gds/hs-gamedata-api';
 import { AchievementId } from '../../hs-core/gds/hs-gamedata-api-achievement';
 import { parseGameDataDecimal, parseGameDataNumber } from '../../hs-core/gds/hs-gamedata-utils';
+
+// Mind Palace is Utility, but the game still requires the effective Wow Pass II unlock.
+export function hasFreeBuildings(api: HSGameDataAPI): boolean {
+    return api.quarkShop.getShopLevel('shopMindPalace') > 0 && api.goldenQuark.actualGQUpgradeTotalLevels('wowPass2') > 0;
+}
 
 export interface AscensionPayout {
     wowCubes: number;

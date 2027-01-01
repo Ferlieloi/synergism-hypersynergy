@@ -17,9 +17,13 @@ function start({role,data,port,release}) {
     if (!run) throw Error('Unknown optimiser worker')
     return run(data,{
         postMessage:msg=>(port??self).postMessage(msg),
-        on:(_,handler)=>{port.onmessage=event=>Promise.resolve(handler(event.data)).catch(error=>{
-            if (activePort===port) port.postMessage({plannerError:error?.message??String(error)})
-        })}
+        on:(_,handler)=>{
+            const fail=error=>{
+                if (activePort===port) port.postMessage({plannerError:error?.message??String(error)})
+            }
+            port.onmessageerror=()=>fail(Error('Could not read farm request.'))
+            port.onmessage=event=>Promise.resolve(handler(event.data)).catch(fail)
+        }
     })
 }
 
@@ -28,7 +32,7 @@ let expiry
 function releaseFarms() {
     for (const worker of farms) {
         if (!worker) continue
-        worker.onerror=worker.onmessage=null
+        worker.onerror=worker.onmessage=worker.onmessageerror=null
         worker.postMessage({release:true})
     }
     clearTimeout(expiry)
@@ -42,6 +46,7 @@ function spawn(role,data,index) {
     const listen=(name,fn)=>{handlers[name]=fn}
     if (role==='farm-workers') {
         const {port1,port2}=new MessageChannel()
+        port1.onmessageerror=()=>handlers.error?.(Error('Could not read farm reply.'))
         port1.onmessage=({data})=>{
             if (data?.plannerError) handlers.error?.(Error(data.plannerError))
             else handlers.message?.(data)
@@ -64,7 +69,7 @@ function spawn(role,data,index) {
             }
             try {
                 lane=farms[data.farm]??=new Worker(self.location.href,{name:'farm-workers'})
-                lane.onerror=event=>{broken();fail(event)}
+                lane.onerror=lane.onmessageerror=event=>{broken();fail(event)}
                 lane.onmessage=event=>{broken();handlers.error?.(Error(event.data.plannerError))}
                 lane.postMessage({role:'farm-workers',port:data.port},[data.port])
             } catch(error) {
@@ -74,14 +79,14 @@ function spawn(role,data,index) {
         } else if (data?.plannerError) handlers.error?.(Error(data.plannerError))
         else handlers.message?.(data)
     }
-    worker.onerror=fail
+    worker.onerror=worker.onmessageerror=fail
     worker.postMessage({role,data})
     return {
         on:listen,
         once:(name,fn)=>{handlers[name]=value=>{delete handlers[name];fn(value)}},
         postMessage:msg=>worker.postMessage(msg),
         terminate:()=>{
-            worker.onmessage=worker.onerror=null
+            worker.onmessage=worker.onerror=worker.onmessageerror=null
             worker.terminate()
             releaseFarms()
         }

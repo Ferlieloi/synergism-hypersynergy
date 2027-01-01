@@ -2,10 +2,21 @@ const assert=require('node:assert/strict')
 const {recipe,repriceOrders,quickOrders,quickFills}=require('../budget-orders.cjs')
 const {lockedFarm,fundedWallet,closePush,repriceFarmRate}=require('../plan-ascensions.cjs')
 const {captureSpendingLoadout,purchasePrices,checkPrices}=require('../spending-loadout.cjs')
-const {createAdaptivePlanner,neighbours,refreshAt,shouldRefresh,fingerprint,settlementInputs,postPreview}=require('../adaptive-planner.cjs')
+const {createAdaptivePlanner,neighbours,refreshAt,shouldRefresh,refreshBonus,creditedTime,fingerprint,settlementInputs,postPreview}=require('../adaptive-planner.cjs')
 const {postPushLeaders}=require('../wallet-finalists.cjs')
 const {due}=require('../next-farm.cjs')
 
+{
+    const active=(at,rune=1)=>({hsBonusClock:{stages:[{at:0},{at:at/2},{at}]},runeLevels:{6:rune}})
+    assert.equal(refreshBonus(active(121),active(120)),false) // second drop, after the next expiry
+    for (const t of [240,86400,172800]) {
+        assert.equal(refreshBonus(active(t+1),active(t)),true)
+        assert.equal(refreshBonus(active(t),active(t-1)),false)
+        assert.equal(refreshBonus(active(t+1),active(t,0)),false)
+        assert.equal(refreshBonus(undefined,active(t)),false)
+        assert.equal(refreshBonus(active(t),{}),false)
+    }
+}
 for (let workers=2;workers<=12;workers++) createAdaptivePlanner({workers}).cancel()
 for (const workers of [1,2.5,13,NaN]) assert.throws(()=>createAdaptivePlanner({workers}),/workers/)
 
@@ -30,6 +41,16 @@ assert.deepEqual(neighbours(samples,100).map(e=>e.stock),[90,120])
 assert.deepEqual(neighbours(samples,83).map(e=>e.stock),[80,90])
 assert.equal(neighbours(samples,1e9).length,0)
 assert.equal(neighbours(samples,0).length,0)
+{
+    const before={ascensionCounterReal:3200,ascensionCounterRealReal:1400}
+    const after={ascensionCounterReal:3200+7200,ascensionCounterRealReal:1401}
+    assert.ok(creditedTime(before,after))
+    assert.ok(!creditedTime(before,{...after,ascensionCounterRealReal:1400+7200}))
+    assert.ok(!creditedTime(before,{...after,ascensionCounterReal:3201.00001}))
+    assert.ok(!creditedTime(before,{...after,singularityChallenges:{barDependence:{enabled:true}}}))
+    assert.ok(!creditedTime(before,{}))
+    assert.ok(!creditedTime(undefined,after))
+}
 assert.equal(refreshAt(100,[0,100,101,110,Infinity],.15),101)
 const empty={bank:0,next:refreshAt(0,[],.15)}
 assert.ok(!shouldRefresh(empty,0))
@@ -48,6 +69,8 @@ const postWallet={...withRune(1),wowAbyssals:100}
 const preview={kind:'reset',stock:113,level:95,steps:[{craft:'chronos',units:3}]}
 const copy=postPreview(postWallet,preview)
 assert.deepEqual(copy,preview.steps)
+assert.equal(postPreview(postWallet,{...preview,purchase:'focused'}),undefined)
+assert.equal(postPreview(postWallet,{...preview,purchase:'marginal'}),undefined)
 copy[0].units=5
 assert.equal(preview.steps[0].units,3)
 assert.equal(postPreview({...withRune(0),wowAbyssals:100},preview),undefined)

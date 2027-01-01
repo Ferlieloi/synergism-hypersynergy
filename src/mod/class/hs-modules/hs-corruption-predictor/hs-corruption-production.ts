@@ -198,7 +198,7 @@ export function corruptionProductionStats(api: HSGameDataAPI, data: GameData): C
             * (1 + r(87) / 20) * late([128, 143, 158, 173, 188]) * (1 + (data.cubeUpgrades[50] ?? 0) / 10000)
             * api.antUpgrade.getAntUpgradeEffectValue(AntUpgrades.Multipliers, 'multiplierMult'),
         prismProductionLog: api.rune.getRuneEffects('prism').productionLog10,
-        achievementPoints: api.achievement.sumEarnedAchievementPoints(),
+        achievementPoints: api.synergismLevel.calculateAchievementPoints(),
         hepteractAccelerators: 2000 * api.calculateHepteractEffective('accelerator'),
         hepteractMultipliers: 1000 * api.calculateHepteractEffective('multiplier'),
         acceleratorFinalMultiplier: api.calculateChallenge15Reward('accelerator') * (1 + 3 / 10000 * api.calculateHepteractEffective('accelerator')),
@@ -232,6 +232,7 @@ interface ProductionOptions {
     constructionPenalty: number;
     viscosity: number;
     recession: number;
+    freeBuildings: boolean;
     freeCrystalProducers?: readonly number[];
     growth?: CorruptionGrowth;
 }
@@ -239,8 +240,10 @@ interface ProductionOptions {
  * Research, rune EXP, ants and higher progression remain fixed; ordinary upgrades are repurchased.
  * This is an estimate of a fully automated visit, not the game's complete tick loop. */
 export function createCorruptionProductionRun(options: ProductionOptions): CorruptionProductionRun {
-    const { data, stats, speedLog10, viscosity, recession, constructionPenalty, growth,
+    const { data, stats, speedLog10, viscosity, recession, constructionPenalty, growth, freeBuildings,
         freeCrystalProducers = Array<number>(5).fill(0) } = options;
+    // Buy.ts adds the full balance to the cost already owned on each free purchase.
+    const splitLog = freeBuildings ? 0 : log(2);
     const r = (i: number) => data.researches[i] ?? 0;
     const highestSingularity = data.highestSingularityCount;
     let challenge = 0;
@@ -318,11 +321,13 @@ export function createCorruptionProductionRun(options: ProductionOptions): Corru
             for (let i = 0; i < 5; i++) {
                 const growth = 1.25 ** (GROWTH[family][i] * (challenge === 8 && family !== 3 ? 2 : 1));
                 const before = cumulativeCost(owned[family][i], COSTS[family][i], growth, threshold);
-                const share = i === 0 && owned[family].every(n => n === 0) ? 1 : 5 - i;
+                const share = freeBuildings || (i === 0 && owned[family].every(n => n === 0)) ? 1 : 5 - i;
                 const budget = addProductionLogs(before, currency[family] - Math.log10(share));
                 const count = Math.max(owned[family][i], affordableProductionBuildings(budget, COSTS[family][i], growth, threshold));
-                const paid = subtractLogs(cumulativeCost(count, COSTS[family][i], growth, threshold), before);
-                currency[family] = subtractLogs(currency[family], paid);
+                if (!freeBuildings) {
+                    const paid = subtractLogs(cumulativeCost(count, COSTS[family][i], growth, threshold), before);
+                    currency[family] = subtractLogs(currency[family], paid);
+                }
                 owned[family][i] = count;
             }
         }
@@ -376,8 +381,8 @@ export function createCorruptionProductionRun(options: ProductionOptions): Corru
             buyBuildings(s);
             const boostCurve = acceleratorBoostCostCurve(s.thriftBlessingDelay * Math.sqrt(s.construction / constructionPenalty));
             const previousBoostCost = boostCurve.cost(acceleratorBoosts);
-            const nextBoosts = Math.max(acceleratorBoosts, boostCurve.affordable(addProductionLogs(previousBoostCost, currency[1] - log(2))));
-            currency[1] = subtractLogs(currency[1], subtractLogs(boostCurve.cost(nextBoosts), previousBoostCost));
+            const nextBoosts = Math.max(acceleratorBoosts, boostCurve.affordable(addProductionLogs(previousBoostCost, currency[1] - splitLog)));
+            if (!freeBuildings) currency[1] = subtractLogs(currency[1], subtractLogs(boostCurve.cost(nextBoosts), previousBoostCost));
             acceleratorBoosts = nextBoosts;
             for (const isAccelerator of [true, false]) {
                 const baseThreshold = isAccelerator ? 125 : 75;
@@ -387,8 +392,8 @@ export function createCorruptionProductionRun(options: ProductionOptions): Corru
                 const curve = acceleratorCostCurve(isAccelerator ? 500 : 10000, growth, threshold, 10000 * delay, (isAccelerator ? 1.32e6 : 2.2e6) * delay);
                 const previous = isAccelerator ? accelerators : multipliers;
                 const paid = curve.cost(previous);
-                const count = Math.max(previous, curve.affordable(addProductionLogs(paid, currency[0] - log(2))));
-                currency[0] = subtractLogs(currency[0], subtractLogs(curve.cost(count), paid));
+                const count = Math.max(previous, curve.affordable(addProductionLogs(paid, currency[0] - splitLog)));
+                if (!freeBuildings) currency[0] = subtractLogs(currency[0], subtractLogs(curve.cost(count), paid));
                 if (isAccelerator)
                     accelerators = count;
                 else

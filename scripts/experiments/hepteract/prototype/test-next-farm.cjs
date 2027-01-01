@@ -1,8 +1,51 @@
 const assert=require('node:assert/strict')
-const {nextFarm,imminentFinish,due,boundaries,nextSheetOrder,needsQuote,priceWaits,omegaOutOfReach}=require('../next-farm.cjs')
+const {nextFarm,incomeReview,imminentFinish,due,boundaries,nextSheetOrder,needsQuote,priceWaits,omegaOutOfReach}=require('../next-farm.cjs')
 const {splitWaits,priceBatches}=require('../timing-workers.cjs')
 const {payout}=require('../ascension-search.cjs')
 const farm={cleared:true,elapsed:20,stock:100,rate:10,pending:200,tau:1}
+{
+    const horizon=86400
+    const base=payout(farm,horizon)
+    const timing=output=>nextFarm(farm,{incomeHorizon:horizon,compareIncome:true,waits:[0],
+        preview:()=>[{spent:200,net:base-100,output,delay:1,steps:[{craft:'chronos',units:1}]}]})
+    assert.equal(timing().best.kind,'hold')
+    assert.equal(timing(NaN).best.kind,'hold')
+    assert.equal(timing(base).best.kind,'hold')
+    const result=timing(base+100)
+    assert.equal(result.best.reason,'purchase')
+    assert.equal(result.best.net,base-100)
+    assert.equal(result.best.targetStock,200)
+    assert.equal(result.modes.purchases.wait,0)
+}
+{
+    // A profitable opening can expire without crossing a budget threshold.
+    const incomeHorizon=86400
+    for (const tau of [1.01,1.03,1.1]) for (const age of [20,5582,96000]) {
+        const run={...farm,tau,stock:1e167,elapsed:age,rate:1e120,pending:(age*1e120)**tau}
+        const gain=t=>payout(run,t+incomeHorizon)-payout(run,t)
+        const best={kind:'reset',reason:'opening',wait:0}
+        for (const threshold of [5,60,61,3212,24551,86399,92000]) {
+            const net=run.pending+(gain(threshold-1)+gain(threshold))/2
+            assert.equal(incomeReview(run,{incomeHorizon,best:{...best,net}}),
+                Math.min(incomeHorizon,Math.max(60,threshold)))
+        }
+        const quote={incomeHorizon,best:{...best,net:run.pending+(gain(449)+gain(450))/2}}
+        for (const patch of [{wait:10},{reason:'purchase'},{reason:'C15'}])
+            assert.equal(incomeReview(run,{...quote,best:{...quote.best,...patch}}),undefined)
+        assert.equal(incomeReview(run,{incomeHorizon,best:{kind:'hold'}}),incomeHorizon)
+        assert.equal(incomeReview({...run,tau:1},quote),incomeHorizon)
+        const event=seconds=>({...run,at:12,bonus:{windows:[
+            {at:0,factor:1,rate:1},{at:seconds+12,factor:.4,rate:.9}
+        ]}})
+        assert.equal(incomeReview(event(3600),quote),undefined)
+        assert.equal(incomeReview(event(incomeHorizon+450),quote),undefined)
+        assert.equal(incomeReview(event(incomeHorizon+450.1),quote),450)
+        assert.equal(incomeReview(event(incomeHorizon*3),quote),450)
+        assert.equal(incomeReview(event(incomeHorizon*3),{incomeHorizon,best:{kind:'hold'}}),incomeHorizon)
+        assert.equal(incomeReview({...run,decay:{}},quote),undefined)
+        assert.equal(incomeReview(run,{best}),undefined)
+    }
+}
 {
     const {currentTiming}=require('../next-farm.cjs')
     const finish={kind:'finish',wait:13,goal:430}
@@ -326,6 +369,33 @@ assert.equal(invalid.best.kind,'finish')
 // The effective payback window shrinks as the next major upgrade
 // approaches. Its bank target remains distinct from the final rune.
 const {nextMilestone,remainingBill,netAt}=require('../planning-horizon.cjs')
+// A 24-second checkpoint window can expire well before the target.
+// The first bonus bank settles exactly on the horizon. Keep that one.
+{
+    const active={...farm,bonus:{origin:0,windows:[
+        {at:0,factor:1,rate:1,offset:0,bells:2},
+        {at:34,factor:.9,rate:1,offset:0,bells:1},
+        {at:35,factor:.8,rate:1,offset:0,bells:0}]}}
+    // A second expiry cue one second later would leave only 14s to
+    // catch both. A purchase first funded then remains a distinct quote.
+    assert.deepEqual(priceWaits(active,[600],80),[0,19,30])
+    const horizon=24,recovery=5,targets=[500,600]
+    const all=priceWaits(active,targets,80)
+    const waits=priceWaits(active,targets,80,horizon-recovery)
+    assert.deepEqual(all,[0,19,20,30])
+    assert.deepEqual(waits,[0,19])
+    assert.deepEqual(priceWaits(active,targets,80,-1),[])
+    const preview=wait=>{
+        const net=netAt({...farm,at:wait+recovery,elapsed:5,pending:300,rate:1,
+            actions:[{payout:payout(active,wait)}]},horizon)
+        return net==null?[]:[{delay:recovery,spent:0,net,steps:[]}]
+    }
+    const terms={goal:5000,compareIncome:true,incomeHorizon:horizon,
+        milestone:{wait:80,stock:1100,horizon},preview}
+    const result=nextFarm(active,{...terms,waits})
+    assert.equal(result.best.wait,19)
+    assert.deepEqual(result,nextFarm(active,{...terms,waits:all}))
+}
 const levels=Array(21).fill(0)
 const model={levels,goal:100000,limit:86400,forge:{unlocked:true,balance:2,unit:10,capacity:128},
     price:(id,n)=>n===0?112:null,units:(f,amount)=>amount-f.balance,

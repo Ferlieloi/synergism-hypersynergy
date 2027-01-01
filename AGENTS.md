@@ -5,7 +5,7 @@ work with; people named elsewhere (Shewchou, Ferlieloi) are the maintainers.
 
 ## Project
 
-**Live package version: 2.16.0.** At the start of each new chat, compare this version with package.json and check the branch against Live master before editing. If the checkout is behind or on an older feature branch, preserve local work and start from the latest Live master in a clean checkout. Update this version alongside both package files on every Live release.
+**Live package version: 2.16.1.** At the start of each new chat, compare this version with package.json and check the branch against Live master before editing. If the checkout is behind or on an older feature branch, preserve local work and start from the latest Live master in a clean checkout. Update this version alongside both package files on every Live release.
 
 HyperSynergism is an unofficial quality-of-life mod for the browser/Steam game [Synergism](https://synergism.cc/). It doesn't generally automate the game; opt-in Auto-Sing and bounded conveniences such as Auto-craft Orbs are exceptions.
 

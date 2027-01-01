@@ -10,7 +10,7 @@ import { corruptionCompletionCeilings, type C15ProductionModel, type CorruptionP
 import { createCorruptionProductionRun, corruptionProductionStats, type C15GameData } from './hs-corruption-production';
 import { createCorruptionGrowth, type CorruptionGrowthState } from './hs-corruption-growth';
 import { AchievementId } from '../../hs-core/gds/hs-gamedata-api-achievement';
-import { projectCorruptionTributes, type AscensionPayout } from './hs-corruption-snapshot';
+import { hasFreeBuildings, projectCorruptionTributes, type AscensionPayout } from './hs-corruption-snapshot';
 
 export const CORRUPTION_TARGETS = {
     cubes: 'Cubes', tesseracts: 'Tesseracts', hypercubes: 'Hypercubes',
@@ -151,10 +151,11 @@ export function buildC15ProductionModel(api: HSGameDataAPI, data: C15GameData, s
     const shardLog = shards.plus(1).log10();
     const c10TaxFactor = Math.log(1 + shardLog) / 300;
     const freeCrystalProducers = CRYSTAL_AUTOBUY_MILESTONES.map(milestone => baselineAPI.getLevelMilestone(milestone));
+    const freeBuildings = hasFreeBuildings(baselineAPI);
     return {
         completions: [...data.challengecompletions],
         createProductionRun: () => createCorruptionProductionRun({
-            data, stats: [], speedLog10: [],
+            data, freeBuildings, stats: [], speedLog10: [],
             freeCrystalProducers, constructionPenalty: 1, viscosity: 1,
             growth: onGrowth ? createCorruptionGrowth(api,data,0,calculateState,onGrowth) : undefined,
             recession: corruption.getChallenge15CorruptionEffect('recession'),
@@ -250,6 +251,7 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
     const hasOcteractCookie = target === 'octeracts' && (data.cubeUpgrades[70] ?? 0) > 0;
     const hasDivinePack = target === 'octeracts' && api.goldenQuark.actualGQUpgradeTotalLevels('divinePack') > 0;
     const freeCrystalProducers = CRYSTAL_AUTOBUY_MILESTONES.map(milestone => api.getLevelMilestone(milestone));
+    const freeBuildings = hasFreeBuildings(api);
     const startingCompletions = [0, 0, 0, 0, 0, 0, +(data.highestSingularityCount >= 4), +(data.highestSingularityCount >= 7),
         +(data.highestSingularityCount >= 10) + 4 * +(data.highestSingularityCount >= 15), +(data.highestSingularityCount >= 20), 0];
     const startingTotal = startingCompletions.reduce((total, n) => total + n, 0);
@@ -262,7 +264,7 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
                 .map((ceiling, i) => Math.min(ceiling, data.challengecompletions[i] ?? 0)) }
         : undefined;
     const createRun = (level: number, detailed: boolean) => createCorruptionProductionRun({
-        data, stats: detailed ? [] : scanInputs().stats, speedLog10: detailed ? [] : scanInputs().speedLog10,
+        data, freeBuildings, stats: detailed ? [] : scanInputs().stats, speedLog10: detailed ? [] : scanInputs().speedLog10,
         freeCrystalProducers,
         growth: detailed ? createCorruptionGrowth(api, data, level, calculateState, onGrowth, true, observeOfferings) : undefined,
         constructionPenalty: api.corruption.getCorruptionEffectNumber(level, 'construction'),

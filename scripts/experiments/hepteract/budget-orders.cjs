@@ -3,7 +3,7 @@
 // belong to this order only and don't read the Distributor's settings.
 const {combineQuotes}=require('./marginal-distribution.cjs')
 const {fillBudgets}=require('./adaptive-purchases.cjs')
-const {orbCost,orbOrder,withOrbs}=require('./orb-purchases.cjs')
+const {orbCost,orbOrder,surplusOrbs,withOrbs}=require('./orb-purchases.cjs')
 
 function recipe(steps,wallet) {
     const upgrades=[],units={}
@@ -141,8 +141,8 @@ function* quickFills(s,model) {
         const q=price({spend:{[k]:fill}})
         if (!q?.steps.length) continue
         yield q
-        const left=orbOrder(q.remaining,100)
-        if (left.orbs && perOrb>0) yield withOrbs(q,{...left,stock:w.stock-left.spent},perOrb)
+        const left=surplusOrbs(w.stock,q)
+        if (left.orbs && perOrb>0) yield withOrbs(q,left,perOrb)
     }
 }
 module.exports={recipe,repriceOrders,quickOrders,quickFills}

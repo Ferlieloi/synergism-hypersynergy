@@ -127,9 +127,9 @@ for (const outcome of ['immediate','interim','distant','sheetOnly','hybrid','err
     verifyPlatonic(true,outcome)
 }
 
-// A first red reward must displace the wait state even when its value is
+// A first reward must displace the wait state even when its value is
 // too small to change the bank. Later ticks use the usual thresholds.
-for (const early of [false,true]) {
+for (const early of [false,true]) for (const bars of [true,false]) {
     const jobs=[],updates=[]
     const {createAdaptivePlanner}=load({listen(){},spawn(_,data){
         const job={data,terminate(){this.stopped=true},once(){},on(name,fn){if (name==='message') this.reply=fn}}
@@ -138,7 +138,7 @@ for (const early of [false,true]) {
     }})
     const planner=createAdaptivePlanner({onUpdate:q=>updates.push(q)})
     const s={ants:{toggles:{}},singularityCount:289,ascensionCounterReal:0,ascensionCounterRealReal:5,
-        insideSingularityChallenge:true,singularityChallenges:{barDependence:{enabled:true,completions:2}},
+        insideSingularityChallenge:bars,singularityChallenges:{barDependence:{enabled:bars,completions:2}},
         currentChallenge:{ascension:0},challengecompletions:{10:120},corruptions:{used:55},wowAbyssals:1e30}
     planner.observe(s,0)
     const wait={stage:'timing',timing:{policy:'hybrid',best:{kind:'hold'}},targets:[]}
@@ -160,6 +160,124 @@ for (const early of [false,true]) {
     planner.observe(s,2)
     assert.equal(jobs.length,2)
     assert.equal(updates.at(-1).timing.best.kind,'reset')
+    planner.cancel()
+}
+
+// Zero corruption on the offering farm can leave an empty wallet. Ask
+// for a viable destination once and never submit it as an actual purchase.
+{
+    const jobs=[]
+    const {createAdaptivePlanner}=load({listen(){},spawn(_,data){
+        const job={data,terminate(){},on(name,fn){if (name==='message') this.reply=fn}}
+        jobs.push(job)
+        return job
+    }})
+    const planner=createAdaptivePlanner()
+    const farm={ants:{toggles:{}},singularityCount:20,ascensionCounterReal:60,
+        currentChallenge:{ascension:0},challengecompletions:{10:1},corruptions:{used:0},wowAbyssals:0}
+    planner.observe({...farm,corruptions:{used:4}},0)
+    assert.equal(jobs.length,0)
+    planner.observe(farm,0)
+    assert.equal(jobs[0].data.pending,0)
+    assert.ok(!jobs[0].data.settle)
+    jobs[0].reply({stage:'timing',timing:{best:{kind:'reset',reason:'resume',targetStock:0}},targets:[]})
+    jobs[0].reply({stage:'done'})
+    planner.observe(farm,0)
+    assert.equal(jobs.length,1)
+    planner.cancel()
+}
+
+// A post-rune bank can hide an entire day's production. The old opening
+// stays actionable until review. Obsolete worker replies cannot restore it.
+{
+    const jobs=[],updates=[]
+    const {createAdaptivePlanner}=load({listen(){},spawn(_,data){
+        const job={data,terminate(){this.stopped=true},once(){},on(name,fn){if (name==='message') this.reply=fn}}
+        jobs.push(job)
+        return job
+    }})
+    const planner=createAdaptivePlanner({onUpdate:q=>updates.push(q)})
+    const read=age=>planner.observe({ants:{toggles:{}},singularityCount:292,runeLevels:{6:1},
+        ascensionCounterReal:age,ascensionCounterRealReal:age,currentChallenge:{ascension:0},
+        challengecompletions:{10:150},corruptions:{used:135},wowAbyssals:1e167},age*1e151)
+    const timing=(best,reviewAfter)=>({stage:'timing',timing:{policy:'hybrid',reviewAfter,best},targets:[]})
+    const early=timing({kind:'reset',reason:'opening',targetStock:0},3500)
+    read(18)
+    jobs[0].reply(early)
+    assert.equal(read(3517).reached,true)
+    assert.equal(jobs.length,1)
+    assert.equal(read(3518).reached,false)
+    assert.equal(jobs[0].stopped,true)
+    assert.equal(jobs.length,2)
+    jobs[0].reply(early)
+    assert.equal(updates.at(-1).stage,'repriceTiming')
+    jobs[1].reply(timing({kind:'hold'},86400))
+    jobs[1].reply({stage:'done'})
+    assert.equal(read(3518+86399).reached,false)
+    assert.equal(jobs.length,2)
+    read(3518+86400)
+    assert.equal(jobs.length,3)
+    planner.cancel()
+}
+
+// Reprice ordinary openings as an event enters the horizon. An explicit
+// collect-before-expiry target stays on screen, even for overlapping bells.
+for (const bonus of [undefined,{at:15000,until:99999999}]) for (const boundary of [120,86400]) {
+    const jobs=[],updates=[]
+    const {createAdaptivePlanner}=load({listen(){},spawn(_,data){
+        const job={data,terminate(){this.stopped=true},on(name,fn){if (name==='message') this.reply=fn}}
+        jobs.push(job)
+        return job
+    }})
+    const planner=createAdaptivePlanner({onUpdate:q=>updates.push(q)})
+    const read=age=>planner.observe({ants:{toggles:{}},singularityCount:292,runeLevels:{6:1},
+        ascensionCounterReal:age,ascensionCounterRealReal:age,currentChallenge:{ascension:0},
+        hsBonusClock:{origin:age*1000,stages:[{at:0},{at:boundary+20-age}]},
+        challengecompletions:{10:150},corruptions:{used:135},wowAbyssals:1e167},age*1e151)
+    read(19)
+    const best={kind:'reset',reason:'opening',targetStock:0,bonus}
+    jobs[0].reply({stage:'timing',timing:{policy:'hybrid',best},targets:[]})
+    jobs[0].reply({stage:'done'})
+    assert.equal(read(20).reached,true)
+    assert.equal(jobs.length,bonus?1:2)
+    if (!bonus) {
+        jobs[1].reply({stage:'timing',timing:{policy:'hybrid',best:{kind:'hold'}},targets:[]})
+        assert.equal(read(21).reached,false)
+    }
+    planner.cancel()
+}
+
+// A previously useful opening loses its advantage when both the live
+// wallet and elapsed farm put the bill inside one recovery. An order
+// with an actual purchase keeps its original comparison.
+for (const reason of ['opening','purchase']) {
+    let reply
+    const updates=[]
+    const {createAdaptivePlanner}=load({listen(){},spawn(){
+        return {terminate(){},on(name,fn){if (name==='message') reply=fn}}
+    }})
+    const planner=createAdaptivePlanner({onUpdate:q=>updates.push(q)})
+    const farm={ants:{toggles:{}},singularityCount:20,ascensionCounterReal:20,
+        currentChallenge:{ascension:0},challengecompletions:{10:1},corruptions:{used:4},wowAbyssals:100}
+    planner.observe(farm,200)
+    const best={kind:'reset',reason,goal:430,targetStock:300,stock:300,wait:0,delay:5,rebuild:6}
+    const finish={kind:'finish',goal:430,targetStock:430,wait:13}
+    reply({stage:'timing',timing:{policy:'hybrid',best,finish},targets:[430]})
+    assert.equal(updates[0].bell,true)
+    planner.observe({...farm,ascensionCounterReal:21},215)
+    planner.observe({...farm,ascensionCounterReal:22},219)
+    assert.equal(updates.length,1)
+    planner.observe({...farm,ascensionCounterReal:23},240)
+    const opening=reason==='opening'
+    assert.equal(updates.length,opening?2:1)
+    assert.equal(updates.at(-1).timing.best.kind,opening?'finish':'reset')
+    if (opening) {
+        assert.equal(updates.at(-1).bell,false)
+        assert.equal(updates.at(-1).reached,false)
+        assert.equal(updates.at(-1).elapsed,20)
+    }
+    planner.observe({...farm,ascensionCounterReal:24},241)
+    assert.equal(updates.length,opening?2:1)
     planner.cancel()
 }
 

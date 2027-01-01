@@ -24,14 +24,16 @@ export function c13Recovery(highest: number) {
 }
 export type AdviceAction = {
     action: 'buy';
+    dailyOrbs?: boolean;
     steps?: PurchaseStep[];
     spent?: number;
     remaining?: number;
-} | { action: 'buy AOAG' } | { action: 'push'; afterPushLevel?: number } | ChallengeVisit;
+} | { action: 'buy AOAG' } | { action: 'push'; afterPushLevel?: number; longC9?: boolean } | ChallengeVisit;
 export type AscensionTarget = {
     kind: 'finish' | 'funded' | 'hold' | 'reset';
     goal?: number | null;
     targetStock?: number;
+    bonus?: { at: number; until: number; bells: number; drop: number; flexible?: boolean };
     wait?: number;
     steps?: PurchaseStep[];
     rows?: string[];
@@ -76,9 +78,13 @@ export function adviceStamp(p: GameData, loadouts?: unknown, dailyOrder = false)
     const key = JSON.stringify([wallet, p.challenge15Exponent, [11,12,13,14].map(i => p.challengecompletions[i]),
         p.corruptions.used, p.ants.toggles, p.autoOpenCubes, p.openCubes, p.autoOpenTesseracts,
         p.openTesseracts, p.autoOpenHypercubes, p.openHypercubes, p.autoOpenPlatonicsCubes, p.openPlatonicsCubes]);
+    // Count openings separately from building purchases and the advice key.
+    // This lets Smart open finish a hold without repricing it.
+    const opened = [p.cubeOpenedDaily, p.tesseractOpenedDaily, p.hypercubeOpenedDaily, p.platonicCubeOpenedDaily].join('/');
     // A C10-free reset can preserve both the count and timer. Only an ascension or
     // a save load replaces this array. Building purchases mutate its entries in place.
-    return { key, wallet, count: p.ascensionCount, elapsed: farmElapsed(p), cleared: p.challengecompletions[10] > 0,
+    const elapsed = farmElapsed(p);
+    return { key, wallet, opened, count: p.ascensionCount, elapsed, credit: elapsed - p.ascensionCounterRealReal, cleared: p.challengecompletions[10] > 0,
         run: p.particleBuildings };
 }
 
@@ -96,22 +102,24 @@ export function adviceTransition(previous: Stamp | undefined, now: Stamp) {
 // transfer a manual reset's authorisation to a new run or a different wallet.
 export function sameBank(previous: Stamp | undefined, now: Stamp) {
     return !!previous && previous.run === now.run && !previous.cleared && !now.cleared && previous.count === now.count
-        && previous.elapsed <= now.elapsed + 1e-8 && previous.wallet === now.wallet;
+        && previous.elapsed <= now.elapsed + 1e-8 && previous.wallet === now.wallet && previous.opened === now.opened;
 }
 
-export function targetReached(plan: AscensionTarget, bank: number, elapsedSinceQuote = 0) {
+export function targetReached(plan: AscensionTarget, bank: number, elapsedSinceQuote = 0, now = Date.now()) {
     if (plan.kind === 'funded') return true;
     if (plan.goal != null && Number.isFinite(plan.goal) && bank >= plan.goal) return true;
     // EX7 can pass its maximum between samples and never reach the quoted wallet again.
     if (plan.kind !== 'reset') return false;
+    if (plan.bonus && (now < plan.bonus.at || now >= plan.bonus.until)) return false;
     return bank >= (plan.targetStock ?? Infinity)
         || (plan.reason === 'peak' && elapsedSinceQuote + 1e-8 >= (plan.wait ?? Infinity));
 }
 
 // Cubes.ts spends on automatic upgrades before the player can buy PU20.
 // Only forecast the late-game case with the earlier rows already complete
-// (including the three extra levels from upgrade 57). The next row starts
-// at 1e100. Leave other wallets on the usual actual-receipt check.
+// (including the three extra levels from upgrade 57). When Cookies 5
+// is unlocked, 71–75 must also be capped. CU70 and 76–80 all cost
+// at least 1e100. Leave other wallets on the actual-receipt check.
 const through67 = [
     13, 10, 5, 1, 1, 1, 1, 1, 1, 1,
     13, 10, 1, 10, 10, 10, 5, 1, 1, 1,
@@ -122,27 +130,68 @@ const through67 = [
     100, 1, 1, 1, 1, 1, 1
 ];
 
-export function autoUpgradeShortfall(p: GameData, payout: number, cost: number) {
-    const bank = Number(p.wowCubes) + payout;
-    if (!(p.autoCubeUpgradesToggle && !p.autoPlatonicUpgradesToggle && p.highestSingularityCount >= 50 &&
-        payout > 0 && cost > 0 && bank >= cost && bank < 1e100)) return false;
+const cookies5BelowLimit = [1, 1, 5, 1, 30];
+
+const spent68 = (n: number) => 1e40 * ((n * (n + 1)) / 2) ** 2;
+
+function knownCosts(p: GameData, cookies5: boolean) {
     const u = p.cubeUpgrades;
-    if ((u[69] !== 0 && u[69] !== 1) || !through67.every((n, i) => u[i + 1] === n)) return false;
+    return p.autoCubeUpgradesToggle && !p.autoPlatonicUpgradesToggle && p.highestSingularityCount >= 50
+        && (!cookies5 || cookies5BelowLimit.every((n, i) => u[71 + i] === n))
+        && (u[69] === 0 || u[69] === 1) && through67.every((n, i) => u[i + 1] === n);
+}
+
+// Share of a payout interval left usable for PU20 after the native autobuyer.
+// For each possible CU68 level the bank grows until the next level is paid.
+// CU69 costs more than any single level, so it only jumps to the front
+// when the initial bulk quote exceeds its price. A capped CU68 can also
+// leave enough to pay CU69 second. Both cases shift the bank by 1e50.
+export function cubeWindowShare(p: GameData, lower: number, upper: number, cost: number) {
+    const held = Number(p.wowCubes);
+    if (!(lower > 0 && upper > lower && held >= 0 && upper + held < 1e100 && cost > 0
+        && p.cubeUpgradesBuyMaxToggle && knownCosts(p, true))) return 0;
+    const level = p.cubeUpgrades[68];
+    if (level == null || !Number.isInteger(level) || level < 0 || level > 1000) return 0;
+    const previous = spent68(level);
+    const lo = lower + held, hi = upper + held;
+    if (!(hi > lo)) return 0;
+    let switchAt = Infinity;
+    if (p.cubeUpgrades[69] === 0 && hi > 1e50) {
+        let n = level + 1;
+        while (n <= 1000 && spent68(n) - previous <= 1e50) n++;
+        switchAt = n <= 1000 ? spent68(n) - previous : spent68(1000) - previous + 1e50;
+    }
+    let funded = 0;
+    const span = (start: number, end: number, a: number, b: number) =>
+        Math.max(0, Math.min(end, b) - Math.max(start + cost, a));
+    for (let n = level; n <= 1000; n++) {
+        const start = spent68(n) - previous;
+        if (start >= hi) break;
+        const end = n === 1000 ? Infinity : spent68(n + 1) - previous;
+        funded += span(start, end, lo, Math.min(hi, switchAt));
+        if (switchAt < hi) funded += span(start, end, Math.max(lo, switchAt) - 1e50, hi - 1e50);
+    }
+    return Math.min(1, funded / (hi - lo));
+}
+
+export function autoUpgradeShortfall(p: GameData, payout: number, cost: number, cookies5 = false) {
+    const bank = Number(p.wowCubes) + payout;
+    if (!(payout > 0 && cost > 0 && bank >= cost && bank < 1e100 && knownCosts(p, cookies5))) return false;
+    const u = p.cubeUpgrades;
     const level = u[68];
     const buy69 = u[69] === 0;
     if (level == null || !(level >= 0 && level <= 1000 && Number.isInteger(level))) return false;
     // calculateCubicSumData buys up to the affordable level. Without
     // Buy Max the game only acts when it can complete this upgrade.
-    const spent = (n: number) => 1e40 * ((n * (n + 1)) / 2) ** 2;
     const price68 = (cubes: number) => {
         if (level === 1000) return Infinity;
-        const root = Math.pow((spent(level) + cubes) / 1e40, .5);
+        const root = Math.pow((spent68(level) + cubes) / 1e40, .5);
         const end = Math.min(1000, Math.floor((Math.sqrt(1 + 8 * root) - 1) / 2));
         if (!p.cubeUpgradesBuyMaxToggle && end < 1000) return Infinity;
         // At a floating-point boundary the game can quote the next cost
         // even when the quadratic still rounds to the current level.
         if (end <= level) return 1e40 * (level + 1) ** 3;
-        return spent(end) - spent(level);
+        return spent68(end) - spent68(level);
     };
     // Sort once on the initial prices, then re-quote after the first debit.
     const first = price68(bank);
@@ -296,6 +345,27 @@ export function craftBatches(steps: PurchaseStep[]): CraftBatch[] {
     }
     flush();
     return batches;
+}
+
+// The Orb craft queues a native daily check. If it can start Auto Warp,
+// its 25 Powder debit may interrupt a later P4 material wait. Keep every
+// forge and PU in order and each Orb batch intact. Never move an Orb
+// across a conversion upgrade or the final PU20 purchase.
+export function warpSafeBatches(batches: CraftBatch[], powder: number, automaticFraction: number): CraftBatch[] {
+    if (!(powder < 25 && automaticFraction > 0)) return batches;
+    const orbs = (b: CraftBatch) => 'key' in b && b.key === 'orbs';
+    const last = batches.findLastIndex(b => 'upgrade' in b && b.upgrade >= 17 && b.upgrade <= 19);
+    const first = batches.findIndex(orbs);
+    if (first < 0 || last <= first || batches.some(b => 'upgrade' in b && b.upgrade === 20)) return batches;
+    const prefix = batches.slice(0, last + 1);
+    const orb = prefix[first];
+    // Even the base yield leaves enough to absorb the scheduled debit.
+    if (!('key' in orb) || powder + .01 * automaticFraction * orb.units >= 25025) return batches;
+    if (prefix.slice(first).some(b => 'upgrade' in b && b.upgrade === 16)) return batches;
+    // Keep an eligible reset for zero-corruption offerings before the
+    // first affected level. The deferred craft can restore farming.
+    if (!prefix.slice(0, first).some(b => 'key' in b)) return batches;
+    return [...prefix.filter(b => !orbs(b)), ...prefix.filter(orbs), ...batches.slice(last + 1)];
 }
 
 // Reset.ts floors the allotted hepteracts before dividing by the unit cost.

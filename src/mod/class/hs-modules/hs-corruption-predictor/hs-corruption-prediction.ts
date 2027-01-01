@@ -75,27 +75,42 @@ function affordable(model: CorruptionPredictionModel, challenge: number, amountL
 }
 
 export function predictCorruptionLevel(model: CorruptionPredictionModel, level: number, resolution = 1,
-    detailed = false): CorruptionPrediction {
+    detailed = false, visits?: readonly number[], interval = 0.25, extraC9 = 0): CorruptionPrediction {
     if (!Number.isInteger(resolution) || resolution < 1 || resolution > 16) throw new Error('Unsupported prediction resolution');
+    if (!(interval > 0) || !Number.isFinite(interval) || !Number.isFinite(extraC9) || extraC9 < 0)
+        throw new Error('Unsupported prediction interval');
     const completions = model.startingCompletions ? [...model.startingCompletions] : new Array<number>(11).fill(0);
     const highest = [...completions];
     const run = (detailed ? model.createDetailedProductionRun ?? model.createProductionRun : model.createProductionRun)(level);
     const completionsPerTick = model.completionsPerTick ?? Infinity;
     const challengeCompletionsPerTick = model.singleCompletionPerTick ? 1 : completionsPerTick;
-    const sweep = Number.isFinite(completionsPerTick) ? LIMITED_COMPLETION_SWEEP : CORRUPTION_SWEEP;
+    const sweep = visits ?? (Number.isFinite(completionsPerTick) ? LIMITED_COMPLETION_SWEEP : CORRUPTION_SWEEP);
     let pass = 0;
-    for (const duration of sweep) {
+    for (const budget of sweep) {
         pass++;
         for (let challenge = 1; challenge <= 10; challenge++) {
+            // The post-AOAG adviser can test a single longer C9. Keep the
+            // standalone search and all the other challenge budgets intact.
+            const duration = challenge === 9 && pass === sweep.length ? budget + extraC9 : budget;
             let elapsed = 0;
             if (completions[challenge] < model.caps[challenge]) {
                 const reincarnation = challenge >= 6 && model.autoTranscension !== undefined;
                 run.enter(challenge);
                 if (reincarnation) completions.fill(0, 1, 6);
                 let lastResetAt = 0;
+                let nearUpgrade = false;
                 while (elapsed < duration && completions[challenge] < model.caps[challenge]) {
                     const previousElapsed = elapsed;
-                    const step = elapsed - lastResetAt < 1 ? STARTUP_TICK_SECONDS : 0.25;
+                    // Buying coin upgrade 13 can turn a stalled C9 into a full
+                    // clear in just a few ticks. Refine the remainder of this
+                    // visit when the balance comes within a factor of ten.
+                    const startup = elapsed - lastResetAt < 1;
+                    if (!startup && !nearUpgrade && detailed && challenge === 9 &&
+                        completions[9] <= 1 && completions[10] >= model.caps[10]) {
+                        const coins = run.amount(9);
+                        nearUpgrade = coins >= 124 && coins < 125;
+                    }
+                    const step = startup || nearUpgrade ? STARTUP_TICK_SECONDS : interval;
                     const seconds = Math.min(duration - elapsed, step / resolution);
                     run.advance(seconds, completions);
                     elapsed += seconds;
@@ -134,7 +149,7 @@ export function predictCorruptionLevel(model: CorruptionPredictionModel, level: 
             // A capped challenge spends the rest of its visit outside the challenge. Keep progressing between visits.
             let remaining = duration - elapsed + CORRUPTION_GAP_SECONDS;
             while (remaining > 1e-9) {
-                const seconds = Math.min(remaining, 0.25 / resolution);
+                const seconds = Math.min(remaining, interval / resolution);
                 // Try one manual sacrifice after each of the first two loops.
                 // Keep the last two passes uninterrupted for the final push.
                 run.advance(seconds, completions, model.manualSacrifices !== false && challenge === 10 && pass <= 2 && remaining - seconds <= 1e-9);

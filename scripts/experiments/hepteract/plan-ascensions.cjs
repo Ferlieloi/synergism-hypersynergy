@@ -5,8 +5,10 @@ const {greedyPlans,distributions} = require('./purchase-seeds.cjs')
 const {optimiseDistribution,describeDistribution,combineQuotes}=require('./marginal-distribution.cjs')
 const {orbCost,orbOrder,withOrbs,orbAlternatives,distributorQuote,blessingAlternatives}=require('./orb-purchases.cjs')
 const {build,readPlayer,yieldTurn}=require('./planner-platform.cjs')
+const {productionOrders,productionWinner,productionScore,reserveFor}=require('./post-production.cjs')
 const {MAX_WORKERS}=require('./timing-workers.cjs')
 const {plannerAPI}=require('./planner-api.cjs')
+const {bonusClock,period,earned,collection,deadlines,powderPrices}=require('./bonus-clock.cjs')
 const {mixedPurchases}=require('./mixed-purchases.cjs')
 const {fillBudgets} = require('./adaptive-purchases.cjs')
 const {purchasePrices,checkPrices}=require('./spending-loadout.cjs')
@@ -32,13 +34,14 @@ const manual = (t,api,s,wallet=t.readC15Wallet(api,s,t.forgePrice))=>t.prepareC1
 
 // The last leg uses the same expansion losses as the Platonic tooltip.
 // A paid quote, including the first actual rune level, is a separate check.
-function target(t,api,s,wallet) {
+function target(t,api,s,wallet,exact=false) {
     if (s.platonicUpgrades[20]) return 0
     const a=wallet.forge.abyss
     if (!a.unlocked) return Infinity
     const penalty=t.platonicPrice ?? api.createCalculationSnapshot(s).calculateSingularityDebuff('Platonic Costs')
     const cost=t.manualPlatonicPrice(20,0,penalty)
-    return t.hepteractUnitsToReach({...a,finalCapacity:a.capacity},cost.abyss)*a.unit
+    const estimate=t.hepteractUnitsToReach({...a,finalCapacity:a.capacity},cost.abyss)*a.unit
+    return exact && t.autoCraft?t.autoAbyssBill(a,cost.abyss,estimate):estimate
 }
 
 // Funding the Abyss bill does not necessarily fund the other materials.
@@ -242,9 +245,10 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     const challengeCubes=(s,rewards)=>t.settleCubes(s,rewards,autoOpen,
         !!input.hsManageCubes && input.hsChallengeCubes!==false,digitGain).next
     const reserveTrial=typeof HS_RESERVE_CANDIDATES==='undefined'?settings.reserveCandidates===true:HS_RESERVE_CANDIDATES
-    const reserveQuotes=(post || reserveTrial) && adaptive && !start.insideSingularityChallenge && autoOpen &&
+    const keepDigits=(post || reserveTrial) && !start.insideSingularityChallenge && autoOpen &&
         start.cubeUpgrades[63]>0 && start.highestSingularityCount>=10 &&
-        (input.hsManageCubes || start.autoOpenCubes && start.openCubes>0)?new WeakMap():null
+        (input.hsManageCubes || start.autoOpenCubes && start.openCubes>0)
+    const reserveQuotes=keepDigits && adaptive?new WeakMap():null
     const different=settings.spendingLoadout!=null
     if (different && (post || !settings.nextFarm && !settings.oneWallet))
         throw Error('A spending loadout requires pre-AOAG timing or one-wallet planning.')
@@ -265,7 +269,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     const initial=t.readC15Wallet(api,start,t.forgePrice)
     // After AOAG there is no remaining rune bill. Keep preparing budgets
     // without arming a zero-cost finish or converting the horizon into a target.
-    const cost=post?Infinity:target(t,api,start,initial)
+    const cost=post?Infinity:target(t,api,start,initial,true)
     if (!post && initial.stock>=cost) {
         if (settings.followUp) return {best:{actions:[]}}
         const result=fundedWallet(start,buyRune(t,api,start,0),settings)
@@ -288,6 +292,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     const timerAt=at=>decay?{singChallengeTimer:(start.singChallengeTimer??0)+at}:undefined
     const referencePayout=(farm,payout)=>decay?t.farmPayout(api,{...farm,...timerAt(0)}):payout
     const oneMind=api.goldenQuark.getGQUpgradeEffect('oneMind','unlocked')
+    const bonus=input.hsBonusClock?bonusClock(input,api.createCalculationSnapshot(start),oneMind):undefined
     const tau=api.goldenQuark.getGQUpgradeEffect('platonicTau','tauPower')
     // EX10 gives red-bar time in bursts. Use the idle tree's expected
     // rate for future seconds only. Never reprice time already collected.
@@ -295,6 +300,11 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     if (!(awardedRate>0 && Number.isFinite(awardedRate))) throw Error('No red bar income. Check your EX10 loadout and reactor routing.')
     const clock=s=>awardedRate*(oneMind?1e6:api.createCalculationSnapshot(s).calculateAscensionSpeedMult())
     const cleared=start.challengecompletions[10]>0
+    // At zero corruption a fresh wallet has no farming rate to price.
+    // Keep an already funded PU20 above, otherwise save until C10 can
+    // provide a destination. A purchase follow-up has its own recovery.
+    if (settings.oneWallet && !settings.followUp && !cleared && !start.corruptions.used)
+        return {...pricing,best:{actions:[]},warnings:[...warnings]}
     const recovery=5, rebuild=recovery+1
     if (settings.livePending!==undefined && (!settings.nextFarm || !Number.isFinite(settings.livePending) || settings.livePending<0))
         throw Error('A live payout requires a cleared timing snapshot.')
@@ -303,7 +313,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     // EX10 can clear C10 before the first red bar credits the clock.
     // A wallet can have funds before a collectible payout. Funded
     // upgrades were handled above. Wait for the first actual reward.
-    if (settings.nextFarm && cleared && start.singularityChallenges?.barDependence?.enabled &&
+    if (settings.nextFarm && cleared && start.corruptions.used && start.singularityChallenges?.barDependence?.enabled &&
         (settings.livePending??t.farmPayout(api,start))===0) {
         const best={kind:'hold'}
         return {...pricing,best:{actions:[]},elapsed:farmElapsed(start),pending:0,tau,
@@ -327,7 +337,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     }
     if (overtime && settings.nextFarm && (!lastPayout || !liveRate)) return overtimeFallback()
     if (settings.livePending>0 && Number.isFinite(cost)) {
-        const run={stock:initial.stock,pending:settings.livePending,elapsed:farmElapsed(start),cleared,tau,rate:liveRate,decay}
+        const run={stock:initial.stock,pending:settings.livePending,elapsed:farmElapsed(start),cleared,tau,rate:liveRate,decay,bonus}
         // Any intermediate investment first pays settlement and then
         // needs a new clear. Don't issue a provisional buy in that window.
         const earliest=requested==='hybrid' && !start.insideSingularityChallenge ? recovery+rebuild : recovery
@@ -344,16 +354,20 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         warnings.add('Shard precision lost on export. Reconstructed the production floor.')
     }
     const farmSeconds=60
-    // The offering farm can clear C10 with no hepteract reward. There is
-    // no payout to settle or price until the player changes corruption.
-    if (post && settings.nextFarm && !start.corruptions.used && settings.livePending===0) {
-        const {level,payout:gross}=await t.forecastFarm(api,rebuilt,farmSeconds)
-        const best=gross>0 && level>0
-            ?{kind:'reset',reason:'resume',level,wait:0,targetStock:initial.stock,stock:initial.stock}
-            :{kind:'hold'}
+    // At zero corruption C10 can be clear for an entire offering farm
+    // with nothing to collect. Do not treat held stock as a new reward.
+    // Elsewhere wait for a positive quote before pricing any reward reset.
+    if (settings.nextFarm && settings.livePending===0) {
+        let best={kind:'hold'}
+        if (!start.corruptions.used) {
+            const {level,payout:gross}=await t.forecastFarm(api,rebuilt,farmSeconds)
+            if (gross>0 && level>0)
+                best={kind:'reset',reason:'resume',level,wait:0,targetStock:initial.stock,stock:initial.stock}
+        }
         return {...pricing,best:{actions:[]},elapsed:farmElapsed(start),pending:0,tau,
             timing:{mode:settings.timingMode??'active',best,options:[best],modes:{active:best,purchases:best}},
-            blocked:best.kind==='hold'?'Rebuild challenges to resume farming.':undefined,warnings:[...warnings]}
+            blocked:best.kind==='hold'?(start.corruptions.used?'Waiting for a hepteract payout.':'Rebuild challenges to resume farming.'):undefined,
+            warnings:[...warnings]}
     }
     // Compare the same corruption, stripping the ascension timer and Tau.
     // Avoid treating a different challenge sweep as passive growth.
@@ -392,8 +406,10 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         const solve=require('./push-estimator.cjs').pushEstimator(t,api,base,reuse)
         const guesses=new Map()
         let planned
+        // Chronos affects the farm timer. The settled score key retains
+        // the growth correction flag and all C15-relevant balances.
         const keyFor=s=>JSON.stringify([s.challenge15Exponent,s.platonicUpgrades,blessingKey(s),
-            reuse?t.settledForgeKey(s,base.entry):
+            (reuse || post && adaptive)?t.settledForgeKey(s,base.entry):
                 Object.values(s.hepteracts).map(x=>[x.BAL,x.TIMES_CAP_EXTENDED])])
         const score=s=>{
             const key=keyFor(s)
@@ -472,11 +488,13 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     // Adaptive rows all start with the same record, PU16 and Orb
     // conversion upgrades. Price other contexts from their own snapshots.
     const powder=adaptive && t.immediatePowder(api.createCalculationSnapshot(start),start)
+    const instant=powderPrices(bonus,s=>adaptive && s.challenge15Exponent===start.challenge15Exponent
+        ?powder:t.immediatePowder(api.createCalculationSnapshot(s),s))
     const pricesOnly={
         apply,tau,
         wallet:s=>t.readC15Wallet(api,s,t.forgePrice),
         goal:(s,w)=>post?Infinity:target(t,api,s,w),
-        perOrb:s=>adaptive?powder:t.immediatePowder(api.createCalculationSnapshot(s),s),
+        perOrb:instant.perOrb,
         quote:(s,w)=>{
             const price=manual(t,api,s,w)
             return plan=>{
@@ -486,22 +504,38 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         },
     }
 
-    // The full allocation search already compares the community order.
-    // Give the timing preview and fresh wallet the same alternative,
-    // including the Orb debit and any unspent change.
-    const communityOrder=(s,w,complete=false)=>{
+    // The pre-rune reserve continuation needs just the community order.
+    const communityOrder=(s,w,full=false,weights,price,perOrb)=>{
         if (!(w.stock>0)) return
         try {
-            const plan=complete?state=>t.planHepteractDistribution(state,false):t.planHepteractDistribution
-            const q=distributorQuote(w,plan,manual(t,api,s,w),pricesOnly.perOrb(s),complete?6:3)
+            const plan=full?state=>t.planHepteractDistribution(state,false):t.planHepteractDistribution
+            const q=distributorQuote(w,plan,price??manual(t,api,s,w),perOrb??pricesOnly.perOrb(s),full?6:3,weights)
             if (q.steps.length) return q
         } catch (e) {if (!unavailable.test(e.message)) throw e}
+    }
+
+    // Price both mixes against the same wallet, Powder and forge prices.
+    // Use this for each timing preview and again with the real reward.
+    const postOrders=(s,w,settling=false)=>{
+        if (!(w.stock>0)) return {}
+        const price=manual(t,api,s,w),perOrb=pricesOnly.perOrb(s)
+        const quote=(weights,full=false)=>communityOrder(s,w,full,weights,price,perOrb)
+        const community=quote()
+        const focused=require('./post-reserve.cjs').focusedOrder(s,community,quote,perOrb,keepDigits)
+        // A partial expansion can spend much of the wallet restoring
+        // a previously full meter. Compare complete fills when settling.
+        let complete
+        if (settling && community && community.remaining<=w.stock*1e-12) {
+            const full=quote(undefined,true)
+            if (full?.steps.some(x=>x.craft)) complete=full
+        }
+        return {community,focused,complete}
     }
 
     // These orders need the actual wallet and price loadout, but no
     // farming estimate. The sheet still waits for the measured rates.
     const walletOrders=()=>{
-        let complete
+        const {community,complete,focused}=post?postOrders(start,initial,true):{}
         const {repriceOrders,quickOrders}=require('./budget-orders.cjs')
         const price=pricesOnly.quote(start,initial)
         const quick=[]
@@ -517,21 +551,13 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             quick.push([price({spend:{[k]:initial.stock}}),'solo'])
         if (initial.stock>=orbCost) quick.push([withOrbs(price({}),orbOrder(initial.stock,100),pricesOnly.perOrb(start)),'orbs'])
         if (post) {
-            const community=communityOrder(start,initial)
             if (community) quick.push([community,'community'])
-            // A partial expansion can spend much of the wallet restoring
-            // a previously full meter. Price complete fills with the
-            // doubled Orb share already compared on preview recipes.
-            if (community && community.remaining<=initial.stock*1e-12) {
-                const full=communityOrder(start,initial,true)
-                if (full?.steps.some(x=>x.craft)) complete=full
-            }
             if (adaptive.previewSteps?.length) {
                 const hint=require('./budget-orders.cjs').recipe(adaptive.previewSteps,initial)
                 for (const q of repriceOrders(start,pricesOnly,[hint])) quick.push([q,'preview'])
             }
         }
-        return {quick,complete,prepared:[...repriceOrders(start,pricesOnly,adaptive.orders??[])]}
+        return {quick,community,complete,focused,prepared:[...repriceOrders(start,pricesOnly,adaptive.orders??[])]}
     }
     const orders=adaptive && walletOrders()
     const probes={tried:0,hits:0}
@@ -546,6 +572,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         for (const [q] of orders.quick) hints.push(apply(start,q))
         for (const q of orders.prepared) hints.push(apply(start,q))
         if (orders.complete) hints.push(apply(start,orders.complete))
+        if (orders.focused) hints.push(apply(start,orders.focused))
     }
 
     // Omega changes both the ordinary challenge caps and the C15 control.
@@ -771,7 +798,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     // purchase wallet separate so no reference payout leaks into a branch.
     const rate=liveRate??farmRate(start)
     const pending=cleared?(settings.livePending??t.farmPayout(api,start)):Math.floor((rate*start.ascensionCounter/startSpeed)**tau)
-    const current={initialRun:true,at:0,tau,decay,elapsed:farmElapsed(start),awarded:start.ascensionCounterReal,cleared,stock:start.wowAbyssals,pending,
+    const current={initialRun:true,at:0,tau,decay,bonus,elapsed:farmElapsed(start),awarded:start.ascensionCounterReal,cleared,stock:start.wowAbyssals,pending,
         level:start.corruptions.used,rebuild:cleared?0:1,rate,s:start,actions:[],speed:startSpeed,counter:start.ascensionCounter}
     if (current.level===ordinaryRef.level && (!cleared ||
         farm.challengecompletions.every((n,i)=>n===start.challengecompletions[i]))) {
@@ -797,10 +824,11 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     // a missing secondary reference cannot justify an early final reset.
     const cap=settings.horizon??86400
     if (!(Number.isSafeInteger(cap)&&cap>=120)) throw Error('Invalid comparison window')
-    const recovered=(s,stock)=>({...s,wowAbyssals:stock,ascensionCounter:recovery*farmStats(s).speed,
-        ascensionCounterReal:recovery*awardedRate,ascensionCounterRealReal:recovery})
-    const advancedTimers=(run,seconds)=>({...timerAt(run.at+seconds),ascensionCounter:run.counter+seconds*run.speed,
-        ascensionCounterReal:(run.awarded??run.elapsed*awardedRate)+seconds*awardedRate,ascensionCounterRealReal:run.elapsed+seconds})
+    const recovered=(s,stock,at=0)=>({...s,wowAbyssals:stock,ascensionCounter:earned(bonus,at,recovery)*farmStats(s).speed,
+        ascensionCounterReal:earned(bonus,at,recovery,true)*awardedRate,ascensionCounterRealReal:recovery})
+    const advancedTimers=(run,seconds)=>({...timerAt(run.at+seconds),ascensionCounter:run.counter+earned(bonus,run.at,seconds)*run.speed,
+        ascensionCounterReal:(run.awarded??run.elapsed*awardedRate)+earned(bonus,run.at,seconds,true)*awardedRate,ascensionCounterRealReal:run.elapsed+seconds})
+    const outgoing=(s,at)=>t.outgoingCount(resetApi,s,bonus?period(bonus,at).count:1)
     const afterReset=(run,reset,wait)=>{
         const ref=run.rebuiltFarm??reference(run.s)
         const template=run.initialRun && cleared?rebuilt:run.elapsed+wait>=219 && ref.late?ref.late:ref.farm
@@ -809,12 +837,14 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         // The same conversion improves this terminal cube payout and the
         // ascension count. It is not part of today's spending inventory.
         if (run.dailyPowder!=null && wait>=minimum(run)) state.overfluxPowder=run.dailyPowder
-        const rewards=t.cubePayouts(resetApi,state)
+        const rewards=t.cubePayouts(resetApi,state,collection(run,wait))
         const {next,opened}=t.settleCubes(state,rewards,autoOpen,!!input.hsManageCubes,digitGain)
         const payment=reset.actions.at(-1)
         payment.cubePayout=rewards
         payment.opened=opened
-        const after=recovered({...run.s,...inventory(next),...timerAt(reset.at+recovery),ascensionCount:run.s.ascensionCount+t.outgoingCount(resetApi,state)},reset.stock)
+        const at=reset.at+recovery
+        const after=recovered({...run.s,...inventory(next),...timerAt(at),...instant.at?.(at),
+            ascensionCount:run.s.ascensionCount+outgoing(state,run.at+wait)},reset.stock,reset.at)
         if (autoOpen && input.hsManageCubes) rememberBank(after,t.settleCubes(state,rewards,false).next,t.settleCubes,digitGain)
         return after
     }
@@ -832,7 +862,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             for (let i=0;i<count;i++) {
                 const length=Math.floor(seconds*(i+1)/count)-Math.floor(seconds*i/count)
                 const {rate,speed}=farmStats(s)
-                const run={s,speed,rate,decay,counter:0,tau,pending:0,stock:s.wowAbyssals,at:decay?Math.floor(seconds*i/count):0,elapsed:0,
+                const run={s,speed,rate,decay,bonus,counter:0,tau,pending:0,stock:s.wowAbyssals,at:decay || bonus?Math.floor(seconds*i/count):0,elapsed:0,
                     level:ordinaryRef.level,growth:ordinaryRef.growth,actions:[]}
                 const reset=settle(run,length)
                 s=afterReset(run,reset,length)
@@ -854,7 +884,8 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     // An isolated late investment followed by years of unchanged production
     // is not a credible AOAG route. Replan as the target comes into range.
     const direct=when(current,cost,true)
-    const distant=Number.isFinite(cost) && direct>7*86400
+    const week=7*86400
+    const distant=Number.isFinite(cost) && direct>week
     // The last reset pays cubes as well as hepteracts. Check that real
     // projected bank before giving up on a direct rune comparison.
     if (missingCube(trial?.blocked) && !distant && Number.isSafeInteger(direct) && payout(current,direct)>0)
@@ -893,6 +924,9 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     }):undefined
     const horizon=lastDay?Math.max(cap,Math.ceil(input.hsDailySeconds)+1):milestone?.horizon??cap
     const bills=new Map()
+    // Retain the net estimate as a seed and an accounting result. Compare
+    // production over equal time, except for an explicit midnight order.
+    const production=post && requested==='hybrid' && !lastDay && !!(adaptive || settings.nextFarm)
     const valueAtHorizon=run=>{
         if (!milestone) return netAt(run,horizon)
         const owned=run.s.platonicUpgrades[milestone.id]
@@ -904,23 +938,50 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         }
         return netAt(run,horizon,milestone.stock-bills.get(key))
     }
-    let timed=!post && !!trial?.actions && !distant && !milestone
-    if (!post && !timed && !milestone) warnings.add((trial?.blocked??(decay && !Number.isFinite(direct)?'EX7 payout peaks below AOAG':distant?'Direct wait exceeds one week':'Abyss unavailable'))
-        +'. Using net income until AOAG can be timed.')
     // On ordinary runs without instant Powder, count one conversion
     // only when there is no intervening upgrade checkpoint. Price the
     // same midnight on both sides, including holding through it.
     const daily=(lastDay || checkpoints && !milestone && initial.forge.abyss.unlocked &&
         input.hsDailySeconds>0 && input.hsDailySeconds<Math.min(direct,horizon) &&
         !t.immediatePowder(api.createCalculationSnapshot(start),start)) &&
-        {horizon,delay:input.hsDailySeconds,perOrb:t.conversionPerOrb(api.createCalculationSnapshot(start),start)}
+        {horizon,delay:input.hsDailySeconds}
+    if (daily) {
+        const scale=bonus?period(bonus,daily.delay).powder:1
+        daily.conversion=s=>t.conversionPerOrb(api.createCalculationSnapshot(s),s)*scale
+        daily.perOrb=daily.conversion(start)
+    }
+    let timed=!post && !!trial?.actions && !distant && !milestone
+    // At the last checkpoint, check if an affordable distribution followed
+    // by one midnight can already reach PU20. This order only establishes
+    // feasibility. Every candidate competes on its own time to the bill.
+    const levels=start.platonicUpgrades
+    if (daily && checkpoints && distant && initial.forge.abyss.unlocked && daily.delay>30 && !input.autoWarpCheck &&
+        (!cleared || pending>0) && levels[15] && levels[17]>=20 && levels[19]>=50) {
+        const bank=cleared?afterReset(current,settle(current,0,true),0):start
+        const quote=communityOrder(bank,pricesOnly.wallet(bank))
+        if (quote) {
+            const s=pricesOnly.apply(bank,quote)
+            // This farm starts after the purchase. No accrued timers,
+            // growth curve or cube rewards from the outgoing farm carry over.
+            const ref=reference(s)
+            const run={s,stock:quote.remaining,tau,bonus,...farmStats(s),level:ref.level,growth:ref.growth,
+                actions:[],at:0,pending:0,counter:0,elapsed:0,awarded:0}
+            const goal=pricesOnly.goal(s,pricesOnly.wallet(s))
+            timed=require('./daily-powder.cjs').reachesAfterConversion(run,{...daily,horizon:week},goal,last)
+            if (timed) daily.horizon=week
+        }
+    }
+    if (!post && !timed && !milestone) warnings.add((trial?.blocked??(decay && !Number.isFinite(direct)?'EX7 payout peaks below AOAG':distant?'Direct wait exceeds one week':'Abyss unavailable'))
+        +'. Using net income until AOAG can be timed.')
     const projectDaily=run=>require('./daily-powder.cjs').dailyProjection(run,{...daily,
         goal:pricesOnly.goal(run.s,pricesOnly.wallet(run.s))})
     const evaluateFinish=(run,useTime)=>{
         const {at,actions}=run
         const projectedFarm=run.rebuiltFarm && {level:run.level,
             completions:run.rebuiltFarm.farm.challengecompletions.slice(1,11),
-            payout60:payout(run,60)}
+            ...(run.rebuiltFarm.settledAfter
+                ? {settledAfter:run.rebuiltFarm.settledAfter,settledPayout:payout(run,run.rebuiltFarm.settledAfter)}
+                : {payout60:payout(run,60)})}
         if (!useTime) {
             if (horizon-at<minimum(run)) return
             const wait=peakWait(run,horizon-at)
@@ -972,16 +1033,16 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         const exit={...base.hold,...effects(entry),challenge15Exponent:p.record,
             challengecompletions:[...p.completions.slice(0,11),...s.challengecompletions.slice(11)],
             ...advancedTimers(run,seconds)}
-        const rewards=t.cubePayouts(resetApi,exit)
+        const rewards=t.cubePayouts(resetApi,exit,collection(run,seconds))
         const next=challengeCubes(exit,rewards)
         const after={...s,...inventory(next),...timerAt(run.at+seconds),challenge15Exponent:p.record,
-            ascensionCount:s.ascensionCount+t.outgoingCount(resetApi,exit)}
+            ascensionCount:s.ascensionCount+outgoing(exit,run.at+seconds)}
         const {rate,speed}=farmStats(after)
         // A no-C10 exit preserves earned time. The EX10 wall clock
         // restarts even when no reward was paid on exit.
         const carry=!p.completions[10]
         const elapsed=carry && !s.singularityChallenges.barDependence.enabled ? run.elapsed+seconds : 0
-        const counter=carry?run.counter+seconds*speed:0
+        const counter=carry?run.counter+earned(bonus,run.at,seconds)*speed:0
         return {...run,s:after,exit,rate,growth:reference(after).growth,level:reference(after).level,rebuild:recovery,elapsed,
             awarded:carry?exit.ascensionCounterReal:0,counter,speed,at:run.at+seconds,
             pending:Math.floor((rate*counter/speed)**tau),actions:[...run.actions,
@@ -993,8 +1054,10 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     const addVisits=(pool,parallel=false)=>{
         if (!challengeRefs.size) return
         const pending=parallel?[]:undefined
-        const append=revisit=>{
-            pool.push(revisit)
+        const append=(revisit,direct)=>{
+            // C10 can re-clear before C15 entry, paying and restarting the clock.
+            // Don't give the final instant leg to the C15 exit a second time.
+            pool.push(direct)
             const pushed=push(revisit)
             if (pushed) pool.push(pushed)
         }
@@ -1032,14 +1095,25 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                 const revisit={...run,s,rate,speed,growth:ref.growth,level:ref.level,
                     at:run.at+seconds,elapsed:0,counter:0,awarded:0,pending:0,rebuild:recovery,
                     actions:[...run.actions,{action:'challenges',targets,instant,seconds,at:run.at,level:ref.level}]}
-                if (pending) pending.push([revisit,context(s).score.request(s)])
-                else append(revisit)
+                // Earlier clears pay on the next entry. A single visit with
+                // no C10 on entry also keeps the unclaimed settlement clock.
+                let direct=revisit
+                const tail=plan.finalSeconds
+                if (tail && speed>0) {
+                    const carry=targets.length===1 && !run.s.challengecompletions[10]
+                    const timers=advancedTimers({at:revisit.at-tail,speed,counter:carry?run.counter:0,
+                        elapsed:carry?run.elapsed:0,awarded:carry?run.awarded:0},tail)
+                    const {ascensionCounter:counter,ascensionCounterReal:awarded,ascensionCounterRealReal:elapsed}=timers
+                    direct={...revisit,s:{...s,...timers},elapsed,awarded,counter,pending:Math.floor((rate*counter/speed)**tau)}
+                }
+                if (pending) pending.push([revisit,direct,context(s).score.request(s)])
+                else append(revisit,direct)
             }
         }
         // Leaders are fixed. Start their independent simulations together
         // and preserve the original direct / pushed order even on ties.
-        if (pending?.length) return Promise.all(pending.map(([,job])=>job)).then(()=>{
-            for (const [revisit] of pending) append(revisit)
+        if (pending?.length) return Promise.all(pending.map(([,,job])=>job)).then(()=>{
+            for (const [revisit,direct] of pending) append(revisit,direct)
         })
     }
     // Isolate a preset comparison at a common supplied wallet. Only the
@@ -1098,7 +1172,8 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         const initialStats=farmStats(s)
         const beforeRate=first?prior.rate:initialStats.rate
         const elapsed=first?prior.elapsed:recovery
-        const pending=first?prior.pending:(beforeRate*recovery)**tau
+        const credited=first?0:earned(bonus,reset.at-recovery,recovery)
+        const pending=first?prior.pending:(beforeRate*credited)**tau
         const purchase=(q,seed)=>{
             stats.quotes++
             const next=apply(s,q)
@@ -1109,10 +1184,10 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                 reserveQuotes.set(actions.at(-1),q)
                 if (q.reserve) actions.at(-1).reserve=q.reserve
             }
-            const row={s:next,tau,decay,at:reset.at,actions,stock:q.remaining,rate:newRate,cleared:false,
+            const row={s:next,tau,decay,bonus,at:reset.at,actions,stock:q.remaining,rate:newRate,cleared:false,
                 growth:first?prior.growth:reference(next).growth,
-                level:first?prior.level:reference(next).level,elapsed,awarded:first?prior.awarded:undefined,
-                speed,rebuild:first?1:0,counter:first?prior.counter:initialStats.speed*elapsed,
+                level:first?prior.level:reference(next).level,elapsed,awarded:first?prior.awarded:bonus?s.ascensionCounterReal:undefined,
+                speed,rebuild:first?1:0,counter:first?prior.counter:initialStats.speed*credited,
                 // Prior timer units keep their original clock speed. At payout
                 // all units receive the new cube multiplier, including One Mind.
                 pending:Math.floor(pending*(newRate/beforeRate*initialStats.speed/speed)**tau)}
@@ -1122,7 +1197,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             const addQuote=(q,seed)=>{
                 if (reset.needsQuote && !reset.needsQuote(q.spent)) return []
                 const direct=purchase(q,seed)
-                return [direct,push(direct)].filter(Boolean)
+                return tryPush?[direct,push(direct)].filter(Boolean):[direct]
             }
             if (policy==='study') return addQuote
             const base=policy==='lite'?buy(s,reset,prior,tryPush,undefined,'sheet'):addQuote(quote({}))
@@ -1132,6 +1207,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         }
         if (policy!=='search' && !shortlist) {
             const hold=purchase(quote({}))
+            if (policy==='bank') return [hold]
             rows.push(hold)
             let last=[hold]
             if (tryPush) {
@@ -1144,7 +1220,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             const path=onPath && (policy==='hybrid' || (policy==='sheet' && settings.nextFarm))?[]:undefined
             let leading
             const options=sheetOptions(policy,post,settings.cheapFraction)
-            const parallelSheet=adaptive && forecast && policy==='sheet'
+            const parallelSheet=(adaptive || reset.parallelSheet) && forecast && policy==='sheet'
             function* priceRows() {
                 for (const step of sheetOrders(s,sheetModel,options)) {
                     if (step.truncated) {warnings.add('Stopped at 128 purchase rows in one wallet.');break}
@@ -1175,6 +1251,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                     }
                     yield comparison?.marginal
                 }
+                if (path?.length) onPath({stock:wallet.stock,rows:path})
             }
             // Let outstanding C15 results arrive between sheet rows. A
             // missing score is always computed synchronously on demand.
@@ -1186,7 +1263,6 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                 return rows
             })()
             for (const _ of priceRows()) { /* price synchronously */ }
-            if (path?.length) onPath({stock:wallet.stock,rows:path})
             const addShards=()=>{
                 // Add a paid alternative without displacing any sheet row.
                 const next=leading?apply(s,leading.q):s
@@ -1226,7 +1302,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                 : stop)
             if (result.screened && !shortlist) stats.screened++
             // Score the unmodified example only after the independent search.
-            const powderPerOrb=t.immediatePowder(api.createCalculationSnapshot(s),s)
+            const powderPerOrb=pricesOnly.perOrb(s)
             const example=distributorQuote(wallet,t.planHepteractDistribution,quote,powderPerOrb)
             const describe=r=>describeDistribution(wallet,r,tau)
             const reference=evaluate(example,'community')
@@ -1323,7 +1399,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         return [...keep,...extras]
     }
     if (settings.nextFarm) {
-        const {nextFarm,boundaries,nextSheetOrder,needsQuote,priceWaits,omegaOutOfReach}=require('./next-farm.cjs')
+        const {nextFarm,incomeReview,boundaries,nextSheetOrder,needsQuote,priceWaits,omegaOutOfReach}=require('./next-farm.cjs')
         const timedFarm=current
         const holding=daily?require('./daily-powder.cjs').dailyHold(timedFarm,daily):timedFarm
         const locked=!initial.forge.abyss.unlocked
@@ -1332,6 +1408,9 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         // fallback as live timing, preserving the real AOAG override.
         const income=locked || !Number.isSafeInteger(direct) || (adaptiveWindow && !timed)
         const deadline=lastDay?input.hsDailySeconds-30:milestone?.wait??(income?horizon:direct)
+        // A banked checkpoint can be much sooner than the uninterrupted
+        // farm's target. netAt still counts a bank settling on the horizon.
+        const grid=costs=>priceWaits(timedFarm,costs,deadline,income?horizon-recovery:undefined)
         const earliest=minimum(timedFarm)
         const available=initial.stock+payout(timedFarm,earliest)
         const project=wait=>{
@@ -1346,15 +1425,16 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             const first=early?row(earliest):undefined
             const timing=nextFarm(timedFarm,{holding,switchLoss:start.singularityChallenges.barDependence.enabled ? input.hsBarLoss : 0,
                 goal:post?undefined:locked?null:cost,incomeHorizon:horizon,milestone,
-                compareIncome:income,targets:early?[first?.need??first?.q?.spent]:targets,waits,
-                preview:early?wait=>preview(wait,'sheet'):offerAt,mode:settings.timingMode,window:settings.timingWindow,
+                compareIncome:income,targets,waits:early?grid([first?.need??first?.q?.spent]):waits,
+                preview:offerAt??(wait=>preview(wait,'sheet')),mode:settings.timingMode,window:settings.timingWindow,
                 firstRow:policy==='sheet' && !early?row:undefined})
             // The outgoing farm is locked. The ordinary search selects the
             // next reset's corruption before any new purchases or C15 push.
             if (timing.best.kind!=='finish') timing.best.level=ordinaryRef.level
             timing.policy=policy
+            if (post && !daily && policy==='hybrid') timing.reviewAfter=incomeReview(timedFarm,timing)
             return {...pricing,timing,stats:{...stats},elapsed:current.elapsed,pending:current.pending,tau,
-                warnings:[...warnings,post?`Comparing net hepteracts over ${horizon} seconds.`:locked?'Abyss locked. Comparing net earnings until the forge unlocks.':
+                warnings:[...warnings,production?`Comparing hepteract production over ${horizon} seconds.`:post?`Comparing net hepteracts over ${horizon} seconds.`:locked?'Abyss locked. Comparing net earnings until the forge unlocks.':
                     'Estimates time to fund Abyss. Recheck PU20 and rune requirements after banking.']}
         }
         const targets=requested==='sheet'?[]:
@@ -1371,7 +1451,27 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             // Income previews compare against the hold. A timed sheet
             // preview just takes the first affordable row, ignoring midnight.
             if (onSheet && !penalised && (!daily || income)) {
-                const early=timingReport('sheet',undefined,()=>row)
+                // Before pricing the full wait grid, idle farm workers can
+                // solve the next Challenge comparison alongside this row.
+                // Keep the ordinary order of rows, hints and tie breaks.
+                const nextPrice=row?.need??row?.q?.spent
+                const nextWait=bonus && nextPrice>current.stock?when(timedFarm,nextPrice):undefined
+                const banking=wait=>bonus && wait!==earliest && wait!==nextWait
+                // The first reply needs to know whether a free bank beats
+                // holding. Price every order at these later bonus windows
+                // in the full pass, without blocking on another sheet chain.
+                let prepared=bonus?wait=>preview(wait,banking(wait)?'bank':'sheet'):undefined
+                if (income && checkpoints && !daily && forecast && parallelism>=4 && available<cost) {
+                    const prices=new Map()
+                    for (const wait of grid([nextPrice])) {
+                        if (banking(wait)) continue
+                        const quote=pricePreview(wait,'sheet',true)
+                        quote.branches=await quote.branches
+                        prices.set(wait,[...preview(wait,'sheet',quote)])
+                    }
+                    prepared=wait=>prices.get(wait)??preview(wait,banking(wait)?'bank':'sheet')
+                }
+                const early=timingReport('sheet',prepared,()=>row)
                 // A price threshold alone cannot justify a second reset
                 // inside the settlement and C10 rebuild window.
                 if (!income && requested==='hybrid' && !start.insideSingularityChallenge)
@@ -1379,17 +1479,34 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                 onSheet(early)
             }
         }
-        function* preview(wait,method=requested) {
-            if (lastDay && wait>=deadline) return
+        function pricePreview(wait,method,parallelSheet=false) {
             const {after,ready}=project(wait)
-            ready.needsQuote=spent=>needsQuote(timedFarm,wait,spent)
-            const branches=buy(after,ready,null,true,undefined,method)
+            const deadlineWallet=bonus && deadlines(timedFarm).some(edge=>edge.wait===wait)
+            ready.needsQuote=spent=>deadlineWallet || needsQuote(timedFarm,wait,spent)
+            if (parallelSheet) ready.parallelSheet=true
+            return {after,ready,branches:buy(after,ready,null,true,undefined,method)}
+        }
+        function* preview(wait,method=requested,priced) {
+            if (lastDay && wait>=deadline) return
+            const {after,ready,branches}=priced??pricePreview(wait,method)
             if (method==='hybrid') branches.push(...buy(after,ready,null,true,undefined,'search'))
+            let focused,community
             if (post && method==='hybrid') {
-                const q=communityOrder(after,pricesOnly.wallet(after))
-                if (q) branches.push(...buy(after,ready,null,true,undefined,'study')(q,'community'))
+                const mixes=postOrders(after,pricesOnly.wallet(after))
+                focused=mixes.focused
+                community=mixes.community
+                if (mixes.community) branches.push(...buy(after,ready,null,true,undefined,'study')(mixes.community,'community'))
             }
-            addVisits(branches)
+            if (method!=='bank') addVisits(branches)
+            if (focused) branches.push(...buy(after,ready,null,true,undefined,'study')(focused,'focused'))
+            const bank=ready.stock
+            if (production && method==='hybrid' && bank>0) {
+                const add=buy(after,ready,null,true,undefined,'study')
+                const w=pricesOnly.wallet(after)
+                const gross=payout(branches[0],horizon-branches[0].at)
+                for (const q of productionOrders(after,w,pricesOnly,gross,{preview:true,community}))
+                    branches.push(...add(q,'marginal'))
+            }
             for (const branch of daily?branches.map(projectDaily):branches) {
                 const order=branch.actions.find(a=>a.action==='buy')
                 const offer={delay:branch.at-wait,push:!!branch.exit,spent:order?.spent??0,
@@ -1397,12 +1514,22 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                     steps:order?.steps??[],purchase:order?.seed??order?.order}
                 if (income) {
                     const net=valueAtHorizon(branch)
-                    if (net!=null) yield {...offer,net}
+                    if (net==null) continue
+                    if (production) {
+                        if (order && order.remaining<reserveFor(bank)) continue
+                        // The pending reward belongs to both sides. Only discount
+                        // the following farm for a near-tie on spending.
+                        const next=payout(branch,horizon-branch.at)
+                        const output=ready.actions[0].payout+productionScore(next,offer.spent,bank)
+                        yield {...offer,net,output}
+                    } else yield {...offer,net}
                     continue
                 }
                 const amount=target(t,api,branch.s,t.readC15Wallet(api,branch.s,t.forgePrice))
                 // Allow time for C10 to rebuild before crediting a payout.
-                const remaining=Math.max(rebuild,daily?minimum(branch):0,when({...branch,cleared:true},amount,true))
+                // An early crossing can be erased by an expiring event or
+                // EX7 overtime. Look within the collectible interval itself.
+                const remaining=when({...branch,rebuild:Math.max(rebuild,minimum(branch))},amount)
                 yield {...offer,remaining,rebuild,walletWait:when(branch,amount,true)}
             }
         }
@@ -1411,9 +1538,9 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         // Banking changes cubes, but cannot lower the fixed Abyss bill.
         const checkOmega=!batch && withRevisits && adaptiveWindow && omega && !start.insideSingularityChallenge &&
             !decay && !start.singularityChallenges.oneChallengeCap.enabled
-        const waits=lastDay || checkOmega || (!batch && parallelism>1 && requested!=='sheet')
-            ?priceWaits(timedFarm,targets,deadline):undefined
-        if (!checkOmega || waits.length) {
+        const waits=!batch && requested!=='sheet' && (income || lastDay || checkOmega || parallelism>1)
+            ?grid(targets):undefined
+        if (!waits || waits.length) {
             const skipOmega=checkOmega && omegaOutOfReach(timedFarm,waits,
                 remainingBill({id:15,level:1},0,initial.forge.abyss,price,t.hepteractUnitsToReach))
             await prepareVisits(skipOmega)
@@ -1457,14 +1584,20 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             // Use this farm's payout curve, cube openings and available
             // thresholds. A projected reset is only a source of candidates.
             onForecast({wallet:initial,targets,goal:cost,atBudget:budget=>{
+                // A speculative budget increment can exceed the bank cap.
+                if (budget>1e300) return
                 const wait=when(timedFarm,budget)
                 if (!Number.isFinite(wait) && decay) return
                 if (!Number.isFinite(wait)) throw Error('Unreachable preparation budget')
                 if (lastDay && wait+recovery>=deadline) return
+                // A different live bonus set invalidates these references.
+                if (bonus && wait+recovery>=bonus.windows[1].at) return
                 const {after}=project(wait)
                 const entry=original.base.entry
                 offerings??=quoteOfferings()
                 return {...entry,...effects(after),...timerAt(wait+recovery),ants:start.ants,offerings,
+                    ...(bonus?{hsBonusClock:{...input.hsBonusClock,origin:bonus.origin+(wait+recovery)*1000,
+                        stages:input.hsBonusClock.stages.map(w=>w.at?{...w,at:w.at-wait-recovery}:w)}}:{}),
                     ...(lastDay?{hsLastAscension:input.hsLastAscension,hsDailySeconds:input.hsDailySeconds-wait-recovery}:{}),
                     corruptions:{...entry.corruptions,used:start.corruptions.next??current.level},
                     currentChallenge:{ascension:0,transcension:0,reincarnation:0},
@@ -1485,8 +1618,9 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         const reset=settle(run,wait)
         const s=afterReset(run,reset,wait)
         const {rate,speed}=farmStats(s)
-        return {...reset,s,at:reset.at+recovery,tau,rate,speed,decay,elapsed:recovery,
-            pending:(rate*recovery)**tau,counter:recovery*speed,level:reference(s).level,
+        const credited=earned(bonus,reset.at,recovery)
+        return {...reset,s,at:reset.at+recovery,tau,rate,speed,decay,bonus,elapsed:recovery,
+            pending:(rate*credited)**tau,counter:credited*speed,awarded:s.ascensionCounterReal,level:reference(s).level,
             growth:reference(s).growth,cleared:false}
     }
     const preview=run=>finish(openingRun(run,minimum(run)))?.loss??Infinity
@@ -1506,7 +1640,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     // Once the player has actually reset, the chosen level is locked until
     // a push or another reset. Price the finalists at the level they will play,
     // with the paid balances, opened cubes and actual projected C15 record.
-    const recheck=async (run,fixedLevel,reuseGrowth=false)=>{
+    const recheck=async (run,fixedLevel,reuseGrowth=false,extraC9=0)=>{
         const {s,exit}=run
         const state=exit?{...exit,...effects(s),ascensionCount:exit.ascensionCount,
             currentChallenge:{ascension:0,transcension:0,reincarnation:0},
@@ -1515,16 +1649,22 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         let farm
         // Only a reset can change the active corruption. After a push, let
         // the stronger production compete at higher levels as well.
-        const result=await t.forecastFarm(api,state,farmSeconds,exit?fixedLevel:run.level,{onFarm:x=>{farm=x}})
+        const seconds=extraC9?t.SETTLED_FARM_SECONDS+extraC9:farmSeconds
+        const result=await t.forecastFarm(api,state,seconds,exit?fixedLevel:run.level,{extraC9,onFarm:x=>{farm=x}})
         const {level}=result
         const gross=referencePayout(farm,result.payout)
         if (!gross || !farm.challengecompletions[10]) return
         const ref={farm,level,clock:clock(farm),counter:farm.ascensionCounter-run.counter}
-        if (reuseGrowth) ref.growth=run.growth
+        // The long sweep already includes the late growth.
+        if (extraC9) {
+            ref.growth=1
+            ref.settledAfter=seconds
+        }
+        else if (reuseGrowth) ref.growth=run.growth
         else await calibrate(ref,state)
         // The carried clock was earned at the old speed. Keep its exact units.
         const unit=gross**(1/tau)/farm.ascensionCounter
-        const rate=unit*ref.counter/farmSeconds
+        const rate=unit*ref.counter/seconds
         const checked={...run,level,rebuiltFarm:ref,growth:ref.growth,rate,speed:ref.clock,
             pending:Math.floor((unit*run.counter)**tau)}
         return daily?require('./daily-powder.cjs').dailyRecheck(checked):checked
@@ -1635,16 +1775,35 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             const alternatives=require('./reserve-orders.cjs').reserveOrders(start,q,powder,post)
             return Array.from(alternatives,quote=>add(quote,'reserve')).flat()
         }
+        const focused=orders.focused?add(orders.focused,'focused'):[]
         if (post) {
             // Test the next unlocked level with the actual paid build and
             // C15 score. Keep the existing level and its direct alternative
             // if the neighbour loses. Reuse the shared late-growth estimate
             // to keep this to a single batch of 60-second rebuilds.
-            const leaders=postPushLeaders(pool,finish,t.corruptionMaxLevel(start),result.best)
+            const maxLevel=t.corruptionMaxLevel(start)
+            const leaders=postPushLeaders(pool,finish,maxLevel,result.best)
+            // Preserve a leading Chronos-heavy mix and its other forge purchases.
+            if (keepDigits && !lastDay && powder>0 && !focused.some(run=>finish(run)?.net>result.best.net)) {
+                const {marginalOrders}=require('./post-marginal.cjs')
+                let best=result.best.net,extra
+                for (const q of marginalOrders(start,initial,pricesOnly,result.best.actions.at(-1).payout)) {
+                    for (const run of add(q,'marginal')) {
+                        const net=finish(run)?.net
+                        if (net>best) {best=net;extra=run}
+                    }
+                }
+                if (extra) focused.push(extra)
+            }
+            for (const run of focused)
+                if (run.exit && run.level<maxLevel && finish(run)?.net>result.best.net) leaders.push(run)
             const higher=await Promise.all(leaders.map(run=>recheck(run,run.level+1,true)))
             for (const [i,checked] of higher.entries()) {
                 const old=leaders[i]
-                if (checked && finish(checked)?.net>finish(old).net) pool[pool.indexOf(old)]=checked
+                if (checked && finish(checked)?.net>finish(old).net) {
+                    const rows=focused.includes(old)?focused:pool
+                    rows[rows.indexOf(old)]=checked
+                }
             }
             if (leaders.length) result=search(pool,{finish,verify},{depth:0})
             result.rebuilt=leaders.length
@@ -1662,6 +1821,18 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                     result.rebuilt=leaders.length
                 }
             }
+            // Keep the original route through its own reserve decision.
+            // A new mix must beat that final net, including the Orb debit.
+            for (const run of focused) {
+                const value=finish(run)
+                if (!(value?.net>result.best.net)) continue
+                // A cheaper order can win on a single day but leave a slower farm.
+                if (run.actions[0].seed==='marginal' && (result.best.actions[0]?.seed==='focused' ||
+                    !(value.actions.at(-1).payout>=result.best.actions.at(-1).payout))) continue
+                result=search([run],{finish,verify},{depth:0})
+                result.rebuilt=leaders.length
+            }
+            pool.push(...focused)
         }
         // An observed ordinary sweep remains the control. Only a genuine
         // change of level justifies replacing the estimate for a push.
@@ -1680,6 +1851,39 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         let winner=pool.find(r=>r.actions.length===result.best.actions.findIndex(a=>a.action==='ascend') &&
             r.actions.every((a,i)=>a===result.best.actions[i]))
         if (!winner) throw Error('Missing adaptive winner')
+        // A no-spend push can clear the next level for free if C9 gets
+        // enough time to buy U13. Recheck only this recommendation, never
+        // use the longer sweep to justify an additional purchase.
+        if (post && !daily && !lastDay && !start.hsBonusClock && !start.insideSingularityChallenge &&
+            winner.exit && winner.actions.length===1 && winner.actions[0].action==='push' &&
+            result.best.net>0 && winner.level<t.corruptionMaxLevel(start)) {
+            const higher=await recheck(winner,winner.level+1,false,40)
+            const farm=higher?.rebuiltFarm.farm
+            const prior=reference(winner.s).farm.challengecompletions
+            const runs=(result.rebuilt??0)+1
+            if (farm && farm.challengecompletions[9]>=prior[9] && farm.challengecompletions[10]>=prior[10] &&
+                finish(higher)?.net>result.best.net*1.001) {
+                winner={...higher,actions:[{...winner.actions[0],longC9:true}]}
+                result=search([winner],{finish,verify},{depth:0})
+            }
+            result.rebuilt=runs
+        }
+        if (production && initial.stock>0) {
+            const base=winner.actions.find(a=>a.action==='buy')
+            const gross=result.best.actions.at(-1).payout
+            function* extra() {
+                const price=winner.exit?add:buy(start,current,current,false,undefined,'study')
+                for (const q of productionOrders(start,initial,pricesOnly,gross,{base,community:orders.community}))
+                    yield* price(q,'marginal')
+            }
+            const choice=productionWinner(winner,pool,finish,initial.stock,extra())
+            if (choice!==winner) {
+                winner=choice
+                const rebuilt=result.rebuilt
+                result=search([winner],{finish,verify},{depth:0})
+                result.rebuilt=rebuilt
+            }
+        }
         // Compare only the Orb part of the winning order. Keep the push
         // decision fixed now. A later push is optional and pays its full
         // time cost in the comparison, never in the executable order.
@@ -1710,24 +1914,31 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                 result=search([direct],{finish,verify},{depth:0})
             }
         }
-        if (!timed && !post && !decay && !milestone && !lastDay && winner.exit && winner.s.hsVisit && missingCube(trial?.blocked)) {
-            const visit=require('./optional-investment.cjs').afterVisits(winner,pool,{
-                price:()=>t.manualPlatonicPrice(20,0,t.platonicPrice),project:evaluateFinish,verify})
-            if (visit) {
-                timed=true
-                winner=visit
-                result=search([visit],{finish,verify},{depth:0})
+        if (!post && !decay && !milestone && !lastDay && winner.exit && winner.s.hsVisit &&
+            (timed || missingCube(trial?.blocked))) {
+            const {afterVisits,visitOpportunity}=require('./optional-investment.cjs')
+            const control={price:()=>t.manualPlatonicPrice(20,0,t.platonicPrice),project:evaluateFinish,verify}
+            const direct=!timed && afterVisits(winner,pool,control)
+            const option=direct?{visit:direct,direct:true}:await visitOpportunity(winner,pool,{
+                ...control,model:sheetModel,openingRun,communityOrder,farmStats,recovery,pushSeconds,recheck,
+                cubeShare:(...args)=>api.goldenQuark.actualGQUpgradeTotalLevels('cookies4')>0?t.cubeWindowShare(...args):0})
+            if (option) {
+                if (option.direct) timed=true
+                winner=option.visit
+                result=search([winner],{finish,verify},{depth:0})
             }
         }
         if (adaptive.audit) adaptive.audit(async ()=>{
             const checked=await recheck(winner)
             const actual=checked && verify(finish(checked))
             if (!actual) throw Error('Adaptive decision failed the full rebuild')
-            return {seconds:actual.seconds,net:actual.net,level:checked.level}
+            return {seconds:actual.seconds,net:actual.net,level:checked.level,
+                ...(production?{output:actual.actions.at(-1).payout}:{})}
         })
         warnings.add('Uses approximate farming estimates. Recheck the actual payment resources before spending.')
         const out=await reportResults([{policy:'adaptive',result}],pool[0],warnings)
-        return {...out,approximate:true,menu:{sheet:sheetRuns,quick:quickRuns,prepared:pool.length-sheetRuns-quickRuns}}
+        const quick=quickRuns+focused.length
+        return {...out,approximate:true,menu:{sheet:sheetRuns,quick,prepared:pool.length-sheetRuns-quick}}
     }
     const candidates=[]
     let checkedHold
@@ -1825,14 +2036,19 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                 return {...a,nextLevel:next?.level,requiredPayout}
             })
             const first=actions.find(a=>a.action==='ascend')
-            return {...rest,actions,nextAscension:first?.at??null,improvement:baseline?baseline.loss-loss:undefined}
+            const improvement=production && baseline
+                ? actions.at(-1).payout-baseline.actions.at(-1).payout
+                : baseline?baseline.loss-loss:undefined
+            return {...rest,actions,nextAscension:first?.at??null,improvement}
         }
         if (start.maxPlatToggle && result.best.actions.some(a=>a.steps?.some(step=>step.upgrade)))
             warnings.add('Turn off Buy Max for Platonic upgrades. The quoted steps buy one level each.')
         if (result.pushTimes) warnings.add('Push durations are an experiment. Short pushes can overestimate the record.')
         if (screen) warnings.add('Screening can skip further optimisation of much weaker spending plans without Omega.')
         if (!daily && (allocation || policy==='shortlist')) warnings.add('Only immediate Powder is credited. No daily conversion or Quark income is projected.')
-        warnings.add('Uses Platonic Tau and matched 60–219 s rebuilds. Later non-timer factors are held fixed. Similar runs reuse challenge and corruption estimates.')
+        warnings.add(result.best.projectedFarm?.settledAfter
+            ? 'The higher corruption assumes up to 60 s on the final C9 attempt in a 259 s rebuild.'
+            : 'Uses Platonic Tau and matched 60–219 s rebuilds. Later non-timer factors are held fixed. Similar runs reuse challenge and corruption estimates.')
         warnings.add('Assumes offerings and obtainium recover to the quoted budget after 5 s.')
         if (challengeRefs.size) warnings.add('Challenge targets assume active C10 attempts. Recheck after each visit.')
         const report=({ordinaryRef,pushedRef,projection})=>{
@@ -1843,7 +2059,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         const study=studyInputs && await require('./wallet-study.cjs').studyWallet({
             ...studyInputs,start,model:sheetModel,distribute:t.planHepteractDistribution,
             add:buy(start,current,current,true,undefined,'study'),finish,verify,recheck,describe})
-        return {...pricing,policy,study,milestone,objective:timed?'AOAG':'net hepteracts',horizon:timed?undefined:horizon,
+        return {...pricing,policy,study,milestone,objective:timed?'AOAG':production?'hepteract production':'net hepteracts',horizon:timed?undefined:horizon,
             timingRule:'Check the required payout before resetting. Requote purchases with the actual wallet.',
             antPolicy:start.ants.toggles.autoSacrificeEnabled?'restore saved automation after C15':'manual early sacrifices',
             best:describe(result.best),later:describe(result.later),fewer:describe(result.fewer),hold:describe(baseline),

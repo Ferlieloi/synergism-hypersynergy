@@ -1,6 +1,8 @@
 import { farmingMode, risksAutoOmega } from './hs-hepteract-exalt.cjs';
+import { bonusSnapshot } from './hs-hepteract-bonuses';
 import { workerOptions } from './hs-hepteract-workers.cjs';
 import type { GameData } from '../../../types/data-types/hs-player-savedata';
+import type { PlatonicUpgradeQuote } from '../../../types/hs-game-bridge';
 import source from 'hs-hepteract-worker-source';
 import { HSGlobal } from '../../hs-core/hs-global';
 import { HSLogger } from '../../hs-core/hs-logger';
@@ -15,8 +17,13 @@ import { OPENABLE_CUBES, cubeDigitGain, cubeSurplus, platonicOpeningThreshold, s
 import { formatDuration } from './hs-ascension-income';
 import { plannerProjection, plannerTrees, treePrices } from './hs-hepteract-loadouts';
 import { dailyResetDelay, reducerHelps, adviceStamp, adviceTransition, forgeLabel, purchaseLines, targetReached, warnCubeOpening, autoUpgradeShortfall,
-    craftBatches, executableOrder, immediateOrder, sameBank, purchaseTotals, type CraftBatch,
+    craftBatches, warpSafeBatches, executableOrder, immediateOrder, sameBank, purchaseTotals, type CraftBatch,
     remainingChallenges, c13Recovery, HSPlatonicShortage, type AdviceAction, type AdviceMessage, type ChallengeVisit, type PurchaseStep } from './hs-hepteract-advice';
+
+// Daily conversion follows the game's monotonic clock. Bell expiries
+// and the advisory countdown use wall time instead.
+const dailyClock = (timing = window.__HS_getQuarkEventTiming?.()) =>
+    Number.isFinite(timing?.now) ? timing!.now : Date.now();
 
 const amount = (n: number) => n >= 1e6 ? n.toExponential(3).replace('e+', 'e') : Math.floor(n).toLocaleString();
 const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '') => {
@@ -93,11 +100,13 @@ export class HSHepteractAdvisor {
     readonly #workers = node('select');
     readonly #workerLabel = node('label', 'Workers');
     readonly #status = node('span');
+    readonly #progress = node('div');
     readonly #auto = node('input');
     readonly #lastDay = node('input');
     readonly #dayLabel = node('label');
     #lastDayUntil?: number;
     #orderUntil?: number;
+    #quotedMidnight?: number;
     readonly #autoLabel = node('span', ' Auto-buy + Smart open');
     #openThisOrder = false;
     readonly #receipt = node('div');
@@ -116,7 +125,8 @@ export class HSHepteractAdvisor {
     readonly #quote = node('div');
     readonly #previous = node('div');
     readonly #checklist = node('div');
-    #route?: { visit: ChallengeVisit; push: boolean; level?: number; started: boolean };
+    #route?: { visit: ChallengeVisit; push: boolean; level?: number; started: boolean }
+        | { c9Level: number; started: boolean };
     readonly #farm = node('div');
     readonly #time = node('strong');
     readonly #preview = node('details');
@@ -130,6 +140,11 @@ export class HSHepteractAdvisor {
     #last?: ReturnType<typeof adviceStamp>;
     #target?: Extract<AdviceMessage, {stage:'timing'}>;
     #lastSent = 0;
+    #bonusKey?: string;
+    #eventClockOffset = 0;
+    #checkBonusAt = 0;
+    #timingFrom = 0;
+    #resetQuote?: { prices: ReturnType<typeof treePrices>; day?: number };
     #banked = 0;
     #pending = 0;
     #previewStock?: number;
@@ -178,6 +193,8 @@ export class HSHepteractAdvisor {
         this.#workerLabel.append(this.#workers);
         bar.append(this.#toggle, label, this.#dayLabel, this.#workerLabel, this.#refresh);
         this.#status.setAttribute('role', 'status');
+        this.#progress.className = 'hs-hept-progress';
+        this.#progress.setAttribute('role', 'status');
         this.#bank.className = 'hs-hept-bank';
         this.#receipt.className = 'hs-hept-receipt';
         this.#refresh.title = 'Refresh estimates using your configured loadouts';
@@ -207,16 +224,19 @@ export class HSHepteractAdvisor {
 
     #start() {
         this.#toggle.textContent = 'Stop optimiser';
-        const adviceOnly = HSGlobal.exposedPlayer?.singularityChallenges.limitedTime.enabled;
+        const disabled = HSGlobal.exposedPlayer?.singularityChallenges.limitedTime.enabled ? 'Advice only in EX7'
+            : (HSGlobal.exposedPlayer?.highestSingularityCount ?? 0) < 1 ? 'Auto-buy from S1'
+            : !window.__HS_PATCH_REPORT?.manualAscension || !window.__HS_runManualAscension ? 'Auto-buy needs the game patch'
+            : undefined;
         const unavailable = this.#openingUnavailable();
-        this.#autoLabel.textContent = !adviceOnly && unavailable ? ' Auto-buy (Smart open unavailable)' : ' Auto-buy + Smart open';
-        this.#auto.parentElement!.title = adviceOnly ? 'EX7 supports advice only.'
+        this.#autoLabel.textContent = disabled ? ' ' + disabled
+            : unavailable ? ' Auto-buy (Smart open unavailable)' : ' Auto-buy + Smart open';
+        this.#auto.parentElement!.title = disabled ? disabled + '.'
             : 'Use the full wallet after Ascend or Shift+A. ' + (unavailable ||
                 this.#openingScope()
                 + 'Keep each balance’s digits for Ambrosia and save toward the next digit when opening adds little.')
                 + ' Shares the Ratios reducer options. Swapping resets bar progress. Pauses Auto Challenge for crafting ascensions.';
-        this.#auto.disabled = !!adviceOnly || !window.__HS_PATCH_REPORT?.manualAscension || !window.__HS_runManualAscension
-            || (HSGlobal.exposedPlayer?.highestSingularityCount ?? 0) < 1;
+        this.#auto.disabled = !!disabled;
         this.#refresh.hidden = false;
         this.#workerLabel.hidden = true;
         this.#timer = window.setInterval(() => this.#check(), 250);
@@ -303,6 +323,9 @@ export class HSHepteractAdvisor {
             this.#openThisOrder = this.manageCubes;
             this.#resume = resume;
             this.#refresh.disabled = true;
+            // Ascending normally switches away from the Distributor.
+            this.#progress.textContent = 'Hepteract Auto-buy · Calculating…';
+            document.body.append(this.#progress);
         } else {
             resume?.();
             if (arm) this.skipped(this.#status.textContent || 'No banked payout.');
@@ -363,24 +386,26 @@ export class HSHepteractAdvisor {
     #openCubes(player: GameData) {
         const labels = { wowCubes: 'Cubes', wowTesseracts: 'Tesseracts', wowHypercubes: 'Hypercubes', wowPlatonicCubes: 'Platonics' };
         const opened: string[] = [], kept: string[] = [];
-        const api = HSModuleRegistry.getModule('HSGameDataAPI');
-        const gain = api ? cubeDigitGain(api.createCalculationSnapshot(player)) : 0;
-        for (const key of OPENABLE_CUBES) {
-            const stock = Number(player[key]);
-            const count = smartCubeCount(key, stock, player, gain);
-            if (!count) {
-                if (cubeSurplus(key, stock, player)) kept.push(labels[key]);
-                continue;
-            }
-            try {
+        let check = 'cube reserves';
+        try {
+            const api = HSModuleRegistry.getModule('HSGameDataAPI');
+            const gain = api ? cubeDigitGain(api.createCalculationSnapshot(player)) : 0;
+            for (const key of OPENABLE_CUBES) {
+                check = labels[key];
+                const stock = Number(player[key]);
+                const count = smartCubeCount(key, stock, player, gain);
+                if (!count) {
+                    if (cubeSurplus(key, stock, player)) kept.push(labels[key]);
+                    continue;
+                }
                 window.__HS_cubeOpeners![key].open(count);
                 if (Number(player[key]) !== stock - count) throw Error('Unexpected debit');
                 opened.push(labels[key] + ' ×' + amount(count));
-            } catch {
-                HSLogger.warn('Smart open stopped at ' + labels[key] + '.', 'HSHepteractDistributor');
-                const detail = [opened.length ? 'Opened ' + opened.join(' · ') : '', 'Check ' + labels[key]].filter(Boolean).join(' · ');
-                return { detail, interrupted: true };
             }
+        } catch (e) {
+            HSLogger.warn('Smart open stopped at ' + check + '. ' + escapeLogText(String(e)), 'HSHepteractDistributor');
+            const detail = [opened.length ? 'Opened ' + opened.join(' · ') : '', 'Check ' + check].filter(Boolean).join(' · ');
+            return { detail, interrupted: true };
         }
         const detail = [opened.length ? 'Opened ' + opened.join(' · ') : '',
             kept.length ? 'Saving for next digit · ' + kept.join(', ') : ''].filter(Boolean).join(' · ');
@@ -388,6 +413,7 @@ export class HSHepteractAdvisor {
     }
 
     #release() {
+        this.#progress.remove();
         this.#orderUntil = undefined;
         this.#openThisOrder = false;
         this.#pendingOrder = undefined;
@@ -406,9 +432,13 @@ export class HSHepteractAdvisor {
         if (detail) this.#receipt.append(node('div', detail));
     }
 
-    waitingForMaterials(id: number, offerings = false) {
-        this.#status.textContent = 'Waiting for ' + forgeLabel('PU' + id) + ' materials…'
-            + (offerings ? ' Sacrifice ants for offerings.' : '');
+    waitingForMaterials(id: number, { offerings, obtainium }: PlatonicUpgradeQuote['affordable']) {
+        const need = offerings ? 'Obtainium' : obtainium ? 'offerings' : 'offerings and Obtainium';
+        const message = forgeLabel('PU' + id) + ' · Waiting for ' + need + '…'
+            + (offerings ? '' : ' Sacrifice ants to help.');
+        if (this.#status.textContent === message) return;
+        this.#status.textContent = message;
+        this.#progress.textContent = 'Auto-buy · ' + message;
     }
 
     skipped(reason: string) {
@@ -418,10 +448,8 @@ export class HSHepteractAdvisor {
     }
 
     #clear(keepOpenOrder = false) {
-        this.#stopForecast();
-        this.#estimatedAt = undefined;
+        this.#stopForecast(true);
         this.#timingBusy = false;
-        this.#eta.textContent = '';
         // A manual order may have dozens of steps. Keep an expanded list
         // readable while the player follows it, clearly marked as historical.
         const open = this.#quote.querySelector('details[open]');
@@ -435,6 +463,7 @@ export class HSHepteractAdvisor {
         this.#openingThreshold = undefined;
         this.#finalPenalty = undefined;
         this.#epoch++;
+        this.#timingFrom = 0;
         this.#target = undefined;
         this.#bank.replaceChildren();
         this.#decision.replaceChildren();
@@ -445,6 +474,7 @@ export class HSHepteractAdvisor {
     }
 
     #pause(message: string) {
+        this.#orderUntil = undefined;
         if (this.#pendingOrder !== undefined) this.skipped(message || 'Optimiser stopped.');
         if (!this.#thread && !this.#last && this.#status.textContent === message) return;
         this.#thread?.terminate();
@@ -454,6 +484,8 @@ export class HSHepteractAdvisor {
         this.#boughtThisRun = false;
         this.#last = undefined;
         this.#lastSent = 0;
+        this.#bonusKey = undefined;
+        this.#eventClockOffset = 0;
         this.#clear();
         this.#status.textContent = message;
     }
@@ -488,9 +520,12 @@ export class HSHepteractAdvisor {
         thread.onerror = e => {
             if (this.#thread === thread) this.#fail(e.message || 'Optimiser worker unavailable.');
         };
-        thread.onmessage = ({ data }) => {
+        thread.onmessageerror = () => {
+            if (this.#thread === thread) this.#fail('Could not read optimiser reply.');
+        };
+        thread.onmessage = async ({ data }) => {
             if (this.#thread !== thread) return;
-            if (data.plannerError) return this.#fail(data.plannerError);
+            if (!data || data.plannerError) return this.#fail(data?.plannerError || 'Could not read optimiser reply.');
             if (data.stage === 'priority') {
                 if (data.epoch === this.#epoch) {
                     this.#timingBusy = data.busy;
@@ -498,13 +533,21 @@ export class HSHepteractAdvisor {
                 }
                 return;
             }
+            if (data.stage === 'timing' || data.stage === 'wallet' || data.stage === 'followUp') this.#checkBonusAt = 0;
             this.#check();
-            if (this.#thread === thread && this.#epoch === data.epoch) this.#show(data);
+            if (this.#thread !== thread || this.#epoch !== data.epoch) return;
+            if (data.stage === 'timing' && data.elapsed < this.#timingFrom) return;
+            try { await this.#show(data); }
+            catch (e) { if (this.#thread === thread) this.#fail(String(e)); }
         };
         return thread;
     }
 
-    #stopForecast() {
+    #stopForecast(forget = false) {
+        if (forget) {
+            this.#estimatedAt = undefined;
+            this.#eta.textContent = '';
+        }
         if (!this.#forecast) return;
         this.#forecast.terminate();
         this.#forecast = undefined;
@@ -531,6 +574,9 @@ export class HSHepteractAdvisor {
                 event.preventDefault();
                 if (worker === this.#forecast) finish('AOAG estimate unavailable');
             };
+            worker.onmessageerror = () => {
+                if (worker === this.#forecast) finish('AOAG estimate unavailable');
+            };
             worker.onmessage = ({ data }) => {
                 if (worker !== this.#forecast) return;
                 if (!Number.isFinite(data?.seconds)) return finish('AOAG estimate unavailable');
@@ -553,6 +599,18 @@ export class HSHepteractAdvisor {
         const route = this.#route;
         if (!route) return;
         const active = p.currentChallenge.ascension;
+        if ('c9Level' in route) {
+            // Entering C15 clears the purchase quote. Keep its one manual
+            // instruction until the actual post-challenge state takes over.
+            if (active === 15) route.started = true;
+            else if (active || this.#saveOnly || route.started &&
+                (p.corruptions.used !== route.c9Level || p.challengecompletions[9] > 1)) return this.#forgetRoute();
+            if (route.started) {
+                const text = (active === 15 ? 'Set corruption ' + route.c9Level + ' before exiting · ' : '') + 'Allow up to 60s for C9';
+                if (this.#checklist.textContent !== text) this.#checklist.textContent = text;
+            }
+            return;
+        }
         if (active === 15 || this.#saveOnly) return this.#forgetRoute();
         const targets = remainingChallenges(route.visit, p.challengecompletions);
         if (route.visit.targets.some(t => t.id === active) || targets.length < route.visit.targets.length)
@@ -607,10 +665,12 @@ export class HSHepteractAdvisor {
         if (!p.challengecompletions[11] || !api.calculateChallenge15Reward('hepteractsUnlocked'))
             return this.#fail('Unlock hepteracts first.');
         const time = Date.now();
-        const delay = dailyResetDelay(p, time);
+        const eventTime = window.__HS_getQuarkEventTiming?.();
+        const calendar = dailyClock(eventTime);
+        const delay = dailyResetDelay(p, calendar);
         const noInstant = api.quarkShop?.getShopUpgradeEffects?.('powderAuto', 'automaticPowderFraction') === 0;
         const until = noInstant && delay && delay > 30 && !p.singularityChallenges.limitedTime.enabled
-            ? Math.round(time + delay * 1000) : undefined;
+            ? Math.round(calendar + delay * 1000) : undefined;
         this.#dayLabel.hidden = !noInstant;
         this.#lastDay.disabled = !until || this.#pendingOrder !== undefined;
         this.#dayLabel.title = p.autoWarpCheck ? 'Unavailable with Auto Warp.'
@@ -622,10 +682,13 @@ export class HSHepteractAdvisor {
             this.#pause('Updating…');
         }
         this.#lastDayUntil = this.#lastDay.checked ? until : undefined;
+        if (this.#orderUntil && this.#orderUntil !== until) this.#pause('Daily conversion changed.');
         if (p.currentChallenge.ascension) {
             this.#pause('Paused during the ascension challenge.');
             return this.#updateRoute(p);
         }
+        // A C9 clear can leave the wallet and the C10 stamp unchanged.
+        if (this.#route && 'c9Level' in this.#route && this.#route.started) this.#updateRoute(p);
         if (!post && p.platonicUpgrades[20]) {
             this.#forgetRoute();
             this.#saveOnly = true;
@@ -655,48 +718,84 @@ export class HSHepteractAdvisor {
             return this.#updateRoute(p);
         }
         const trees = plannerTrees(p);
-        const now = adviceStamp(p, trees, armed ? lastReward && !!this.#lastDayUntil : !!this.#orderUntil);
+        // Expire the one-use quote even when the player is buying by hand.
+        // Only a pending Auto-buy can give a worker reply spending authority.
+        if (lastReward) this.#orderUntil = this.#lastDayUntil;
+        else if (armed || this.#pendingOrder === undefined && p.challengecompletions[10]) this.#orderUntil = undefined;
+        const now = adviceStamp(p, trees, !!this.#orderUntil);
         const previous = this.#last;
         const transition = adviceTransition(previous, now);
-        const changed = transition.changed || followUp && !this.#thread;
-        const settle = !followUp && transition.settle;
+        let changed = transition.changed || followUp && !this.#thread;
         if (this.#pendingOrder !== undefined) {
-            if (this.#orderUntil && this.#orderUntil !== until) return this.#pause('Daily conversion changed.');
+            if (!this.autoBuy) return this.#pause('Auto-buy disabled.');
             // Keep the original reset quote while passive rune levels recover.
             if (previous?.run !== now.run) return this.#pause('Ascension interrupted the order.');
-            if (sameBank(previous, now)) return;
-            this.skipped(now.cleared ? 'C10 already cleared again.' : 'Wallet, loadout or run changed.');
+            if (previous?.opened !== now.opened) return this.#pause('Cubes opened during pricing.');
+            if (sameBank(previous, now)) changed = false;
+            else {
+                this.skipped(now.cleared ? 'C10 already cleared again.' : 'Wallet, loadout or run changed.');
+                changed = true;
+            }
         }
         const firstClear = now.cleared && !previous?.cleared;
-        this.#last = now;
+        const added = now.cleared && previous?.cleared && now.credit - previous.credit > 1e-3;
+        if (this.#pendingOrder === undefined) this.#last = now;
+        const recent = !changed && !firstClear && !added && performance.now() - this.#lastSent < 1000;
+        // Poll unchanged wallets for extensions too. Always recheck a known
+        // expiry and any incoming decision before using the old quote.
+        // A backward wall-clock adjustment can leave the old poll far ahead.
+        if (!changed && time < this.#checkBonusAt && this.#checkBonusAt - time <= 1000) {
+            if (!now.cleared) return;
+            const target = this.#target?.best;
+            const atBill = target && this.#finalPenalty != null &&
+                (target.reason === 'materials' || target.goal != null && this.#pending + this.#banked >= target.goal);
+            if (recent && !atBill && !(this.#target && (target?.kind === 'finish' || target?.reason === 'peak') &&
+                this.#target.elapsed + (target.wait ?? 0) - now.elapsed <= 5)) return;
+        }
+        const context = api.getCalculationContext();
+        const bonus = bonusSnapshot(context, time, window.__HS_consumables?.HAPPY_HOUR_BELL, eventTime);
+        const clock = bonus.hsBonusClock;
+        this.#checkBonusAt = Math.min(time + 1000, clock ? clock.origin + clock.stages[1].at * 1000 : Infinity);
+        // Page and global deadlines are projected from the pinned game clock
+        // onto wall time. A clock adjustment can move them with the same stack.
+        const offset = clock?.stages[0].event && Number.isFinite(eventTime?.now) ? time - eventTime!.now : 0;
+        const stackChanged = this.#bonusKey !== clock?.key || Math.abs(offset - this.#eventClockOffset) > 1000;
+        if (changed || stackChanged) this.#eventClockOffset = offset;
+        this.#bonusKey = clock?.key;
+        const resetQuote = stackChanged && !changed && sameBank(previous, now) ? this.#resetQuote : undefined;
+        changed ||= stackChanged;
+        const settle = !followUp && changed && !now.cleared;
+        if (!changed && !now.cleared) return;
         if (changed) {
             this.#clear(previous?.count === now.count && previous.elapsed <= now.elapsed);
+            // Only a still-authorised, identical reset wallet can retry.
+            if (this.#pendingOrder !== undefined) this.#pendingOrder = this.#epoch;
             this.#updateRoute(p);
             if (followUp) this.#forgetRoute();
-            this.#status.textContent = followUp ? 'Checking challenges…' : settle ? 'Calculating purchases…' : 'Calculating…';
+            this.#status.textContent = followUp ? 'Checking challenges…' : settle ? 'Calculating purchases…'
+                : stackChanged && !transition.changed ? 'Updating bonuses…' : 'Calculating…';
+        } else if (added) {
+            // Keep the worker's compatible budgets. Reject queued timings
+            // until the worker has observed the credited timer.
+            this.#timingFrom = now.elapsed;
+            this.#show({ stage: 'repriceTiming' });
         }
-        const betweenSamples = !changed && !firstClear && performance.now() - this.#lastSent < 1000;
-        if (!changed && !now.cleared) return;
-        // Check the exact payout every panel tick near the finish, without
-        // sending extra snapshots or starting another search.
-        const target = this.#target?.best;
-        const atBill = target && this.#finalPenalty != null &&
-            (target.reason === 'materials' || target.goal != null && this.#pending + this.#banked >= target.goal);
-        if (betweenSamples && !atBill && !(this.#target && (target?.kind === 'finish' || target?.reason === 'peak') &&
-            this.#target.elapsed + (target.wait ?? 0) - now.elapsed <= 5)) return;
         const hadPayout = this.#pending > 0;
         this.#banked = p.wowAbyssals;
         const payout = now.cleared ? window.__HS_calculateAscensionPayout() : undefined;
         const projection = plannerProjection(api, p, trees, now.cleared ? payout?.wowHepteracts ?? NaN : 0,
-            post && this.manageCubes ? payout?.wowPlatonicCubes : undefined);
+            post && this.manageCubes ? payout?.wowPlatonicCubes : undefined,
+            bonus.hsPlannerContext === context ? undefined : bonus.hsPlannerContext);
         this.#pending = projection.pending;
         // A projected loadout ratio is too imprecise at an upgrade boundary.
         // Only use the live ordinary-cube payout when the reward tree matches.
-        this.#finalPenalty = !post && now.cleared && p.highestSingularityCount >= 50 && p.autoCubeUpgradesToggle &&
-            !p.autoPlatonicUpgradesToggle && !p.singularityChallenges.limitedTime.enabled && p.cubeUpgrades[67] === 1 &&
-            ((p.cubeUpgrades[68] ?? 1000) < 1000 || !p.cubeUpgrades[69]) && window.__HS_PATCH_REPORT?.projectedPlatonicUpgradeQuote &&
+        const checkCubeWindow = !post && !!window.__HS_PATCH_REPORT?.projectedPlatonicUpgradeQuote &&
+            !!window.__HS_getPlatonicUpgradeQuote &&
             (!trees.cube || (Object.keys(p.ambrosiaUpgrades) as (keyof typeof p.ambrosiaUpgrades)[]).every(k =>
-                p.ambrosiaUpgrades[k]?.ambrosiaInvested === projection.fields.ambrosiaUpgrades[k]?.ambrosiaInvested))
+                p.ambrosiaUpgrades[k]?.ambrosiaInvested === projection.fields.ambrosiaUpgrades[k]?.ambrosiaInvested));
+        this.#finalPenalty = checkCubeWindow && now.cleared && p.highestSingularityCount >= 50 && p.autoCubeUpgradesToggle &&
+            !p.autoPlatonicUpgradesToggle && !p.singularityChallenges.limitedTime.enabled && p.cubeUpgrades[67] === 1 &&
+            ((p.cubeUpgrades[68] ?? 1000) < 1000 || !p.cubeUpgrades[69])
             ? projection.fields.hsSpendingPrices.platonic : undefined;
         this.#openingThreshold = post && this.manageCubes && this.#visible && !document.hidden
             ? platonicOpeningThreshold(p, projection.fields.hsPendingPlatonic) : undefined;
@@ -707,19 +806,24 @@ export class HSHepteractAdvisor {
         this.#updateBank();
         if (firstClear && !this.#target) this.#status.textContent = 'Calculating…';
         if (this.#target) this.#countdown(this.#target, payout?.wowCubes);
-        if (betweenSamples) return;
+        if (recent && !changed) return;
         this.#lastSent = performance.now();
-        if (now.cleared && !this.#pending && !this.#banked && !(post && !p.corruptions.used)) {
+        if (now.cleared && !this.#pending && !this.#banked && p.corruptions.used) {
             this.#status.textContent = 'Waiting for a hepteract payout.';
             return;
         }
-        this.#swap = projection.swap;
-        const lastDay = (now.cleared || lastReward) && !followUp ? this.#lastDayUntil : undefined;
-        if (armed) this.#orderUntil = lastDay;
-        const s = { ...snapshotCorruptionData(p), ...projection.fields, hsPlannerContext: api.getCalculationContext(),
+        // A later Horseshoe level can lower the live prices. Crafting
+        // ascensions spend at the original reset prices after rune removal.
+        if (resetQuote) projection.fields.hsSpendingPrices = resetQuote.prices;
+        else this.#swap = projection.swap;
+        const lastDay = resetQuote?.day ?? ((now.cleared || lastReward) && !followUp ? this.#lastDayUntil : undefined);
+        this.#resetQuote = settle ? { prices: projection.fields.hsSpendingPrices, day: lastDay } : undefined;
+        const s = { ...snapshotCorruptionData(p), ...projection.fields, ...bonus,
             hsDailySeconds: post && !lastDay ? undefined : delay, hsLastAscension: lastDay,
             hsAutoCraft: this.autoBuy, hsAssumePlatonicMaterials: true, hsManageCubes: this.manageCubes,
-            hsChallengeCubes: !!window.__HS_PATCH_REPORT?.challengeCubeOpening, hsOpenBanked: armed && this.manageCubes };
+            hsCheckCubeWindow: checkCubeWindow, hsChallengeCubes: !!window.__HS_PATCH_REPORT?.challengeCubeOpening,
+            hsOpenBanked: armed ? this.manageCubes : this.#openThisOrder };
+        if (settle) this.#quotedMidnight = until;
         (this.#thread ?? this.#openWorker()).postMessage({
             epoch: this.#epoch, s, reset: settle, followUp, pending: this.#pending, workers: Number(this.#workers.value)
         });
@@ -754,12 +858,17 @@ export class HSHepteractAdvisor {
             const change = current != null && current !== best.level ? current + ' → ' : '';
             this.#bank.append(metric('Next corruption', change + best.level));
         }
-        if (this.#post) this.#bank.append(metric('Goal', '24h net gain'));
+        if (this.#post) {
+            const goal = metric('Goal', this.#lastDay.checked ? 'Last buy before midnight' : 'Hepts/s over next 24h');
+            goal.title = 'Compares production from now, including time spent rebuilding. The 24h window does not set an ascension time. Includes redeemed Adds and active bells.';
+            this.#bank.append(goal);
+        }
         this.#bank.append(metric('Held', amount(this.#banked)));
         if (this.#last?.cleared) {
             this.#bank.append(metric('Payout', amount(this.#pending)), metric('Total', amount(this.#banked + this.#pending)));
             const target = funded ? best.goal : best?.targetStock;
-            if (target != null && target > 0) this.#bank.append(metric('Target', amount(target)));
+            if (target != null && target > 0 && best?.reason !== 'resume')
+                this.#bank.append(metric('Target', amount(target)));
         }
     }
 
@@ -767,13 +876,13 @@ export class HSHepteractAdvisor {
         const penalty = this.#finalPenalty;
         if (penalty == null) return false;
         const api = HSModuleRegistry.getModule('HSGameDataAPI');
-        if (!api || !(api.goldenQuark.actualGQUpgradeTotalLevels('cookies4') > 0) ||
-            api.goldenQuark.actualGQUpgradeTotalLevels('cookies5') > 0) return false;
+        if (!api || !(api.goldenQuark.actualGQUpgradeTotalLevels('cookies4') > 0)) return false;
+        const cookies5 = api.goldenQuark.actualGQUpgradeTotalLevels('cookies5') > 0;
         // A reply may describe an older sample. A few ticks can cross the
         // next upgrade cost and reverse readiness even as production rises.
         const cost = window.__HS_getPlatonicUpgradeQuote?.(20, penalty)?.costs.cubes;
         const cubes = pending ?? window.__HS_calculateAscensionPayout?.()?.wowCubes;
-        return cubes != null && cost != null && autoUpgradeShortfall(p, cubes, cost);
+        return cubes != null && cost != null && autoUpgradeShortfall(p, cubes, cost, cookies5);
     }
 
     #countdown(msg: Extract<AdviceMessage, {stage:'timing'}>, pendingCubes?: number) {
@@ -781,9 +890,11 @@ export class HSHepteractAdvisor {
         const { best } = msg;
         const bank = this.#banked + this.#pending;
         const elapsed = this.#last?.elapsed ?? 0;
-        const reached = targetReached(best, bank, elapsed - msg.elapsed);
-        const seconds = Math.ceil(msg.elapsed + (best.wait ?? 0) - elapsed);
+        const now = Date.now();
+        const reached = targetReached(best, bank, elapsed - msg.elapsed, now);
         const finish = best.goal != null && bank >= best.goal;
+        const bonus = !finish && !msg.blocked ? best.bonus : undefined;
+        const seconds = Math.ceil(bonus ? (bonus.at - now) / 1000 : msg.elapsed + (best.wait ?? 0) - elapsed);
         const player = HSGlobal.exposedPlayer;
         if (!this.manageCubes && player && warnCubeOpening(player, best, bank)) {
             this.#time.textContent = 'Before ascending, lower Cube auto-open below 100% to craft Abyss for AOAG.';
@@ -807,6 +918,9 @@ export class HSHepteractAdvisor {
             const score = challenge15Rewards.abyssHepteractUnlocked.requirement.toExponential().replace('e+', 'e');
             message = 'Abyss unlocks at C15 score ' + score;
         } else if (best.kind === 'hold') message = 'Keep farming';
+        else if (bonus && now >= bonus.until) message = 'Updating bonuses…';
+        else if (bonus && reached) message = 'Ascend now for the ' + (bonus.bells ? 'bell' : 'event') + ' bonus';
+        else if (bonus?.flexible && seconds > 0) message = 'Ascend within ' + formatDuration(seconds);
         else if (reached) message = finish ? 'Ascend now to fund Abyss for AOAG'
             : best.reason === 'opening' && (HSGlobal.exposedPlayer?.highestSingularityCount ?? 0) >= 10
                 ? 'Ascend now for cube openings' : 'Ascend now';
@@ -818,7 +932,11 @@ export class HSHepteractAdvisor {
         const remaining = !reached && best.targetStock != null && best.targetStock > bank
             ? amount(best.targetStock - bank) + ' to target' : '';
         const early = msg.policy === 'sheet' && !finish ? 'Initial estimate' : '';
-        if (early || remaining) this.#decision.append(node('small', [early, remaining].filter(Boolean).join(' · ')));
+        if (bonus && now < bonus.until) {
+            const what = bonus.bells === 1 ? 'Bell ends' : bonus.bells ? 'Bells end' : 'Event ends';
+            const time = formatDuration(Math.ceil((bonus.until - now) / 1000));
+            this.#decision.append(node('small', what + ' in ' + time + ' · payout drops ' + (100 * bonus.drop).toFixed(1) + '%'));
+        } else if (early || remaining) this.#decision.append(node('small', [early, remaining].filter(Boolean).join(' · ')));
         else if (reached && best.kind === 'reset' && this.#openingThreshold && this.manageCubes) {
             const note = node('small', 'Fewer Platonics open at 1e' + this.#openingThreshold);
             note.title = 'Smart open keeps more Platonic Cubes at the next digit to preserve the Ambrosia bonus.';
@@ -832,7 +950,7 @@ export class HSHepteractAdvisor {
         const live = p && api && treePrices(api.createCalculationSnapshot(p));
         const order = p && msg.autoCraft && msg.forgePrice && msg.platonicPrice && immediateOrder(msg, p.wowAbyssals, msg.forgePrice);
         const until = this.#orderUntil;
-        const conversionValid = () => !until || Date.now() < until && !p?.autoWarpCheck &&
+        const conversionValid = () => !until || dailyClock() + 30_000 < until && !p?.autoWarpCheck &&
             api?.quarkShop.getShopUpgradeEffects('powderAuto', 'automaticPowderFraction') === 0;
         if (!conversionValid()) return this.skipped('Daily conversion changed.');
         if (!p || !api || !live || !order || !sameBank(this.#last, adviceStamp(p, plannerTrees(p), !!until))) {
@@ -842,9 +960,25 @@ export class HSHepteractAdvisor {
             this.#status.textContent = 'Waiting for C10.';
             return;
         }
+        // A building or Cube Upgrade may have spent part of the wallet.
+        // The game clamps Platonic Costs to at least 1. Check only that floor
+        // before crafting Abyss, as Horseshoe and reducers can lower the quote.
+        const read = window.__HS_getPlatonicUpgradeQuote;
+        if (read && window.__HS_PATCH_REPORT?.projectedPlatonicUpgradeQuote) {
+            for (const id of new Set(order.map(step => step.upgrade))) {
+                if (!id) continue;
+                const a = read(id, 1).affordable;
+                if (!a.cubes || !a.tesseracts || !a.hypercubes || !a.platonics)
+                    return this.skipped('Cube wallet changed before ' + forgeLabel('PU' + id) + '.');
+            }
+        }
+        // Keep the pause attached to the pending order until validation succeeds.
+        // If pricing throws, stopping the worker must still restore Auto Challenge.
+        this.#pendingOrder = undefined;
         this.#pause('Buying…');
         const epoch = this.#epoch;
         this.#buying = true;
+        this.#progress.textContent = 'Hepteract Auto-buy · Buying…';
         this.#refresh.disabled = true;
         const rows: CraftBatch[] = [];
         const revision = HSModuleRegistry.getModule('HSGameData')?.saveImportRevision;
@@ -860,6 +994,11 @@ export class HSHepteractAdvisor {
         let opened: { detail: string; interrupted: boolean } | undefined;
         try {
             batches = craftBatches(order);
+            if (p.autoWarpCheck && p.dayCheck && !p.dailyWarpActive && !p.platonicUpgrades[20]
+                && api.quarkShop.getShopUpgradeEffects('autoWarp', 'unlocked')) {
+                batches = warpSafeBatches(batches, p.overfluxPowder,
+                    api.quarkShop.getShopUpgradeEffects('powderAuto', 'automaticPowderFraction'));
+            }
             const mode = farmingMode(p);
             const quote = { forge: msg.forgePrice!, platonic: msg.platonicPrice! };
             const swap = reducerHelps(order, live, quote) ? this.#swap : undefined;
@@ -868,14 +1007,17 @@ export class HSHepteractAdvisor {
                 if (swap && !(applied = swap.apply())) throw Error('Could not load the reducer tree.');
                 const actual = swap ? treePrices(api.createCalculationSnapshot(p)) : live;
                 if (!executableOrder(msg, p.wowAbyssals, actual.forge, actual.platonic)) throw Error('Wallet or prices changed.');
-                await this.execute(batches, msg.forgePrice!, () => this.#epoch === epoch && this.autoBuy && conversionValid()
-                    && this.#post === (api.rune.getRuneLevelFromEXP('antiquities', getRuneEXP(p, 'antiquities')) > 0)
-                    && (!swap || swap.isApplied()) && !!mode && farmingMode(p) === mode && !risksAutoOmega(p)
-                    && !HSSettings.getSetting('hepteractDistributorOnAscension').isEnabled(), row => {
-                        rows.push(row);
-                        verifiedStock = p.wowAbyssals;
-                        this.#status.textContent = 'Buying… ' + rows.length + ' / ' + batches.length;
-                    });
+                await this.execute(batches, msg.forgePrice!, () => {
+                    if (!conversionValid()) throw Error('Daily conversion changed. Check the last purchase and farming corruption.');
+                    return this.#epoch === epoch && this.autoBuy && this.#post === (api.rune.getRuneLevelFromEXP('antiquities', getRuneEXP(p, 'antiquities')) > 0)
+                        && (!swap || swap.isApplied()) && !!mode && farmingMode(p) === mode && !risksAutoOmega(p)
+                        && !HSSettings.getSetting('hepteractDistributorOnAscension').isEnabled();
+                }, row => {
+                    rows.push(row);
+                    verifiedStock = p.wowAbyssals;
+                    this.#status.textContent = 'Buying… ' + rows.length + ' / ' + batches.length;
+                    this.#progress.textContent = 'Hepteract Auto-buy · ' + rows.length + ' / ' + batches.length;
+                });
             } finally {
                 if (swap && sameSettings() && (!applied || swap.isApplied()) && !swap.restore())
                     throw Error('Could not restore your Ambrosia loadout.');
@@ -921,7 +1063,11 @@ export class HSHepteractAdvisor {
             this.#route = { visit, push: !!push, level: push ? push.afterPushLevel : visit.level, started: false };
             showVisit(this.#quote, visit, !!push);
         }
-        if (push) this.#quote.append(node('strong', pushAdvice() + (push.afterPushLevel != null
+        if (push?.longC9 && push.afterPushLevel != null) {
+            this.#route = { c9Level: push.afterPushLevel, started: false };
+            this.#quote.append(node('strong', pushAdvice() + ' · Set corruption ' + push.afterPushLevel
+                + ' before exiting · Allow up to 60s for C9'));
+        } else if (push) this.#quote.append(node('strong', pushAdvice() + (push.afterPushLevel != null
             ? ' · Then use corruption ' + push.afterPushLevel : '')));
         if (msg.needsOfferings || msg.actions.some(a => a.action === 'buy AOAG'))
             this.#quote.append(node('div', msg.needsOfferings ? 'Set corruption to 0 and gather offerings for AOAG' : 'Buy AOAG'));
@@ -930,6 +1076,7 @@ export class HSHepteractAdvisor {
     #show(msg: AdviceMessage) {
         if (msg.stage === 'error') return this.#fail(msg.message);
         if (msg.stage === 'repriceTiming') {
+            this.#stopForecast(true);
             this.#target = undefined;
             this.#previewStock = undefined;
             this.#preview.hidden = true;
@@ -967,11 +1114,14 @@ export class HSHepteractAdvisor {
         box.replaceChildren();
         if (msg.stage === 'wallet') {
             const armed = this.#pendingOrder === this.#epoch && this.autoBuy;
-            this.#pendingOrder = undefined;
-            if (armed && !msg.blocked && msg.actions[0]?.action === 'buy') {
-                void this.#buy(msg);
-                return;
+            const first = msg.actions[0];
+            // The one-use setting is not the only source of a daily Orb order.
+            if (first?.action === 'buy' && first.dailyOrbs) {
+                if (!this.#quotedMidnight || dailyClock() + 30_000 >= this.#quotedMidnight)
+                    return this.#pause('Daily conversion changed.');
+                this.#orderUntil = this.#quotedMidnight;
             }
+            if (armed && !msg.blocked && msg.actions[0]?.action === 'buy') return this.#buy(msg);
             const buy = msg.actions.find(a => a.action === 'buy');
             if (armed) {
                 const p = HSGlobal.exposedPlayer;
@@ -996,11 +1146,15 @@ export class HSHepteractAdvisor {
             this.#status.textContent = '';
             this.#countdown(msg);
             const best = msg.best;
+            if (best.reason === 'resume') this.#quote.replaceChildren();
             this.#updateBank();
-            this.#time.title = msg.policy === 'sheet' ? 'Refining in the background.' : '';
-            if (best.kind === 'finish') this.#time.title = [this.#time.title, 'Reserve Abyss for AOAG.'].filter(Boolean).join(' ');
-            else if (best.steps?.length) appendOrder(box, best.steps, best.kind !== 'funded', scroll);
-            else if (best.rows?.length) box.append(node('div', best.rows.map(forgeLabel).join(' → ')));
+            const reason = msg.blocked ? '' : best.kind === 'finish' ? 'Reserve Abyss for AOAG.'
+                : this.#post && best.kind === 'hold' ? 'Continuing this run gives the highest estimated production over the next 24 hours.'
+                : best.bonus && !best.steps?.length && !best.rows?.length
+                    ? 'Collect the bonus and keep your hepteracts. Purchases are recalculated when you ascend.' : '';
+            this.#time.title = [msg.policy === 'sheet' && 'Refining in the background.', reason].filter(Boolean).join(' ');
+            if (best.kind !== 'finish' && best.steps?.length) appendOrder(box, best.steps, best.kind !== 'funded', scroll);
+            else if (best.kind !== 'finish' && best.rows?.length) box.append(node('div', best.rows.map(forgeLabel).join(' → ')));
 
             if (best.challenges) showVisit(box, best.challenges, !!best.push, true);
             if (best.push) box.append(node('div', pushAdvice(!best.challenges)));

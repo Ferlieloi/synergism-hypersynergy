@@ -11,7 +11,7 @@ const QUARK_UPGRADE_MAX_LEVELS: Record<string, number> = {
     offeringEX: 60, offeringAuto: 100, obtainiumEX: 60, obtainiumAuto: 100,
     instantChallenge: 1, antSpeed: 60, cashGrab: 60, shopTalisman: 1,
     seasonPass: 60, challengeExtension: 5, challengeTome: 15, cubeToQuark: 1,
-    shopPrimaryQuarkClock: 1,
+    shopPrimaryQuarkClock: 1, shopMindPalace: 1, shopFreeRuneLevels: 1,
     tesseractToQuark: 1, hypercubeToQuark: 1, seasonPass2: 100, seasonPass3: 100,
     chronometer: 60, infiniteAscent: 1, calculator: 5, calculator2: 12,
     calculator3: 10, calculator4: 10, calculator5: 100, calculator6: 100,
@@ -157,7 +157,7 @@ export class SynergismLevelHelper {
                     + Math.min(400, Math.floor(leaderboardELO / 150000))
             },
             singularityCount: () => {
-                const highestSing = this.#gameData?.highestSingularityCount ?? 0;
+                const highestSing = Math.min(300, this.#gameData?.highestSingularityCount ?? 0);
                 return 9 * highestSing
                     + 3 * Math.max(0, highestSing - 100)
                     + 3 * Math.max(0, highestSing - 200)

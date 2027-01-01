@@ -190,8 +190,8 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
         ? MIND_DIVISOR : snapshot.calculateAscensionSpeedMult();
     // The detailed run keeps achievement and account progression at the starting snapshot.
     snapshot.calculateSynergismLevel = () => levelReward;
-    const points = snapshot.achievement.sumEarnedAchievementPoints();
-    snapshot.achievement.sumEarnedAchievementPoints = () => points;
+    const points = snapshot.synergismLevel.calculateAchievementPoints();
+    snapshot.synergismLevel.calculateAchievementPoints = () => points;
     // During a C15 push the control can raise the record after any tick.
     if (!push) snapshot.calculateChallenge15Reward = fixedDuringGrowth(snapshot.calculateChallenge15Reward.bind(snapshot));
     snapshot.calculateHepteractEffective = fixedDuringGrowth(snapshot.calculateHepteractEffective);

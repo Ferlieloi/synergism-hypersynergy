@@ -227,6 +227,13 @@ async function main() {
     };
     const api = new HSGameDataAPI({ moduleName: 'HSGameDataAPI', context: 'HSGameDataAPI' });
     {
+        // Crystal production and the Mythos bonus use total AP, including progressive achievements.
+        const ctx = api.createCalculationSnapshot(data);
+        const total = ctx.synergismLevel.calculateAchievementPoints();
+        assert.ok(total > ctx.achievement.sumEarnedAchievementPoints());
+        assert.equal(runtime.exports.corruptionProductionStats(ctx, data).achievementPoints, total);
+    }
+    {
         const {farmPayout,snapshotPayout,readC15Wallet} = runtime.exports;
         const farm = {...fixture,ascendShards:'1e1000',overfluxPowder:0,ascensionCounter:120,ascensionCounterReal:60};
         api._updateGameData(farm);
