@@ -27,6 +27,62 @@
   ],
   "entries": [
     {
+      "id": "live-2.16.1a",
+      "version": "2.16.1a",
+      "channel": "live",
+      "repository": "Ferlieloi/synergism-hypersynergy",
+      "commit": "843f52fd5299da24ca47bb27392820c3e6a40d05",
+      "previous_commit": "4fce00592ab1bab7209db652f3d3ed7fd4b781ef",
+      "date": "2027-01-01",
+      "date_kind": "published",
+      "status": "published",
+      "release_url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.16.1a",
+      "sources": [
+        {
+          "label": "Published release",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.16.1a"
+        },
+        {
+          "label": "Git tag",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/tree/v2.16.1a"
+        },
+        {
+          "label": "Release build",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/commit/843f52fd5299da24ca47bb27392820c3e6a40d05"
+        }
+      ],
+      "notes": [],
+      "changes": [
+        {
+          "type": "fixed",
+          "text": "Fixed the Hepteract Optimiser briefly flashing “Ascend now” during recalculation. The previous countdown stays visible until the new estimate is ready.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/dc4ef69bf9903ec53286a54d379fe1d930e71fdd"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Added a spinner beside the countdown. Hover over it to see whether the optimiser is checking ascension timing or preparing purchases.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/dc4ef69bf9903ec53286a54d379fe1d930e71fdd"
+          ]
+        }
+      ],
+      "contributors": [
+        {
+          "id": "Ferlieloi",
+          "roles": [
+            "changes",
+            "release"
+          ],
+          "commits": [
+            "843f52fd5299da24ca47bb27392820c3e6a40d05",
+            "dc4ef69bf9903ec53286a54d379fe1d930e71fdd"
+          ]
+        }
+      ]
+    },
+    {
       "id": "live-2.16.1",
       "version": "2.16.1",
       "channel": "live",
