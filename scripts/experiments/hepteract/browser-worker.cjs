@@ -43,8 +43,8 @@ if (self.name==='hs-aoag-forecast') {
         onTimingBusy:(busy,preparing)=>send({stage:'priority',busy,preparing}),
         onUpdate:update=>{
             if (update.stage==='timing') {
-                const {best,policy,blocked,warnings}=update.timing
-                send({stage:'timing',best,policy,blocked,warnings,elapsed:update.elapsed})
+                const {best,policy,blocked,warnings,tips}=update.timing
+                send({stage:'timing',best,policy,blocked,warnings,tips,elapsed:update.elapsed})
             } else send(update)
         },
         onError:error

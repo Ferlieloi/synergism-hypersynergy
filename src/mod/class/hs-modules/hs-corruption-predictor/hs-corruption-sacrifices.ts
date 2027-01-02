@@ -14,6 +14,16 @@ export function manualAntSettings(data: GameData): GameData {
     return { ...data, ants: { ...data.ants, toggles: { ...data.ants.toggles, autoSacrificeEnabled: false } } };
 }
 
+/** A real-time minimum sacrifice and the 50 ms autobuyer can coincide
+ * on every simulation step. Retry a failed farm one native tick later.
+ * This copy must never supply settings to a subsequent farm or the game. */
+export function retryAntTiming(data: GameData, c10: number): GameData | undefined {
+    if (c10 !== 0 || !checkAntTimer(data)) return;
+    const toggles = data.ants.toggles;
+    if (toggles.autoSacrificeMode !== 1 || toggles.autoSacrificeThreshold > 0.05) return;
+    return { ...data, ants: { ...data.ants, toggles: { ...toggles, autoSacrificeThreshold: 0.055 } } };
+}
+
 type AntOutcome = { scoreLog10: number; completions: readonly number[] };
 
 // Require a material gain without sacrificing challenge progress. Both samples

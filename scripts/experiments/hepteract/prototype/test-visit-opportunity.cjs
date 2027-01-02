@@ -58,6 +58,7 @@ async function test() {
         project:run=>({seconds:run.rate===4?(run.exit?55:53):70}),
         verify:q=>q
     }
+    assert.equal(await select({...second,singleBank:true}),undefined)
     const gain=await select(second)
     assert.equal(gain.direct,false)
     assert.equal(gain.visit.actions,actions)

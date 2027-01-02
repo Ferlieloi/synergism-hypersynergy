@@ -95,7 +95,7 @@ async function main() {
     runtime.paths = module.paths;
     globalThis.window ??= globalThis;
     runtime._compile(built.outputFiles[0].text, runtime.filename);
-    const { cappedCoinRateLog10, challengeRequirementLog10, predictCorruptionLevel, findOptimalCorruption,
+    const { cappedCoinRateLog10, challengeRequirementLog10, predictCorruptionLevel, findOptimalCorruption, c9Advice,
         buildCorruptionPredictionModel, corruptionChallengeCaps, canEarnCorruptionTarget, corruptionMaxLevel, CORRUPTION_TARGET_ORDER,
         scanCorruptionAdaptively, corruptionCompletionCeilings, refineCorruptionWinner,
         HSGameDataAPI, buildCorruptionCoinInput,
@@ -142,11 +142,22 @@ async function main() {
     generatedCoins.splice(0,5,...first);
     for(let i=0;i<5;i++) generateCoins(0,.05);
     assert.deepEqual(generatedCoins,batched);
-    const {checkAntTimer, manualAntSettings, manualAntsWorthwhile} = runtime.exports;
+    const {checkAntTimer, manualAntSettings, manualAntsWorthwhile, retryAntTiming} = runtime.exports;
     const toggles = {autoSacrificeEnabled:true, autobuyUpgrades:true, autoSacrificeThreshold:.1, autoSacrificeMode:1};
     const timer = changes => ({ants:{toggles:{...toggles,...changes}}});
     const original = timer({});
     assert.equal(checkAntTimer(original),true);
+    for (const autoSacrificeThreshold of [0, 0.05]) {
+        const fast = timer({autoSacrificeThreshold});
+        const delayed = retryAntTiming(fast, 0);
+        assert.equal(delayed.ants.toggles.autoSacrificeThreshold, 0.055);
+        assert.ok(delayed.ants.toggles.autoSacrificeEnabled);
+        assert.equal(fast.ants.toggles.autoSacrificeThreshold, autoSacrificeThreshold);
+        assert.equal(retryAntTiming(fast, 1), undefined);
+        for (const changes of [{autoSacrificeMode:0}, {autoSacrificeEnabled:false}, {onlySacrificeMaxRebornELO:true},
+            {autoSacrificeThreshold:.051}, {autobuyUpgrades:false}])
+            assert.equal(retryAntTiming(timer({autoSacrificeThreshold, ...changes}), 0), undefined);
+    }
     assert.equal(checkAntTimer(manualAntSettings(original)),false);
     assert.equal(original.ants.toggles.autoSacrificeEnabled,true);
     for (const ignored of [{autoSacrificeMode:2},{autoSacrificeMode:3},{autoSacrificeThreshold:10},
@@ -252,7 +263,7 @@ async function main() {
     }).level, 0, 'the lower level also wins a detailed tie');
     // A real C9 trajectory can stay just below upgrade 13 in coarse
     // steps, then cap C9 immediately after purchasing it on a game tick.
-    const threshold = (coins, detailed, c10 = 10) => {
+    const thresholdRun = (coins, detailed, c10 = 10) => {
         let c9 = false;
         let elapsed = 0;
         let small = 0;
@@ -266,8 +277,21 @@ async function main() {
         });
         return predictCorruptionLevel({ ...model, createProductionRun,
             startingCompletions: [0, ...Array(8).fill(10), 1, c10],
-        }, 0, 1, detailed).completions[9];
+        }, 0, 1, detailed);
     };
+    const threshold = (...args) => thresholdRun(...args).completions[9];
+    const delayed = thresholdRun(124.98, true);
+    assert.ok(delayed.c9VisitSeconds > 1 && delayed.c9VisitSeconds < 1.2);
+    assert.match(c9Advice(delayed, 0.2), /Auto Challenge/);
+    assert.match(c9Advice(delayed), /C10/);
+    assert.equal(c9Advice(delayed, 5), c9Advice(delayed), 'slow clears get a hint without blaming a longer timer');
+    assert.equal(c9Advice({ ...delayed, observed: true }, 0.2), '');
+    assert.equal(c9Advice(thresholdRun(119, true), 0.2), '', 'a failed visit is not a slow clear');
+    assert.equal(c9Advice(thresholdRun(124.98, false), 0.2), '');
+    const short = { ...delayed, c9VisitSeconds: 0.325 };
+    assert.equal(c9Advice(short), '');
+    assert.match(c9Advice(short, 0.2), /Auto Challenge/);
+    assert.equal(c9Advice(short, 0.3), '', 'allow one tick of timer overshoot');
     assert.equal(threshold(124.98, true), 10);
     assert.equal(threshold(124.98, false), 1);
     assert.equal(threshold(124.98, true, 9), 1);

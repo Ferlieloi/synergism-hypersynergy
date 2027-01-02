@@ -48,7 +48,7 @@ export type AdviceMessage =
     | { stage: 'repriceTiming' }
     | { stage: 'followUp'; actions: Extract<AdviceAction, {action:'challenges'|'push'}>[]; error?: string }
     | { stage: 'wallet'; actions: AdviceAction[]; stock: number; needsOfferings?: boolean; autoCraft?: boolean; forgePrice?: number; platonicPrice?: number; blocked?: string; cubeShortage?: boolean; warnings: string[] }
-    | { stage: 'timing'; best: AscensionTarget; elapsed: number; policy?: string; blocked?: string; warnings?: string[] }
+    | { stage: 'timing'; best: AscensionTarget; elapsed: number; policy?: string; blocked?: string; warnings?: string[]; tips?: string[] }
     | { stage: 'budget'; stock: number; preview: { targets?: Record<string, number>; upgrades?: number[]; orbs?: number; push: boolean; challenges?: ChallengeVisit } }
     | { stage: 'error'; message: string };
 
@@ -60,6 +60,30 @@ export function dailyResetDelay(p: GameData, now: number) {
     const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
     const last = Date.parse(p.dayCheck);
     if (last >= start - 3600000 && last <= now && next - 3600000 > last) return (next - now) / 1000;
+}
+
+type TipFarm = { level: number; seconds: number; payout: number; completions: readonly number[] };
+
+// Compare a single change at a time. Corruption can trade completions for
+// income. A timer suggestion must preserve every predicted completion.
+export function farmingTips(next: TipFarm, current?: TipFarm, slower?: TipFarm, manual?: TipFarm) {
+    const tips: string[] = [];
+    function add(label: string, from: TipFarm, to: TipFarm, minimum: number) {
+        const gain = (to.payout / from.payout - 1) * 100;
+        if (!(from.payout > 0 && from.seconds === to.seconds && gain >= minimum && Number.isFinite(gain))) return false;
+        const factor = 1 + gain / 100;
+        const change = gain >= 200 ? +factor.toPrecision(3) + '×' : '+' + (+gain.toFixed(1)) + '%';
+        tips.push(label + ' · ~' + change + ' hepts/s');
+        return true;
+    }
+    if (current && current.level !== next.level) {
+        add('Corruption ' + current.level + ' → ' + next.level, current, next, 1);
+    }
+    const safe = (farm: TipFarm) => farm.level === next.level && farm.completions.length === next.completions.length
+        && next.completions.every((n, i) => farm.completions[i] >= n);
+    if (slower && safe(slower) && add('Auto Sacrifice → 5 real seconds', next, slower, 1)) return tips;
+    if (manual && safe(manual)) add('Sacrifice manually after each of the first two C1–10 loops', next, manual, 2);
+    return tips;
 }
 
 export function adviceStamp(p: GameData, loadouts?: unknown, dailyOrder = false) {
@@ -301,7 +325,31 @@ export class HSPlatonicShortage extends Error {
     }
 }
 
-export function reducerHelps(steps: PurchaseStep[], live: {forge: number; platonic: number}, quote: {forge: number; platonic: number}) {
+/** Only the spending snapshot loses these talisman bonuses. The reward
+ * and the equipped tree are still calculated before the ascension. */
+export function spendingResearch(p: Pick<GameData, 'researches' | 'challengecompletions'>, post: boolean, horseshoe: number) {
+    const r = p.researches;
+    if (post || !p.challengecompletions[10] || !(horseshoe > 0) || !(r[106] || r[107] || r[118])) return r;
+    const reset = r.slice();
+    reset[106] = reset[107] = reset[118] = 0;
+    return reset;
+}
+
+type SpendingPrices = { forge: number; platonic: number };
+export function spendingHint(live: SpendingPrices, alternative: { prices: SpendingPrices; added: number } | undefined,
+    reducers: boolean) {
+    if (!alternative) return '';
+    const { prices, added } = alternative;
+    if (!(prices.forge > 0 && prices.forge < live.forge && prices.platonic > 0 && prices.platonic <= live.platonic)
+        || !Number.isFinite(live.forge + live.platonic)) return '';
+    const saving = (1 - prices.forge / live.forge) * 100;
+    const percent = saving < 0.1 ? '<0.1' : saving > 99.9 ? '>99.9' : String(+saving.toFixed(1));
+    const option = added > 0 ? 'Use singularity reducers and Talisman Power'
+        : reducers ? 'Also swap when only Talisman Power can be added' : 'Enable both reducer options';
+    return 'Crafts could cost ' + percent + '% less · Ratios → ' + option;
+}
+
+export function reducerHelps(steps: PurchaseStep[], live: SpendingPrices, quote: SpendingPrices) {
     return steps.some(step => (step.craft && live.forge > quote.forge)
         || (step.upgrade && live.platonic > quote.platonic));
 }

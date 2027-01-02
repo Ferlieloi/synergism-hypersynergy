@@ -1,10 +1,10 @@
 import { EventBuffType } from '../../../types/data-types/hs-event-data';
 import type { HSGameDataAPI } from '../../hs-core/gds/hs-gamedata-api';
-import { parseGameDataDecimal } from '../../hs-core/gds/hs-gamedata-utils';
+import { getRuneEXP, parseGameDataDecimal } from '../../hs-core/gds/hs-gamedata-utils';
 import type { GameData } from '../../../types/data-types/hs-player-savedata';
 import type { SingularityChallengeDataKeys } from '../../../types/data-types/hs-gamedata-api-types';
 import { createHeaterCoinsC15Evaluator } from '../hs-heater/hs-heater-coins';
-import { recoveredResearch } from './hs-corruption-research';
+import { canRecoverResearch, recoveredResearch, speedResearchCostLog } from './hs-corruption-research';
 import { buildCorruptionCoinInput } from './hs-corruption-coin-input';
 import { corruptionCompletionCeilings, type CorruptionPredictionModel } from './hs-corruption-prediction';
 import { createCorruptionProductionRun, corruptionProductionStats } from './hs-corruption-production';
@@ -136,9 +136,15 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
             completions: corruptionCompletionCeilings(caps, startingCompletions)
                 .map((ceiling, i) => Math.min(ceiling, data.challengecompletions[i] ?? 0)) }
         : undefined;
+    // Use the ordinary standalone post-AOAG sweep to estimate whether the
+    // next corruption prices the player out of global speed research.
+    const researchCost = context.exalt === 0 && canRecoverResearch(data)
+        && api.rune.getRuneLevelFromEXP('antiquities', getRuneEXP(data, 'antiquities')) > 0
+        ? speedResearchProjection(api, data) : undefined;
     const createRun = (level: number, detailed: boolean) => createCorruptionProductionRun({
         data, freeBuildings, stats: states.map(s => s.production), speedLog10: states.map(s => s.globalSpeedLog10), freeCrystalProducers,
-        growth: detailed ? createCorruptionGrowth(api, data, level, calculateState, onGrowth, rebuilding) : undefined,
+        growth: detailed ? createCorruptionGrowth(api, data, level, calculateState, onGrowth, rebuilding,
+            undefined, researchCost?.(level)) : undefined,
         constructionPenalty: api.corruption.getCorruptionEffectNumber(level, 'construction'),
         viscosity: api.corruption.getCorruptionEffectNumber(level, 'viscosity'),
         recession: api.corruption.getCorruptionEffectNumber(level, 'recession'),
@@ -192,5 +198,22 @@ export function buildCorruptionPredictionModel(api: HSGameDataAPI, data: GameDat
                 + Math.log10(platonicBonus) + Math.log10(tesseractBonus)
                 + Math.log10(1.01) * data.platonicUpgrades[15] * completions[9]) * tau;
         },
+    };
+}
+
+// Research.ts prices reset research using Illiteracy. Normalize the outgoing
+// Obtainium by the active level's penalty to screen out clearly cheap rebuilds.
+// This is only an affordability estimate, as the next run's income can differ.
+function speedResearchProjection(api: HSGameDataAPI, data: GameData) {
+    const effect = (level: number, key: 'obtainium' | 'illiteracy') =>
+        parseGameDataDecimal(api.corruption.getCorruptionEffect(level, key)).log10();
+    const available = parseGameDataDecimal(data.obtainium).log10()
+        + effect(api.corruption.getActiveCorruptionLevel(), 'obtainium');
+    const fixedCost = Math.log10(api.calculateSingularityDebuff('Researches')
+        * api.quarkShop.getShopUpgradeEffects('obtainiumAuto', 'researchCostMult'));
+    const fullCost = speedResearchCostLog(data.researches);
+    return (level: number) => {
+        const cost = fixedCost + effect(level, 'illiteracy');
+        return available - effect(level, 'obtainium') < fullCost + cost ? cost : undefined;
     };
 }

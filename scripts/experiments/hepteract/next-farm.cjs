@@ -115,7 +115,10 @@ function omegaOutOfReach(run,waits,bill) {
     return Number.isFinite(bill) && bill>0 &&
         waits.every(wait=>Math.min(1e300,run.stock+payout(run,wait))<bill*(1-1e-9))
 }
-function nextFarm(run,{goal,holding=run,switchLoss=0,targets=[],waits,preview,firstRow,window=60,mode='active',incomeHorizon,milestone,compareIncome=goal===null}) {
+// A reset solely to open cubes needs a material gain over staying.
+// A known expiry, a purchase or a push gives its own reason to visit.
+const openingGain=.001
+function nextFarm(run,{goal,holding=run,openingReference,switchLoss=0,targets=[],waits,preview,firstRow,window=60,mode='active',incomeHorizon,milestone,compareIncome=goal===null}) {
     if (mode!=='active' && mode!=='purchases') throw Error('Use active or purchases timing')
     const income=compareIncome && Number.isSafeInteger(incomeHorizon) && incomeHorizon>=(milestone?1:120)
     if (!run.cleared || !(run.rate>0 && Number.isFinite(run.rate) && (income || Number.isFinite(goal) && goal>0) && window>0))
@@ -230,6 +233,15 @@ function nextFarm(run,{goal,holding=run,switchLoss=0,targets=[],waits,preview,fi
             if (paid===bank || order.score<paid.score) paid=order
         }
         if (!winner) continue
+        // Check the winning action, so a worse token purchase cannot
+        // replace a marginal cube opening and trigger the same reset.
+        if (!edge && winner.reason==='opening') {
+            if (income) {
+                const baseline=openingReference && !wait
+                    ?Math.max(bank.net,payout(openingReference,incomeHorizon)):bank.net
+                if (-winner.score<baseline*(1+openingGain)) continue
+            } else if (direct-winner.fundedIn<direct*openingGain) continue
+        }
         options.push(winner)
         // Prefer continuing to farm on a tie. Avoid buying a marginal
         // improvement by committing to an unnecessary reset.
@@ -256,4 +268,4 @@ function boundaries(wallet,available=0) {
         return cost
     })
 }
-module.exports={nextFarm,incomeReview,currentTiming,imminentFinish,due,boundaries,nextSheetOrder,needsQuote,priceWaits,omegaOutOfReach}
+module.exports={openingGain,nextFarm,incomeReview,currentTiming,imminentFinish,due,boundaries,nextSheetOrder,needsQuote,priceWaits,omegaOutOfReach}

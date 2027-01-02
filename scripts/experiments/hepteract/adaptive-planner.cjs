@@ -20,7 +20,7 @@ function fingerprint(s,revision) {
         ?s.ascensionCount+Number(s.challengecompletions[10]>0):undefined
     return JSON.stringify([revision,s.hsBonusClock?.key,count,s.runeLevels?.[6]>0,s.hsSpendingPrices,s.hsBarTree,!!s.hsAutoCraft,!!s.hsManageCubes,!!s.hsAssumePlatonicMaterials,s.singularityCount,s.highestSingularityCount,farmingMode(s),
         s.challenge15Exponent,[11,12,13,14].map(i=>s.challengecompletions?.[i]),s.hsChallengeCubes!==false,!!s.hsCheckCubeWindow,
-        s.platonicUpgrades,s.hepteracts,s.overfluxOrbs,powder,s.hsLastAscension,
+        s.platonicUpgrades,s.hepteracts,s.overfluxOrbs,powder,s.hsLastAscension,!!s.hsInfrequent,
         s.ambrosiaUpgrades,s.purpleAmbrosiaUpgrades,s.redAmbrosiaUpgrades,s.ants.toggles,barRouting(s),
         s.autoFortifyToggle,s.autoBuyFragment,s.buyTalismanShardPercent,s.autoSacrificeToggle,
         s.autoOpenCubes,s.openCubes,s.autoOpenTesseracts,s.openTesseracts,s.autoOpenHypercubes,

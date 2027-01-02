@@ -108,6 +108,9 @@ async function visitOpportunity(winner,pool,context) {
             return
         }
     }
+    // Keep the immediate rune check above even when the player does
+    // not expect to return for another investment during a C15 push.
+    if (context.singleBank) return
     const levels=s.platonicUpgrades
     const id=levels[17]<20?17:19
     const needed=(id===17?20:50)-levels[id]

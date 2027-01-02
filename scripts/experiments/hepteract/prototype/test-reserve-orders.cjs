@@ -54,6 +54,8 @@ const reinvest=opening=>{
 }
 assert.equal(choosePreReserve({...options,push:()=>undefined,reinvest}),rival)
 assert.deepEqual(openings,[23,24])
+assert.equal(choosePreReserve({...options,singleBank:true,openingRun:()=>assert.fail()}),undefined)
+assert.equal(choosePreReserve({...options,singleBank:true,variants:()=>[{...rival,loss:12}]}).loss,12)
 assert.equal(choosePreReserve({...options,finish:r=>({limit:r.loss>22?30:100,loss:r.loss}),
     reinvest:()=>assert.fail('Insufficient time to reinvest')}),undefined)
 console.log('Reserve pricing and continuation checks passed')

@@ -5,7 +5,7 @@ const entry={ contents: `export { tesseractOwned, settledForgeKey, sampleC15Grow
     export * from '${base}hs-c15-farm';
     export { shardFloor } from '${base}hs-c15-settled';
     export { getRuneEXP, parseGameDataDecimal } from './src/mod/class/hs-core/gds/hs-gamedata-utils';
-    export { cubeWindowShare } from './src/mod/class/hs-modules/hs-hepteracts/hs-hepteract-advice';
+    export { cubeWindowShare, farmingTips } from './src/mod/class/hs-modules/hs-hepteracts/hs-hepteract-advice';
     export { planHepteractDistribution } from './src/mod/class/hs-modules/hs-hepteracts/hs-hepteract-distributor-plan';
     export { checkAntTimer, manualAntSettings } from '${base}hs-corruption-sacrifices';
     export { hepteractUnitsToReach } from './src/mod/class/hs-modules/hs-hepteracts/hs-hepteract-state';

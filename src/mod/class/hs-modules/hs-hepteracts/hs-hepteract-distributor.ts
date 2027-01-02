@@ -93,11 +93,14 @@ const ASCENSION_WARNING = 'Distribute ascends several times in a row: your curre
 const HELP_LINES = [
     'Optimiser targets AOAG, then hepteracts per second outside Exalts. It uses the full wallet, independent of Keep and the ratios.',
     'Payout includes redeemed Add time. Bank before bells or events end if advised. “Ascend within” means banking now is within 1% of the best projected gain.',
+    'Opening cubes alone needs at least 0.1% projected gain, except when a bonus is about to expire.',
     'After AOAG, it compares partial fills and revisits cube openings as the timer grows. Cookie 13 can reward holding hepteracts.',
+    'Hover Tips to compare estimated hepts/s from corruption and ant settings. These suggestions never change your settings.',
     'The rough AOAG time assumes active play. PU20 excludes the final rune offerings. Estimates run only while viewing the Optimiser.',
+    'Before AOAG, choose Active for prompt reinvestment or Inactive for longer farms. Both reprice when you ascend.',
     'Choose Workers while stopped. Auto adapts to your device. Lower it if the game slows down.',
     'Complete suggested challenges manually in order. Numbers are total clears. Turn Auto Challenge off and use Retry on C10. For single clears turn Retry off.',
-    'Set your cube build in Ascension loadout auto-switch. For EX10 idle time set Bar fills. Auto-buy shares the Ratios reducer options. Each swap resets bar progress.',
+    'Set your cube build in Ascension loadout auto-switch. For EX10 idle time set Bar fills. Click the Auto-buy warning to find a cheaper crafting build in Ratios. Each swap resets bar progress.',
     'Supports ordinary runs and EX1–EX10. EX7 is advice only. In EX2, turn off Auto Platonic Upgrades to keep the 2× cube bonus until Omega is worth buying.',
     'EX3 includes the speed penalty. Skip C10 inside C15 to avoid spending an ascension on exit.',
     'Total includes the payout. Near AOAG, wait for the full Abyss cost. Expand a plan to see the exact order.',
@@ -351,7 +354,7 @@ export class HSHepteractDistributor extends HSModule {
         // A sub-option is only shown while the option above it is ticked (CSS)
         const options = document.createElement('div');
         options.className = 'hs-hept-distributor-options';
-        const option =(text: string, hint: string, setting: OptionSetting, subOption = false) => {
+        const option = (text: string, hint: string, setting: OptionSetting, subOption = false) => {
             const label = document.createElement('label');
             label.className = subOption ? 'hs-hept-distributor-option hs-hept-distributor-suboption' : 'hs-hept-distributor-option';
             label.title = hint;
@@ -364,8 +367,9 @@ export class HSHepteractDistributor extends HSModule {
             label.append(checkbox, text);
             options.appendChild(label);
             this.#controls.push(checkbox);
+            return checkbox;
         };
-        option('Use singularity reducers and Talisman Power',
+        const reducers = option('Use singularity reducers and Talisman Power',
             'For Ratios and Optimiser Auto-buy, temporarily switch to a cheaper tree with singularity reducers '
             + '(reducer 1 outside an Exalt, reducer 2 inside), so hepteracts cost less. Your own tree is loaded back at the end.\n'
             + 'As at any loadout load, the progress of your ambrosia bars is lost.\n'
@@ -373,7 +377,7 @@ export class HSHepteractDistributor extends HSModule {
             + 'With the Horseshoe shop upgrade, that tree also gets as much Talisman Power as the ambrosia left pays for: '
             + 'it lowers every singularity penalty a little more.',
             'hepteractDistributorUseReducers');
-        option('Also swap when only Talisman Power can be added',
+        const talisman = option('Also swap when only Talisman Power can be added',
             'Off: the tree is only replaced when it adds a singularity reducer.\n'
             + 'On: also when it can\'t (reducers already in your tree, locked, too expensive, or of no use here), '
             + 'to raise Talisman Power alone. With the Horseshoe shop upgrade, hepteracts then cost a fraction of a percent less, '
@@ -430,7 +434,16 @@ export class HSHepteractDistributor extends HSModule {
         this.#status = document.createElement('div');
         this.#status.className = 'hs-hept-distributor-status';
 
-        this.#advisor = new HSHepteractAdvisor((...args) => this.#craftOrder(...args));
+        this.#advisor = new HSHepteractAdvisor((...args) => this.#craftOrder(...args), () => {
+            buttons[0].click();
+            // The Talisman-only option is hidden until its parent is enabled.
+            const input = reducers.checked ? talisman : reducers;
+            const label = input.parentElement!;
+            label.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            input.focus({ preventScroll: true });
+            label.animate([{ backgroundColor: '#ffc67355', outline: '1px solid #ffc673' },
+                { backgroundColor: 'transparent', outline: '1px solid transparent' }], { duration: 1800, easing: 'ease-in' });
+        });
         const tabs = document.createElement('div');
         tabs.className = 'hs-hept-tabs';
         const ratios = document.createElement('section');

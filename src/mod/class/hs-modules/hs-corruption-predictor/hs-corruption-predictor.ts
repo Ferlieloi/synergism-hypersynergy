@@ -12,7 +12,7 @@ import {
     assertCorruptionPredictionMode, canEarnCorruptionTarget, corruptionMaxLevel, getCorruptionExalt, CORRUPTION_TARGET_ORDER,
     CORRUPTION_TARGETS, type CorruptionTarget,
 } from './hs-corruption-prediction-model';
-import type { CorruptionPrediction } from './hs-corruption-prediction';
+import { c9Advice, type CorruptionPrediction } from './hs-corruption-prediction';
 import { ANT_TIMER_WARNING, checkAntTimer } from './hs-corruption-sacrifices';
 import { searchCorruption } from './hs-corruption-search';
 import { snapshotCorruptionData } from './hs-corruption-snapshot';
@@ -283,10 +283,13 @@ export class HSCorruptionPredictor extends HSModule {
             if (!result) throw new Error(`No ${estimate} is predicted. Check C10 progression.`);
             const { best, current } = result;
             const latest = HSGlobal.exposedPlayer ?? api.getGameData();
-            const warning = result.warnAntTimer && latest && checkAntTimer(latest)
+            const antWarning = result.warnAntTimer && latest && checkAntTimer(latest)
                 && latest.ants.toggles.autoSacrificeMode === data.ants.toggles.autoSacrificeMode
                 && latest.ants.toggles.autoSacrificeThreshold === data.ants.toggles.autoSacrificeThreshold
                 ? ANT_TIMER_WARNING : '';
+            const autoExit = latest?.autoChallengeRunning && latest.autoChallengeToggles?.[9]
+                ? latest.autoChallengeTimer?.exit : undefined;
+            const warning = [antWarning, c9Advice(best, autoExit)].filter(Boolean).join(' ');
             if (surface === 'quickbar') {
                 const kept = this.#applyLevel(best.level);
                 this.#showStatus(controls.status, `Next ascension set to ${kept}${warning ? '. ' + warning : ''}`);

@@ -38,6 +38,18 @@ export interface CorruptionPrediction {
     completions: number[];
     scoreLog10: number;
     observed?: true;
+    /** Longest uninterrupted C9 visit that earned completions in the detailed sweep. */
+    c9VisitSeconds?: number;
+}
+
+export function c9Advice(best: CorruptionPrediction, autoExitSeconds?: number): string {
+    if (best.observed || !best.c9VisitSeconds) return '';
+    // Allow one tick of timer overshoot. A slow clear can also take longer
+    // in the game than in the model, so avoid promising a precise duration.
+    if (autoExitSeconds !== undefined && best.c9VisitSeconds > autoExitSeconds + STARTUP_TICK_SECONDS + 1e-9)
+        return 'Auto Challenge may exit C9 too soon. If C9 stalls, pause Auto after C10 and try one uninterrupted C9 run.';
+    return best.c9VisitSeconds > CORRUPTION_SWEEP[0] + 1e-9
+        ? 'If C9 stalls, try one longer, uninterrupted C9 run after C10.' : '';
 }
 
 /** Singularity perks can seed some challenges above the active cap, which only limits new completions. */
@@ -85,6 +97,7 @@ export function predictCorruptionLevel(model: CorruptionPredictionModel, level: 
     const completionsPerTick = model.completionsPerTick ?? Infinity;
     const challengeCompletionsPerTick = model.singleCompletionPerTick ? 1 : completionsPerTick;
     const sweep = visits ?? (Number.isFinite(completionsPerTick) ? LIMITED_COMPLETION_SWEEP : CORRUPTION_SWEEP);
+    let c9VisitSeconds = 0;
     let pass = 0;
     for (const budget of sweep) {
         pass++;
@@ -133,6 +146,7 @@ export function predictCorruptionLevel(model: CorruptionPredictionModel, level: 
                         : model.caps[challenge];
                     const next = Math.min(affordable(model, challenge, amount, level), completionLimit);
                     if (next <= previous) continue;
+                    if (detailed && challenge === 9) c9VisitSeconds = Math.max(c9VisitSeconds, elapsed);
                     completions[challenge] = next;
                     highest[challenge] = Math.max(highest[challenge], next);
                     if (model.resetOnCompletion && next < model.caps[challenge] && elapsed < duration) {
@@ -164,7 +178,9 @@ export function predictCorruptionLevel(model: CorruptionPredictionModel, level: 
             return { level, completions: [...model.observed.completions], scoreLog10: observedScore, observed: true };
         }
     }
-    return { level, completions, scoreLog10 };
+    const result: CorruptionPrediction = { level, completions, scoreLog10 };
+    if (c9VisitSeconds > 0.1) result.c9VisitSeconds = c9VisitSeconds;
+    return result;
 }
 
 export function validateCorruptionModel(model: CorruptionPredictionModel): void {

@@ -369,6 +369,15 @@
 #hs-hept-advisor small { display: block; }
 #hs-hept-advisor strong { color: #fff; font-size: 15px; }
 #hs-hept-advisor .ready { color: #82e697; }
+.hs-hept-auto-controls { display: inline-flex; align-items: center; gap: 2px; }
+#hs-hept-advisor .hs-hept-price-hint {
+    padding: 0 2px;
+    min-height: 20px;
+    color: #ffc673;
+    font: 18px/1 sans-serif;
+    border-color: transparent;
+}
+#hs-hept-advisor .hs-hept-price-hint[hidden] { display: none; }
 .hs-hept-summary,
 .hs-hept-bank {
     display: flex;
@@ -398,6 +407,13 @@
 .hs-hept-summary > :empty,
 .hs-hept-summary:not(:has(> :not(:empty))),
 .hs-hept-body:not(:has(.hs-hept-plan > :not(:empty), .hs-hept-receipt:not(:empty))) { display: none; }
+.hs-hept-tips {
+    font-size: 13px;
+    color: #a7dafa;
+    white-space: nowrap;
+    cursor: help;
+}
+.hs-hept-tips:hover, .hs-hept-tips:focus { text-decoration: underline; }
 .hs-hept-bank { margin-left: auto; gap: 4px 0; text-align: right; }
 .hs-hept-bank span { min-width: 82px; padding: 0 8px; border-left: 1px solid #373740; }
 .hs-hept-bank span:last-child { padding-right: 0; }

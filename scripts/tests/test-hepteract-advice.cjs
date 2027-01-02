@@ -9,6 +9,23 @@ runtime._compile(require('esbuild').buildSync({
 const { adviceStamp, adviceTransition, purchaseLines, targetReached, warnCubeOpening } = runtime.exports;
 
 {
+    const { farmingTips } = runtime.exports;
+    const farm = { level: 62, payout: 100, seconds: 60, completions: [150, 150, 150] };
+    const alt = { ...farm, payout: 102.5 };
+    const before = { ...farm, level: 60, payout: 80 };
+    assert.deepEqual(farmingTips(farm, before, alt, alt), [
+        'Corruption 60 → 62 · ~+25% hepts/s', 'Auto Sacrifice → 5 real seconds · ~+2.5% hepts/s']);
+    assert.match(farmingTips(farm, { ...before, payout: 5 })[0], /20× hepts\/s/);
+    assert.match(farmingTips(farm, undefined, undefined, alt)[0], /manually.*2.5%/);
+    for (const change of [{ seconds: 90 }, { level: 63 }, { completions: [150,149,150] },
+        { payout: 100.9 }, { payout: NaN }, { payout: Infinity }]) {
+        assert.deepEqual(farmingTips(farm, undefined, { ...alt, ...change }), []);
+    }
+    assert.deepEqual(farmingTips({ ...farm, payout: 0 }, before, alt, alt), []);
+    assert.deepEqual(farmingTips(farm, { ...before, payout: 0 }), []);
+}
+
+{
     const { dailyResetDelay } = runtime.exports;
     const start = new Date(2026, 9, 25);
     const next = new Date(2026, 9, 26).getTime();
@@ -100,7 +117,30 @@ assert.notEqual(farming.key, adviceStamp({...p, challengecompletions: {...p.chal
 assert.notEqual(adviceStamp(p, { reducers: true }).wallet, adviceStamp(p, { reducers: false }).wallet);
 assert.notEqual(adviceStamp(p, { bar: { level: 1 } }).key, adviceStamp(p, { bar: { level: 2 } }).key);
 {
-    const { reducerHelps } = runtime.exports;
+    const { spendingResearch } = runtime.exports;
+    const researches = Array(201).fill(7);
+    const player = { researches, challengecompletions: Array(11).fill(1) };
+    const projected = spendingResearch(player, false, 1);
+    assert.deepEqual(projected, researches.map((v, i) => [106, 107, 118].includes(i) ? 0 : v));
+    assert.deepEqual(researches, Array(201).fill(7));
+    assert.equal(spendingResearch(player, true, 1), researches);
+    assert.equal(spendingResearch(player, false, 0), researches);
+    assert.equal(spendingResearch({ ...player, researches: projected }, false, 1), projected);
+    player.challengecompletions[10] = 0;
+    assert.equal(spendingResearch(player, false, 1), researches);
+}
+
+{
+    const { reducerHelps, spendingHint } = runtime.exports;
+    const equipped = { forge: 20, platonic: 8 };
+    const alt = { prices: { forge: 10, platonic: 6 }, added: 2 };
+    assert.equal(spendingHint(equipped, undefined, false), '');
+    assert.match(spendingHint(equipped, alt, false), /50% less .*Ratios .*Use singularity reducers/);
+    const talisman = { prices: { forge: 19.999, platonic: 8 }, added: 0 };
+    assert.match(spendingHint(equipped, talisman, true), /<0.1% less .*Also swap/);
+    assert.match(spendingHint(equipped, talisman, false), /both reducer options/);
+    for (const prices of [equipped, { forge: 10, platonic: 9 }, { forge: NaN, platonic: 8 }])
+        assert.equal(spendingHint(equipped, { ...alt, prices }, false), '');
     const live = { forge: 3, platonic: 4 };
     const lower = { forge: 2, platonic: 3 };
     assert.equal(reducerHelps([], live, lower), false);

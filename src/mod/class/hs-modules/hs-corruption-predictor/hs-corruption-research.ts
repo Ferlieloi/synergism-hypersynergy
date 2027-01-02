@@ -21,13 +21,16 @@ const RESET_RESEARCH: readonly [number, readonly number[]][] = [
     [100000, [169]],
 ];
 
-// When cheapest-first automation is active, a capped R200 is evidence that
-// the player could pay for the cheaper research lost on ascension.
+// R200 persists across ascension, so this is a ceiling on recovered levels.
+export function canRecoverResearch(start: GameData): boolean {
+    return !!start.autoResearchToggle && start.autoResearch > 0 && start.autoResearchMode === 'cheapest'
+        && (start.cubeUpgrades[9] === 1 || start.highestSingularityCount > 10)
+        && !!start.cubeUpgrades[47] && start.researches[200] >= 100000;
+}
+
 export function recoveredResearch(start: GameData): GameData['researches'] {
     const levels = start.researches;
-    if (!start.autoResearchToggle || !(start.autoResearch > 0) || start.autoResearchMode !== 'cheapest'
-        || !(start.cubeUpgrades[9] === 1 || start.highestSingularityCount > 10)
-        || !start.cubeUpgrades[47] || !(levels[200] >= 100000)) return levels;
+    if (!canRecoverResearch(start)) return levels;
 
     let result: number[] | undefined;
     for (const [cap, indices] of RESET_RESEARCH) {
@@ -38,4 +41,43 @@ export function recoveredResearch(start: GameData): GameData['researches'] {
         }
     }
     return result ?? levels;
+}
+
+// Research.ts. These ascension-reset purchases affect global speed through
+// Speed blessings, spirits or direct multipliers. Levels cost a constant
+// base amount times the same Illiteracy / shop / Singularity factor.
+const SPEED_RESEARCH = [
+    [121, 1e21], [134, 8e25], [136, 4e26], [151, 2e30], [164, 8e33], [166, 3e34],
+    [174, 1e38], [181, 3e41], [189, 1e45], [194, 6e47], [196, 6e48],
+] as const;
+
+export function speedResearchCostLog(levels: readonly number[]): number {
+    return Math.log10(SPEED_RESEARCH.reduce((sum, [i, price]) => sum + levels[i] * price, 0));
+}
+
+// Only mutate the candidate's private copy. Return the next log10 threshold
+// so subsequent growth updates can skip this loop while levels stay unchanged.
+export function projectSpeedResearch(levels: number[], caps: readonly number[], availableLog: number): number {
+    let spent = 0;
+    let next = Infinity;
+    for (const [i, price] of SPEED_RESEARCH) {
+        // Prices are sorted. Nothing later fits after a partial purchase.
+        if (next !== Infinity) {
+            levels[i] = 0;
+            continue;
+        }
+        let low = 0;
+        let high = Number.isSafeInteger(caps[i]) ? caps[i] : 0;
+        // Compare in log space so a cached threshold buys the matching
+        // level even when raising 10 to that log would round down.
+        while (low < high) {
+            const mid = low + Math.ceil((high - low) / 2);
+            if (Math.log10(spent + mid * price) <= availableLog) low = mid;
+            else high = mid - 1;
+        }
+        levels[i] = low;
+        if (low < caps[i]) next = Math.log10(spent + (low + 1) * price);
+        spent += low * price;
+    }
+    return next;
 }

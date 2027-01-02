@@ -7,6 +7,7 @@ import type { HSGameDataAPI } from '../../hs-core/gds/hs-gamedata-api';
 import { getBlessingEXP, getRuneEXP, getSpiritEXP, parseGameDataDecimal } from '../../hs-core/gds/hs-gamedata-utils';
 import { heaterCoinRunePurchasedLevel } from '../hs-heater/hs-heater-coins';
 import { addProductionLogs, subtractLogs, type CorruptionProductionStats } from './hs-corruption-production';
+import { projectSpeedResearch } from './hs-corruption-research';
 import { ANT_MASTERY } from './hs-corruption-ant-mastery';
 import { limitedTimeClock } from '../../hs-core/gds/hs-limited-time.cjs';
 
@@ -138,7 +139,8 @@ export function activateRebornELO(current: number, limit: number, gain: number, 
 /** Only the shortlist advances the reset-sensitive parts of the live snapshot. */
 export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, level: number,
     calculateState: (api: HSGameDataAPI, data: GameData) => CorruptionGrowthState, onGrowth?: (stage: GameData) => void,
-    rebuildObtainium = false, observeOfferings?: (readLog10: () => number) => void): CorruptionGrowth {
+    rebuildObtainium = false, observeOfferings?: (readLog10: () => number) => void,
+    researchCostLog?: number): CorruptionGrowth {
     const before = api.createCalculationSnapshot(source);
     // Only the experimental push supplies a C15 source. The two upgrades
     // used below (Ant Speed and Ant Sacrifice) both take extinction.
@@ -158,12 +160,14 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
     const ascensionClockRate = barDependence.enabled ? 0.05 * (barIncome?.redRewardPerSecond ?? 0) : 1;
     const ascensionCrumbs = sing >= 20 ? 100 : 0;
     const sacrificeCrumbs = sing >= 20 ? 50 : 0;
-    const r = (i: number) => source.researches[i] ?? 0;
+    const projectedResearch = researchCostLog !== undefined ? source.researches.slice() : undefined;
+    const researches = projectedResearch ?? source.researches;
+    const r = (i: number) => researches[i] ?? 0;
     const cube = (i: number) => source.cubeUpgrades[i] ?? 0;
     const plat = (i: number) => source.platonicUpgrades[i] ?? 0;
     const ach = (i: AchievementId) => Number(!!source.achievements[i]);
     const stage = {
-        ...source,
+        ...source, researches,
         currentChallenge: { ascension: source.currentChallenge.ascension === 15 ? 15 : 0, transcension: 0, reincarnation: 0 },
         corruptions: { ...source.corruptions, used: level, next: level, ascensionLevel: level },
         challengecompletions: [...source.challengecompletions],
@@ -315,7 +319,10 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
     // replenish Obtainium as the challenge sweep progresses.
     const fragmentShare = source.autoBuyFragment && sing >= 40 ? (source.buyTalismanShardPercent ?? 0) / 100 : 0;
     let obtainium = push ? 0 : savedObtainium;
-    if (dynamicObtainium && taxmanLastStand.enabled) {
+    let nextResearchCost = -Infinity;
+    let projectedBudget = -Infinity;
+    let nextSample = 0;
+    if (dynamicObtainium && (projectedResearch || taxmanLastStand.enabled)) {
         // Reset.ts clears the old balance, then applies the S4 starting grant.
         obtainium = sing >= 4 ? log(Math.floor(500 * before.calculateSingularityDebuff('Researches'))) : -Infinity;
         stage.obtainium = decimal(fromLog(obtainium));
@@ -325,7 +332,7 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
     // consumed by talisman purchases and the Superior Intellect blessing.
     // Statistics.ts separates the factors affected by illiteracy from the
     // ones outside the exponent. The time multiplier is external to both.
-    const obtainiumStats = dynamicObtainium ? (() => {
+    const obtainiumStats = dynamicObtainium || projectedResearch ? (() => {
         const boost = (key: 'singObtainium1' | 'singObtainium2' | 'singObtainium3') => gq.actualGQUpgradeTotalLevels(key);
         const shop = ['cashGrab','obtainiumEX','shopPanthema','cashGrab2','obtainiumEX2','obtainiumEX3','shopEXUltra'] as const;
         const purple = before.purple.getPurpleReactorUpgradeLevel('obtainium');
@@ -372,6 +379,10 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
         const dr = push ? Math.min(1,.2*(1+.01*plat(9)*Math.min(100,Math.max(0,obtainium)))) : 1;
         const total = obtainiumStats.fixed + log(ctx.calculateChallenge15Reward('obtainium')) + (mult-taxmanPenalty(offerings))*dr - penalty();
         const gain = taxmanLastStand.enabled ? Math.max(obtainiumStats.base,total) : total;
+        if (!dynamicObtainium && researchCostLog !== undefined) {
+            projectedBudget = Math.max(projectedBudget, gain + extra - researchCostLog);
+            return;
+        }
         const batch = log(count);
         for (let i = 0; i < ticks; i++) {
             obtainium = addProductionLogs(obtainium, cappedGrant(obtainium, gain + extra) + batch);
@@ -568,6 +579,11 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
     return {
         state(challenge, c, upgrades) {
             if (challenge !== stageIndex || clock - refreshedAt >= STAT_UPDATE - 1e-9) {
+                if (dynamicObtainium && researchCostLog !== undefined) projectedBudget = obtainium - researchCostLog;
+                if (projectedResearch && projectedBudget >= nextResearchCost) {
+                    // Only reconsider the eleven costs after crossing the next threshold.
+                    nextResearchCost = projectSpeedResearch(projectedResearch, source.researches, projectedBudget);
+                }
                 const ctx = sync(challenge, c, upgrades);
                 cached = calculateState(ctx, stage);
                 const rune = 'superiorIntellect';
@@ -679,12 +695,16 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
             const researchTicks = taxmanCap
                 ? Math.floor((clock + TIMER_EPSILON) * 40) - Math.floor((clock - seconds + TIMER_EPSILON) * 40)
                 : +buyAnts;
-            if (dynamicObtainium && researchTicks > 0 && (!taxmanCap || r(61) === 1)) {
+            // A candidate using the outgoing wallet for non-research spending needs
+            // only a rough scale, so sample the idle rate on a logarithmic clock.
+            const sample = projectedResearch && !dynamicObtainium && challenge === 0 && clock >= nextSample;
+            if ((dynamicObtainium || sample) && researchTicks > 0 && (!taxmanCap || r(61) === 1)) {
                 const multiplier = .5 * r(61) + .1 * r(62) + .8 * cube(3);
                 if (multiplier > 0) {
                     const ctx = sync(challenge, c, upgrades);
                     const bonus = cube(47) ? Math.max(0, rewardLog(ctx, getStages(stage.ants.rebornELO)[0])) : 0;
-                    const interval = taxmanCap ? 0.025 : ANT_UPDATE;
+                    const interval = sample ? Math.max(ANT_UPDATE, clock) : taxmanCap ? 0.025 : ANT_UPDATE;
+                    if (sample) nextSample = 2 * clock;
                     earnObtainium(ctx, mythos, bonus + speed + log(multiplier * interval / 10), 1, researchTicks);
                 }
             }
@@ -694,7 +714,7 @@ export function createCorruptionGrowth(api: HSGameDataAPI, source: GameData, lev
                 const reward = rewardLog(ctx, stages) + log(antTime / 10) + (halfMind ? speed - log(MIND_DIVISOR) : 0);
                 // Both ant rewards use the balances before either is credited.
                 const grant = offeringGain(ctx, crystal, 1) + reward;
-                if (dynamicObtainium) earnObtainium(ctx,mythos,reward);
+                if (dynamicObtainium || projectedResearch) earnObtainium(ctx,mythos,reward);
                 awardOfferings(grant);
                 if (c[9] > 0) {
                     for (const [key, , , required, multiplier] of CRAFT_ITEMS) {

@@ -258,6 +258,13 @@
     "hidden": true,
     "settingValue": 16
   },
+  "hepteractOptimiserInfrequent": {
+    "hidden": true,
+    "settingName": "hepteractOptimiserInfrequent",
+    "settingDescription": "Hepteract optimiser: infrequent ascensions before AOAG",
+    "settingType": "boolean",
+    "enabled": false
+  },
   "hepteractOptimiserWorkers": {
     "hidden": true,
     "settingName": "hepteractOptimiserWorkers",
@@ -1131,7 +1138,7 @@
   "ascensionAutoLoadout": {
     "settingName": "ascensionAutoLoadout",
     "settingDescription": "Ascension loadout auto-switch",
-    "settingHelpText": "Use your cube build on manual ascensions, then switch back. The Hepteract Optimiser estimates payouts with this build. Switching resets bar progress. Shift+A requires a patched game.",
+    "settingHelpText": "Use your cube build for manual ascensions and estimated payouts, then switch back. The Hepteract Optimiser prices purchases with your equipped build unless the Ratios reducer option finds a cheaper one. Switching resets bar progress. Shift+A requires a patched game.",
     "settingType": "boolean",
     "enabled": false,
     "settingControl": {

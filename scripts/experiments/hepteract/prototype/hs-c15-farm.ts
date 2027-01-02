@@ -3,7 +3,7 @@ import { limitedTimeClock } from '../../hs-core/gds/hs-limited-time.cjs';
 import { smartCubeCount } from '../hs-hepteracts/hs-cube-reserve';
 export { cubeDigitGain } from '../hs-hepteracts/hs-cube-reserve';
 import type { HSGameDataAPI } from '../../hs-core/gds/hs-gamedata-api';
-import { ANT_TIMER_WARNING, checkAntTimer, manualAntSettings, manualAntsWorthwhile } from './hs-corruption-sacrifices';
+import { ANT_TIMER_WARNING, checkAntTimer, manualAntSettings, manualAntsWorthwhile, retryAntTiming } from './hs-corruption-sacrifices';
 import { fortify, resetPushTalismans } from './hs-c15-talismans';
 import { recoveredResearch } from './hs-corruption-research';
 export { recoveredResearch };
@@ -318,12 +318,28 @@ export function createFarmSweep(api: HSGameDataAPI, data: GameData, seconds: num
     model.observed = undefined;
     model.manualSacrifices = manualSacrifices;
     validateCorruptionModel(model);
-    const simulate = (level: number, interval: number): FarmRun => {
+    const run = (basis: CorruptionPredictionModel, level: number, interval: number): FarmRun => {
         current = undefined;
-        const result = predictCorruptionLevel(model,level,1,true,visits,interval,extraC9);
+        const result = predictCorruptionLevel(basis,level,1,true,visits,interval,extraC9);
         const end = current as GameData | undefined;
         if (!end || end.corruptions.used !== level) throw new Error('Missing projected farming state.');
         return { result, end };
+    };
+    let alternate: CorruptionPredictionModel | undefined;
+    const simulate = (level: number, interval: number): FarmRun => {
+        const first = run(model, level, interval);
+        const retry = retryAntTiming(data, first.result.completions[10]);
+        if (!retry) return first;
+        if (!alternate) {
+            alternate = buildCorruptionPredictionModel(api.createCalculationSnapshot(retry), retry, 'hepteracts', undefined,
+                state => { current = state; });
+            alternate.observed = undefined;
+            alternate.manualSacrifices = manualSacrifices;
+        }
+        const second = run(alternate, level, interval);
+        if (!second.result.completions[10]) return first;
+        const { end } = second;
+        return { result: second.result, end: { ...end, ants: { ...end.ants, toggles: data.ants.toggles } } };
     };
     const batch = (levels: number[], detailed: boolean): {result: FarmResult; end?: GameData}[] => levels.map(level =>
         detailed ? simulate(level,.25) : {result:predictCorruptionLevel(model,level,1,false,visits,.25,extraC9)});

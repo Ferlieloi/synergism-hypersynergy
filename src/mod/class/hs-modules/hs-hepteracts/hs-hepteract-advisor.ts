@@ -5,6 +5,7 @@ import type { GameData } from '../../../types/data-types/hs-player-savedata';
 import type { PlatonicUpgradeQuote } from '../../../types/hs-game-bridge';
 import source from 'hs-hepteract-worker-source';
 import { HSGlobal } from '../../hs-core/hs-global';
+import { HSTooltip } from '../../hs-core/hs-tooltip';
 import { HSLogger } from '../../hs-core/hs-logger';
 import { HSModuleRegistry } from '../../hs-core/module/hs-module-registry';
 import { HSSettings } from '../../hs-core/settings/hs-settings';
@@ -16,7 +17,7 @@ import { snapshotCorruptionData } from '../hs-corruption-predictor/hs-corruption
 import { OPENABLE_CUBES, cubeDigitGain, cubeSurplus, platonicOpeningThreshold, smartCubeCount } from './hs-cube-reserve';
 import { formatDuration } from './hs-ascension-income';
 import { plannerProjection, plannerTrees, treePrices } from './hs-hepteract-loadouts';
-import { dailyResetDelay, reducerHelps, adviceStamp, adviceTransition, forgeLabel, purchaseLines, targetReached, warnCubeOpening, autoUpgradeShortfall,
+import { dailyResetDelay, reducerHelps, spendingHint, adviceStamp, adviceTransition, forgeLabel, purchaseLines, targetReached, warnCubeOpening, autoUpgradeShortfall,
     craftBatches, warpSafeBatches, executableOrder, immediateOrder, sameBank, purchaseTotals, type CraftBatch,
     remainingChallenges, c13Recovery, HSPlatonicShortage, type AdviceAction, type AdviceMessage, type ChallengeVisit, type PurchaseStep } from './hs-hepteract-advice';
 
@@ -97,6 +98,8 @@ export class HSHepteractAdvisor {
     readonly panel = node('section');
     readonly #toggle = node('button', 'Start optimiser');
     readonly #refresh = node('button', 'Recalculate');
+    readonly #playstyle = node('select');
+    readonly #playstyleLabel = node('label', 'Playstyle');
     readonly #workers = node('select');
     readonly #workerLabel = node('label', 'Workers');
     readonly #status = node('span');
@@ -112,6 +115,8 @@ export class HSHepteractAdvisor {
     #openThisOrder = false;
     readonly #receipt = node('div');
     readonly #bank = node('div');
+    readonly #tips = node('span');
+    readonly #priceHint = node('button', '⚠︎');
     readonly #decision = node('div');
     readonly #eta = node('small');
     #forecast?: Worker;
@@ -153,7 +158,7 @@ export class HSHepteractAdvisor {
     #finalPenalty?: number;
 
     constructor(private readonly execute: (rows: CraftBatch[], price: number, valid: () => boolean,
-        bought: (row: CraftBatch) => void) => Promise<void>) {
+        bought: (row: CraftBatch) => void) => Promise<void>, showReducerSetting: () => void) {
         this.panel.id = 'hs-hept-advisor';
         this.#toggle.type = this.#refresh.type = 'button';
         this.#toggle.onclick = () => this.#timer === undefined ? this.#start() : this.stop();
@@ -162,6 +167,13 @@ export class HSHepteractAdvisor {
         this.#auto.type = 'checkbox';
         this.#auto.id = 'hs-hept-auto-buy';
         label.append(this.#auto, this.#autoLabel);
+        const autoControls = node('span');
+        autoControls.className = 'hs-hept-auto-controls';
+        this.#priceHint.className = 'hs-hept-price-hint';
+        this.#priceHint.type = 'button';
+        this.#priceHint.hidden = true;
+        this.#priceHint.onclick = showReducerSetting;
+        autoControls.append(label, this.#priceHint);
         this.#auto.onchange = () => {
             this.#auto.blur(); // Synergism ignores Shift+A while an input has focus.
             this.#showCubeControl();
@@ -180,6 +192,25 @@ export class HSHepteractAdvisor {
         };
         const bar = node('div');
         bar.className = 'hs-hept-tools';
+        const infrequent = HSSettings.getSetting('hepteractOptimiserInfrequent');
+        this.#playstyle.id = 'hs-hept-playstyle';
+        this.#playstyle.add(new Option('Active', 'active'));
+        this.#playstyle.add(new Option('Inactive', 'inactive'));
+        this.#playstyle.value = infrequent.isEnabled() ? 'inactive' : 'active';
+        this.#playstyleLabel.hidden = true;
+        this.#playstyleLabel.title = 'Active favours prompt reinvestment. Inactive compares longer runs between ascensions.';
+        this.#playstyleLabel.append(this.#playstyle);
+        this.#playstyle.onchange = () => {
+            this.#playstyle.blur();
+            if (this.hasActiveOrder) {
+                this.#playstyle.value = infrequent.isEnabled() ? 'inactive' : 'active';
+                return;
+            }
+            if (this.#playstyle.value === 'inactive') infrequent.enable();
+            else infrequent.disable();
+            this.#pause('Recalculating…');
+            this.#check();
+        };
         const setting = HSSettings.getSetting('hepteractOptimiserWorkers');
         const { maximum, automatic, selected } = workerOptions(navigator, setting.getValue());
         this.#workers.id = 'hs-hept-workers';
@@ -192,7 +223,7 @@ export class HSHepteractAdvisor {
         };
         this.#workerLabel.title = 'Auto uses your device’s reported capacity. Fewer workers leave more CPU for the game.';
         this.#workerLabel.append(this.#workers);
-        bar.append(this.#toggle, label, this.#dayLabel, this.#workerLabel, this.#refresh);
+        bar.append(this.#toggle, this.#playstyleLabel, autoControls, this.#dayLabel, this.#workerLabel, this.#refresh);
         this.#status.setAttribute('role', 'status');
         this.#activity.className = 'hs-hept-activity';
         this.#progress.className = 'hs-hept-progress';
@@ -203,9 +234,11 @@ export class HSHepteractAdvisor {
         this.#preview.hidden = true;
         const summary = node('div');
         summary.className = 'hs-hept-summary';
-        summary.append(this.#status, this.#decision, this.#eta, this.#bank, this.#activity);
+        this.#tips.className = 'hs-hept-tips';
+        this.#tips.tabIndex = 0;
+        summary.append(this.#status, this.#decision, this.#tips, this.#eta, this.#bank, this.#activity);
         this.#eta.className = 'hs-hept-eta';
-        this.#eta.title = 'Rough active-play estimate using the sheet strategy and repeated ascensions. PU20 alone excludes the final rune offerings.';
+        this.#eta.title = 'Assumes active play in both modes, using the sheet strategy and frequent ascensions. PU20 excludes the final rune offerings.';
         // The panel has display: contents. Observe its visible toolbar.
         new IntersectionObserver(([entry]) => {
             this.#visible = entry.isIntersecting;
@@ -322,6 +355,7 @@ export class HSHepteractAdvisor {
         } else if (arm && this.autoBuy && this.#thread && this.#last && !this.#last.cleared) {
             this.#pendingOrder = this.#epoch;
             this.#lastDay.disabled = true;
+            this.#playstyle.disabled = true;
             this.#openThisOrder = this.manageCubes;
             this.#resume = resume;
             this.#refresh.disabled = true;
@@ -468,6 +502,8 @@ export class HSHepteractAdvisor {
         this.#epoch++;
         this.#timingFrom = 0;
         this.#target = undefined;
+        this.#showTips();
+        this.#priceHint.hidden = true;
         this.#bank.replaceChildren();
         this.#decision.replaceChildren();
         this.#quote.replaceChildren();
@@ -507,6 +543,7 @@ export class HSHepteractAdvisor {
         this.#toggle.textContent = 'Start optimiser';
         this.#refresh.hidden = true;
         this.#workerLabel.hidden = false;
+        this.#playstyleLabel.hidden = true;
         this.#pause(message);
     }
 
@@ -589,7 +626,7 @@ export class HSHepteractAdvisor {
                 if (!Number.isFinite(data?.seconds)) return finish('AOAG estimate unavailable');
                 const unit = data.seconds >= 3600 ? 300 : data.seconds >= 120 ? 60 : 5;
                 const duration = data.seconds > 0 ? '~' + formatDuration(Math.ceil(data.seconds / unit) * unit) : 'funded';
-                finish((data.complete ? 'AOAG ' : 'PU20 ') + duration + ' · active play');
+                finish((data.complete ? 'AOAG ' : 'PU20 ') + duration);
             };
             worker.postMessage({ s, pending: this.#pending });
         } catch { finish('AOAG estimate unavailable'); }
@@ -678,6 +715,8 @@ export class HSHepteractAdvisor {
         const noInstant = api.quarkShop?.getShopUpgradeEffects?.('powderAuto', 'automaticPowderFraction') === 0;
         const until = noInstant && delay && delay > 30 && !p.singularityChallenges.limitedTime.enabled
             ? Math.round(calendar + delay * 1000) : undefined;
+        this.#playstyleLabel.hidden = post;
+        this.#playstyle.disabled = this.hasActiveOrder;
         this.#dayLabel.hidden = !noInstant;
         this.#lastDay.disabled = !until || this.#pendingOrder !== undefined;
         this.#dayLabel.title = p.autoWarpCheck ? 'Unavailable with Auto Warp.'
@@ -792,7 +831,14 @@ export class HSHepteractAdvisor {
         const payout = now.cleared ? window.__HS_calculateAscensionPayout() : undefined;
         const projection = plannerProjection(api, p, trees, now.cleared ? payout?.wowHepteracts ?? NaN : 0,
             post && this.manageCubes ? payout?.wowPlatonicCubes : undefined,
-            bonus.hsPlannerContext === context ? undefined : bonus.hsPlannerContext);
+            bonus.hsPlannerContext === context ? undefined : bonus.hsPlannerContext,
+            { post, checkSavings: this.autoBuy && now.cleared && !this.hasActiveOrder && this.#visible && !document.hidden });
+        const hint = spendingHint(projection.fields.hsSpendingPrices, projection.alternative, trees.reducers);
+        this.#priceHint.hidden = !hint;
+        if (hint) {
+            this.#priceHint.title = hint + '. Each swap resets Ambrosia bar progress. Click to show the setting.';
+            this.#priceHint.setAttribute('aria-label', this.#priceHint.title);
+        }
         this.#pending = projection.pending;
         // A projected loadout ratio is too imprecise at an upgrade boundary.
         // Only use the live ordinary-cube payout when the reward tree matches.
@@ -827,6 +873,7 @@ export class HSHepteractAdvisor {
         this.#resetQuote = settle ? { prices: projection.fields.hsSpendingPrices, day: lastDay } : undefined;
         const s = { ...snapshotCorruptionData(p), ...projection.fields, ...bonus,
             hsDailySeconds: post && !lastDay ? undefined : delay, hsLastAscension: lastDay,
+            hsInfrequent: !post && this.#playstyle.value === 'inactive',
             hsAutoCraft: this.autoBuy, hsAssumePlatonicMaterials: true, hsManageCubes: this.manageCubes,
             hsCheckCubeWindow: checkCubeWindow, hsChallengeCubes: !!window.__HS_PATCH_REPORT?.challengeCubeOpening,
             hsOpenBanked: armed ? this.manageCubes : this.#openThisOrder };
@@ -861,6 +908,7 @@ export class HSHepteractAdvisor {
         const current = HSGlobal.exposedPlayer?.corruptions.used;
         const funded = best?.goal != null && this.#banked + this.#pending >= best.goal;
         this.#farm.hidden = funded && best?.kind === 'reset';
+        this.#showTips(funded || this.#target?.blocked || best?.kind === 'finish' ? undefined : this.#target?.tips, best?.level);
         if (!funded && best?.level != null && best.kind !== 'finish') {
             const change = current != null && current !== best.level ? current + ' → ' : '';
             this.#bank.append(metric('Next corruption', change + best.level));
@@ -890,6 +938,15 @@ export class HSHepteractAdvisor {
         const cost = window.__HS_getPlatonicUpgradeQuote?.(20, penalty)?.costs.cubes;
         const cubes = pending ?? window.__HS_calculateAscensionPayout?.()?.wowCubes;
         return cubes != null && cost != null && autoUpgradeShortfall(p, cubes, cost, cookies5);
+    }
+
+    #showTips(tips?: string[], level?: number) {
+        const text = tips?.length && level != null ? tips.join('\n') +
+            '\n\nNext farm at corruption ' + level + ' · first 60s, before purchases. Each change is estimated separately.' : '';
+        if (this.#tips.getAttribute('aria-label') === text) return;
+        this.#tips.textContent = text ? 'ⓘ Tips' : '';
+        this.#tips.setAttribute('aria-label', text);
+        HSTooltip.set(this.#tips, text ? { title: 'Farming tips', text, delay: 0 } : null);
     }
 
     #countdown(msg: Extract<AdviceMessage, {stage:'timing'}>, pendingCubes?: number) {
@@ -1086,6 +1143,7 @@ export class HSHepteractAdvisor {
         if (msg.stage === 'repriceTiming') {
             this.#stopForecast(true);
             this.#target = undefined;
+            this.#showTips();
             this.#previewStock = undefined;
             this.#preview.hidden = true;
             this.#decision.replaceChildren();

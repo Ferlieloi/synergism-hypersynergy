@@ -577,6 +577,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
 
     // Omega changes both the ordinary challenge caps and the C15 control.
     // Rebuild each environment once, never debit or credit its template wallet.
+    let tips
     const latePushes=[],prefetch=[]
     const buildReferences=async (state,original,control)=>{
         // Each batch owns its calculation snapshots. The reference farms
@@ -593,12 +594,33 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                 t.forecastFarm(api,state,60,level,{onFarm:s=>{farm=s}}),
                 adaptive && forecast && level!==undefined?laterFarm(state,level):undefined
             ])
-            if (original && t.checkAntTimer(state)) {
+            const short=original && t.checkAntTimer(state)
+            if (original && settings.nextFarm && requested==='hybrid' && cleared && !overtime &&
+                ordinary.mode==='simulation' && ordinary.payout>0) {
+                // Optional matched controls only. Never feed their production
+                // back into the reference used to time or settle a purchase.
+                const probe=(s,level)=>t.forecastFarm(api,s,ordinary.seconds,level).catch(()=>undefined)
+                const here=state.corruptions.used
+                const [current,slower]=await Promise.all([
+                    here && here!==ordinary.level?probe(state,here):undefined,
+                    short && !state.ants.toggles.alwaysSacrificeMaxRebornELO
+                        ?probe({...state,ants:{...state.ants,toggles:{...state.ants.toggles,
+                            autoSacrificeMode:1,autoSacrificeThreshold:5}}},ordinary.level):undefined
+                ])
+                const manual=short && (!slower || slower.payout<ordinary.payout*1.01 ||
+                    ordinary.completions.some((n,i)=>n>slower.completions[i]))
+                    ?await probe(t.manualAntSettings(state),ordinary.level):undefined
+                tips=t.farmingTips(ordinary,current,slower,manual)
+            } else if (short) {
                 const off=await t.forecastFarm(api,t.manualAntSettings(state),60,ordinary.level)
                 const warning=t.sacrificeWarning(ordinary,off)
                 if (warning) warnings.add(warning)
             }
-            if (!overtime && (!referencePayout(farm,ordinary.payout) || !farm.challengecompletions[10])) throw Error('No positive ordinary farming reference.')
+            if (!overtime && (!referencePayout(farm,ordinary.payout) || !farm.challengecompletions[10])) {
+                if (original && t.checkAntTimer(state) && !farm.challengecompletions[10])
+                    throw Error('No C10 clear predicted. Try a longer ant sacrifice timer or lower corruption.')
+                throw Error('No positive ordinary farming reference.')
+            }
             const ordinaryRef={farm,level:ordinary.level,clock:clock(farm),
                 counter:farm.ascensionCounter-(cleared?0:start.ascensionCounter)}
             await calibrate(ordinaryRef,state,late)
@@ -927,8 +949,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     // Retain the net estimate as a seed and an accounting result. Compare
     // production over equal time, except for an explicit midnight order.
     const production=post && requested==='hybrid' && !lastDay && !!(adaptive || settings.nextFarm)
-    const valueAtHorizon=run=>{
-        if (!milestone) return netAt(run,horizon)
+    const milestoneBill=run=>{
         const owned=run.s.platonicUpgrades[milestone.id]
         const a=run.s.hepteracts.abyss
         const key=owned+'/'+a.BAL+'/'+a.TIMES_CAP_EXTENDED
@@ -936,8 +957,9 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             const forge=t.readC15Wallet(api,run.s,t.forgePrice).forge.abyss
             bills.set(key,remainingBill(milestone,owned,forge,price,t.hepteractUnitsToReach))
         }
-        return netAt(run,horizon,milestone.stock-bills.get(key))
+        return bills.get(key)
     }
+    const valueAtHorizon=run=>netAt(run,horizon,milestone?milestone.stock-milestoneBill(run):0)
     // On ordinary runs without instant Powder, count one conversion
     // only when there is no intervening upgrade checkpoint. Price the
     // same midnight on both sides, including holding through it.
@@ -973,6 +995,13 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
     }
     if (!post && !timed && !milestone) warnings.add((trial?.blocked??(decay && !Number.isFinite(direct)?'EX7 payout peaks below AOAG':distant?'Direct wait exceeds one week':'Abyss unavailable'))
         +'. Using net income until AOAG can be timed.')
+    const inactive=adaptiveWindow && input.hsInfrequent===true && !lastDay && !decay
+    // Preserve direct AOAG finishes, countdown bonuses and known conversion
+    // events. Never project through an unpriced midnight.
+    const delayed=inactive && !timed && !daily && !bonus && initial.forge.abyss.unlocked
+        ?require('./infrequent.cjs').infrequentScore(current,horizon,
+            Math.min(direct,week,input.hsDailySeconds>0 && !t.immediatePowder(api.createCalculationSnapshot(start),start)
+                ?input.hsDailySeconds:Infinity),milestone):undefined
     const projectDaily=run=>require('./daily-powder.cjs').dailyProjection(run,{...daily,
         goal:pricesOnly.goal(run.s,pricesOnly.wallet(run.s))})
     const evaluateFinish=(run,useTime)=>{
@@ -990,7 +1019,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             // Measure net earnings separately. Some wallets are many orders
             // of magnitude larger than the earnings over the entire window.
             const net=valueAtHorizon(run)
-            return {actions:end.actions,loss:-net,net,projectedFarm,limit:wait-recovery}
+            return {actions:end.actions,loss:-(delayed?delayed(run,net):net),net,projectedFarm,limit:wait-recovery}
         }
         const amount=target(t,api,run.s,t.readC15Wallet(api,run.s,t.forgePrice))
         const wait=when(run,amount,true)
@@ -1217,7 +1246,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             const chain=[]
             // Timing already ranks the sheet at this payout. Send a hint
             // immediately, even if the player won't wait for full pricing.
-            const path=onPath && (policy==='hybrid' || (policy==='sheet' && settings.nextFarm))?[]:undefined
+            const path=onPath && !reset.speculative && (policy==='hybrid' || (policy==='sheet' && settings.nextFarm))?[]:undefined
             let leading
             const options=sheetOptions(policy,post,settings.cheapFraction)
             const parallelSheet=(adaptive || reset.parallelSheet) && forecast && policy==='sheet'
@@ -1412,6 +1441,14 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         // farm's target. netAt still counts a bank settling on the horizon.
         const grid=costs=>priceWaits(timedFarm,costs,deadline,income?horizon-recovery:undefined)
         const earliest=minimum(timedFarm)
+        const compare=!inactive && settings.twoAscensions!==false && checkpoints &&
+            income && !daily && !lastDay && !locked && earliest===0
+        const investments=compare?new Map():undefined
+        // A no-spend visit can be due now or just before a known drop.
+        // Never invent a future wallet threshold for an empty order.
+        const openingTimes=compare && settings.timingMode!=='purchases'
+            ?new Map(deadlines(timedFarm).map(edge=>[edge.wait,{...edge,at:bonus.origin+edge.wait*1000}])):undefined
+        const visits=()=>[...(original.visits??[]),...(omega?.visits??[])].map(v=>v.plan)
         const available=initial.stock+payout(timedFarm,earliest)
         const project=wait=>{
             const reset=settle(timedFarm,wait)
@@ -1420,10 +1457,17 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
         }
         const baseline=sheetOptions('sheet',post,settings.cheapFraction)
         const firstRow=wait=>nextSheetOrder(sheetOrders(project(wait).after,sheetModel,baseline),initial.stock)
+        // A fresh live farm is still building up. For opening alone,
+        // let staying reach the same 60 s reference as the reset branch
+        // when the level and all completions already match. Keep the
+        // actual pending reward and prices for every purchase decision.
+        const openingReference=compare && !batch && timedFarm.elapsed<farmSeconds &&
+            timedFarm.growth!=null && ordinaryRef.growth===timedFarm.growth
+            ?{...timedFarm,rate:Math.max(timedFarm.rate,farmRate(start))}:undefined
         const timingReport=(policy,offerAt,row=firstRow,waits)=>{
             const early=policy==='sheet' && income && (adaptiveWindow || post)
             const first=early?row(earliest):undefined
-            const timing=nextFarm(timedFarm,{holding,switchLoss:start.singularityChallenges.barDependence.enabled ? input.hsBarLoss : 0,
+            const timing=nextFarm(timedFarm,{holding,openingReference,switchLoss:start.singularityChallenges.barDependence.enabled ? input.hsBarLoss : 0,
                 goal:post?undefined:locked?null:cost,incomeHorizon:horizon,milestone,
                 compareIncome:income,targets,waits:early?grid([first?.need??first?.q?.spent]):waits,
                 preview:offerAt??(wait=>preview(wait,'sheet')),mode:settings.timingMode,window:settings.timingWindow,
@@ -1432,6 +1476,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             // next reset's corruption before any new purchases or C15 push.
             if (timing.best.kind!=='finish') timing.best.level=ordinaryRef.level
             timing.policy=policy
+            if (tips?.length && timing.best.kind!=='finish') timing.tips=tips
             if (post && !daily && policy==='hybrid') timing.reviewAfter=incomeReview(timedFarm,timing)
             return {...pricing,timing,stats:{...stats},elapsed:current.elapsed,pending:current.pending,tau,
                 warnings:[...warnings,production?`Comparing hepteract production over ${horizon} seconds.`:post?`Comparing net hepteracts over ${horizon} seconds.`:locked?'Abyss locked. Comparing net earnings until the forge unlocks.':
@@ -1515,6 +1560,17 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                 if (income) {
                     const net=valueAtHorizon(branch)
                     if (net==null) continue
+                    if (openingTimes && method==='hybrid' && !order && !offer.challenges &&
+                        (!wait || openingTimes.has(wait)) && ready.stock>timedFarm.stock) {
+                        const key='opening:'+wait+':'+offer.push
+                        if (!investments.has(key)) investments.set(key,{run:branch,opening:{
+                            ...offer,net,kind:'reset',wait,goal:cost,stock:ready.stock,
+                            expectedPayout:ready.actions[0].payout,targetStock:0,requiredPayout:0,
+                            bonus:openingTimes.get(wait),reason:offer.push?'C15':'opening'}})
+                    }
+                    if (investments && method==='hybrid' && offer.spent>timedFarm.stock &&
+                        net>(investments.get(wait)?.net??-Infinity) && ready.needsQuote(offer.spent))
+                        investments.set(wait,{run:branch,steps:offer.steps,net})
                     if (production) {
                         if (order && order.remaining<reserveFor(bank)) continue
                         // The pending reward belongs to both sides. Only discount
@@ -1522,7 +1578,8 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                         const next=payout(branch,horizon-branch.at)
                         const output=ready.actions[0].payout+productionScore(next,offer.spent,bank)
                         yield {...offer,net,output}
-                    } else yield {...offer,net}
+                    } else if (delayed) yield {...offer,net,output:delayed(branch,net)}
+                    else yield {...offer,net}
                     continue
                 }
                 const amount=target(t,api,branch.s,t.readC15Wallet(api,branch.s,t.forgePrice))
@@ -1545,18 +1602,62 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                 remainingBill({id:15,level:1},0,initial.forge.abyss,price,t.hepteractUnitsToReach))
             await prepareVisits(skipOmega)
         }
-        if (batch) return {prices:batch.waits.map(wait=>[wait,[...preview(wait)]]),stats,warnings:[...warnings]}
+        const reinvestment=require('./reinvestment.cjs')
+
+        const snapshot=ref=>ref && ({base:ref.base,ordinaryRef:ref.ordinaryRef,pushedRef:ref.pushedRef,visits:visitSnapshots(ref)})
+        const pricingInput=()=>({settings,original:snapshot(original),omega:snapshot(omega)})
+        const collect=(run,wait)=>{
+            const reset=settle(run,wait)
+            const after=afterReset(run,reset,wait)
+            // Price just this bank. Earlier debits are restored for scoring.
+            const ready={...reset,actions:reset.actions.slice(-1),at:reset.at+recovery,speculative:true}
+            return {after,ready}
+        }
+        const model={
+            goal:run=>target(t,api,run.s,t.readC15Wallet(api,run.s,t.forgePrice),true),
+            milestone:milestone && milestoneBill,
+            openingReference,
+            minimumRebuild:rebuild,
+            maxRebuild:require('./rollout-rebuild.cjs').maxRebuild,
+            rebuild:run=>require('./rollout-rebuild.cjs').rebuildTime(t,api,run.s,run.level),
+            value:valueAtHorizon,
+            bank(run,wait) {
+                const {after,ready}=collect(run,wait)
+                const [hold]=buy(after,ready,null,false,undefined,'bank')
+                return {...hold,actions:[...run.actions,...hold.actions]}
+            },
+            *reinvest(run,wait,includeSheet=false) {
+                const {after,ready}=collect(run,wait)
+                for (const policy of includeSheet?['search','sheet']:['search']) {
+                    for (const next of buy(after,ready,null,true,undefined,policy))
+                        yield {...next,actions:[...run.actions,...next.actions]}
+                }
+            }
+        }
+        // Use the existing farm pool once the first price grid has drained.
+        // Transfer one compact branch. No wallet action crosses back.
+        if (batch?.continuation) {
+            const {packed,wait}=batch.continuation
+            const rows=new Map()
+            reinvestment.restoreInvestments(rows,packed,start,bonus,visits())
+            const {run}=rows.get(0)
+            return reinvestment.priceContinuation(model,run,wait,true).net
+        }
+        if (batch) {
+            const prices=batch.waits.map(wait=>[wait,[...preview(wait)]])
+            const packed=investments && reinvestment.packInvestments(investments,start,visits())
+            return {prices,packed,stats,warnings:[...warnings]}
+        }
         let quoteAt=preview
         if (parallelism>1 && requested!=='sheet') {
             if (waits.length>1) {
                 const {priceBatches}=require('./timing-workers.cjs')
-                const snapshot=ref=>ref && ({base:ref.base,ordinaryRef:ref.ordinaryRef,pushedRef:ref.pushedRef,visits:visitSnapshots(ref)})
-                const replies=await priceBatches(waits,parallelism,{
-                    settings,original:snapshot(original),omega:snapshot(omega)
-                },preview,forecast.price)
+                const replies=await priceBatches(waits,parallelism,pricingInput(),preview,forecast.price)
                 const prices=new Map()
                 for (const reply of replies) {
                     for (const [wait,orders] of reply.prices) prices.set(wait,orders)
+                    if (investments && reply.packed)
+                        reinvestment.restoreInvestments(investments,reply.packed,start,bonus,visits())
                     for (const [k,v] of Object.entries(reply.stats??{})) stats[k]+=v
                     for (const warning of reply.warnings??[]) warnings.add(warning)
                 }
@@ -1565,6 +1666,16 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             }
         }
         const report=timingReport(requested,quoteAt,firstRow,waits)
+        if (investments?.size && report.timing.best.wait>0) {
+            const timing=report.timing
+            const immediate=!bonus && reinvestment.compareReinvestment(timing,investments.get(0),model)
+            if (bonus && parallelism>1) model.parallel=(run,wait)=>{
+                const packed=reinvestment.packInvestments(new Map([[0,{run}]]),start,visits())
+                return forecast.price({...pricingInput(),continuation:{packed,wait}})
+            }
+            const revised=immediate || await reinvestment.compareIntermediate(timing,investments,model)
+            if (revised) report.timing=revised
+        }
         if (onForecast) {
             // All speculative wallets share the same starting levels and prices.
             let offerings
@@ -1596,6 +1707,8 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
                 const entry=original.base.entry
                 offerings??=quoteOfferings()
                 return {...entry,...effects(after),...timerAt(wait+recovery),ants:start.ants,offerings,
+                    ...(inactive?{hsInfrequent:true,hsDailySeconds:input.hsDailySeconds>0
+                        ?Math.max(0,input.hsDailySeconds-wait-recovery):undefined}:{}),
                     ...(bonus?{hsBonusClock:{...input.hsBonusClock,origin:bonus.origin+(wait+recovery)*1000,
                         stages:input.hsBonusClock.stages.map(w=>w.at?{...w,at:w.at-wait-recovery}:w)}}:{}),
                     ...(lastDay?{hsLastAscension:input.hsLastAscension,hsDailySeconds:input.hsDailySeconds-wait-recovery}:{}),
@@ -1900,13 +2013,14 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             const goal=pricesOnly.goal(winner.s,pricesOnly.wallet(winner.s))
             const reaches=Number.isFinite(goal) && winner.at+when(winner,goal,true)+recovery<=horizon
             const selected=require('./reserve-orders.cjs').choosePreReserve({
-                winner,variants,finish:run=>evaluateFinish(run,timed || reaches),openingRun,push,recovery,pushSeconds,reinvest})
+                winner,variants,finish:run=>evaluateFinish(run,timed || reaches),openingRun,push,recovery,pushSeconds,
+                singleBank:inactive,reinvest})
             if (selected) {
                 winner=selected
                 result=search([selected],{finish,verify},{depth:0})
             }
         }
-        if (timed && !lastDay && winner.exit) {
+        if (timed && !lastDay && !inactive && winner.exit) {
             const direct=require('./optional-investment.cjs').withoutPush(winner,pool,{
                 finish,verify,model:pricesOnly,openingRun,farmStats,recovery,rebuild,pushSeconds})
             if (direct) {
@@ -1920,7 +2034,7 @@ async function planSnapshot(input,settings,batch,forecast,runtime,project) {
             const control={price:()=>t.manualPlatonicPrice(20,0,t.platonicPrice),project:evaluateFinish,verify}
             const direct=!timed && afterVisits(winner,pool,control)
             const option=direct?{visit:direct,direct:true}:await visitOpportunity(winner,pool,{
-                ...control,model:sheetModel,openingRun,communityOrder,farmStats,recovery,pushSeconds,recheck,
+                ...control,singleBank:inactive,model:sheetModel,openingRun,communityOrder,farmStats,recovery,pushSeconds,recheck,
                 cubeShare:(...args)=>api.goldenQuark.actualGQUpgradeTotalLevels('cookies4')>0?t.cubeWindowShare(...args):0})
             if (option) {
                 if (option.direct) timed=true

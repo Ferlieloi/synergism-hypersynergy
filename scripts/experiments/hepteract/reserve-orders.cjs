@@ -42,7 +42,7 @@ function* reserveOrders(s,q,perOrb,post=false) {
 
 // One common check-in. Never displace a route that can already finish
 // before the openings could help. The base route can also wait uninterrupted.
-function choosePreReserve({winner,variants,finish,openingRun,push,recovery,pushSeconds,reinvest}) {
+function choosePreReserve({winner,variants,finish,openingRun,push,recovery,pushSeconds,reinvest,singleBank=false}) {
     const base=finish(winner)
     if (!base || base.limit<=recovery+pushSeconds) return
     const wait=Math.min(60,Math.floor((base.limit-recovery)/2))
@@ -50,6 +50,7 @@ function choosePreReserve({winner,variants,finish,openingRun,push,recovery,pushS
     const rivals=variants(winner).filter(r=>!!r.exit===!!winner.exit && r.level===winner.level)
     if (!rivals.length) return
     const compare=(run,direct)=>{
+        if (singleBank) return direct.loss
         const opening=openingRun(run,wait)
         const opened=finish(opening)
         if (!opened) return direct.loss

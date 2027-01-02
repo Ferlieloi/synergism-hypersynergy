@@ -298,6 +298,18 @@ assert.equal(postHold.best.kind,'hold')
 assert.equal(postHold.best.reason,'Keep farming')
 assert.equal(postHold.finish.goal,undefined)
 assert.equal(due(postHold.best,{...farm,pending:1e170}),false)
+// Ignore near ties only for cube-only visits. A real purchase, challenge
+// or bonus must remain available, even when it wins by a tiny amount.
+const tiny={spent:0,net:bankedNextDay*1.0001,delay:5,steps:[]}
+const compareOpen=(patch,settings)=>nextFarm(farm,{...postDay,waits:[0],preview:()=>[{...tiny,...patch}],...settings}).best
+assert.equal(compareOpen({}).kind,'hold')
+assert.equal(nextFarm(farm,{...postDay,waits:[0],preview:()=>[
+    {...paidPlan(250,0),net:tiny.net-1},tiny
+]}).best.kind,'hold')
+assert.equal(compareOpen({push:true}).reason,'C15')
+assert.equal(compareOpen({challenges:{targets:[]}}).reason,'challenges')
+assert.equal(compareOpen({net:bankedNextDay*1.002}).reason,'opening')
+assert.equal(compareOpen({net:bankedNextDay*1.002},{openingReference:{...farm,rate:farm.rate*1.003}}).kind,'hold')
 const postBuy=nextFarm(farm,{...postDay,targets:[725],
     preview:wait=>wait===43?[{...paidPlan(725,0),net:bankedNextDay+1}]:[]})
 assert.equal(postBuy.best.kind,'reset')
