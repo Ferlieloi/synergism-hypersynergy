@@ -594,6 +594,7 @@ Estimates which corruption level gives the most of your chosen ascension reward 
 **Where:** Corruption tab → Find optimal level, or Corruption quickbar → Set best
 
 - Auto picks the highest unlocked ascension reward, up to Hepteracts. Select Octeracts manually to compare ongoing Octeract income.
+- If C9 stalls, look for a tip about the Auto Challenge exit timer. After clearing C10, try staying in C9 for one uninterrupted attempt.
 - The quickbar's Set best calculates and applies the recommended level for your next ascension.
 
 **Availability and limits**
@@ -759,8 +760,12 @@ Plan your next ascension and purchases to reach the AOAG rune sooner, then grow 
 **Where:** Hepteract Forge → Distributor → Optimiser
 
 - Start the optimiser to see a suggested ascension time, corruption level and spending plan. It recalculates from your actual balance when you ascend.
+- Before AOAG, choose Active for prompt reinvestment or Inactive for longer farms. Both modes use your actual balance when you ascend. The rough time to AOAG assumes active play.
+- Hover over Tips to see how changing your corruption or ant sacrifice timer could affect Hepteracts per second during the first minute of the next farm.
 - After AOAG, the optimiser compares Hepteracts per second over the next 24 hours. An upgrade can be worth buying even if it takes longer to pay for itself. You can ascend whenever you like.
 - The payout includes time from Adds. If a bell or event bonus is about to expire, you may see a recommendation to ascend before it ends, even when saving your Hepteracts.
+- Active can suggest reinvesting during a bell or collecting before separate bonuses expire. Outside expiry windows, opening cubes alone needs at least 0.1% projected improvement.
+- With Ascension loadout auto-switch on, the selected build sets the estimated payout. Purchase prices depend on your spending build. Click the warning beside Auto-buy to find the cheaper build option in Ratios.
 - Auto-buy can spend the full wallet after a manual Ascend or Shift+A with C10. This includes crafting resets. You decide when to ascend, push challenges and buy the rune.
 - Watch Auto-buy progress while it works. If it needs more materials, check the message before making a manual purchase.
 - From S10, Auto-buy includes Smart open on supported game builds. It opens surplus cubes while keeping Ambrosia holding bonuses.
@@ -771,7 +776,7 @@ Plan your next ascension and purchases to reach the AOAG rune sooner, then grow 
 
 - Auto-buy requires a patched game and at least one singularity. EX7 supports advice only. Post-AOAG planning is for ordinary runs.
 
-**Related settings:** [Hepteract optimiser workers](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hepteractOptimiserWorkers)
+**Related settings:** [Hepteract optimiser: infrequent ascensions before AOAG](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hepteractOptimiserInfrequent) · [Hepteract optimiser workers](https://ferlieloi.github.io/synergism-hypersynergy/docs/wiki/settings.html#hepteractOptimiserWorkers)
 
 ### Keep a scaling Hepteract reserve
 

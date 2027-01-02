@@ -27,6 +27,111 @@
   ],
   "entries": [
     {
+      "id": "live-2.16.2",
+      "version": "2.16.2",
+      "channel": "live",
+      "repository": "Ferlieloi/synergism-hypersynergy",
+      "commit": "b0b757ee7cdf89d14b25c2fb708ff0ea328189b2",
+      "previous_commit": "843f52fd5299da24ca47bb27392820c3e6a40d05",
+      "date": "2027-01-02",
+      "date_kind": "published",
+      "status": "published",
+      "release_url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.16.2",
+      "sources": [
+        {
+          "label": "Published release",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/releases/tag/v2.16.2"
+        },
+        {
+          "label": "Git tag",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/tree/v2.16.2"
+        },
+        {
+          "label": "Release build",
+          "url": "https://github.com/Ferlieloi/synergism-hypersynergy/commit/b0b757ee7cdf89d14b25c2fb708ff0ea328189b2"
+        }
+      ],
+      "notes": [],
+      "changes": [
+        {
+          "type": "added",
+          "text": "Choose Active or Inactive in the Hepteract Optimiser before AOAG. Active looks for earlier reinvestments. Inactive favours longer farms. Both recheck your balance when you ascend. The rough AOAG time assumes active play.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/d948f90f64178b814ecd3e1cfaae0cc6d567e511"
+          ]
+        },
+        {
+          "type": "changed",
+          "text": "Active now checks whether an earlier purchase or cube opening pays off by the next target. It can recommend reinvesting during a bell or collecting before two bonuses expire at different times.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/d948f90f64178b814ecd3e1cfaae0cc6d567e511"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "Stopped repeated cube-only ascensions for tiny gains after rebuilding. Outside bonus expiries, opening cubes alone needs at least 0.1% projected improvement.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/d948f90f64178b814ecd3e1cfaae0cc6d567e511"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "Hover over Tips to see how changing corruption or ant sacrifice timing could affect Hepteracts per second in the first minute of your next farm.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/d948f90f64178b814ecd3e1cfaae0cc6d567e511"
+          ]
+        },
+        {
+          "type": "added",
+          "text": "If a cheaper crafting build is available, hover over the warning beside Auto-buy to see the discount. Click it to find the setting in Ratios.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/d948f90f64178b814ecd3e1cfaae0cc6d567e511"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "Improved forge and Platonic price estimates, including PU20, when research resets on ascension. The optimiser distinguishes the selected Ascension loadout for rewards from the build used for purchases.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/d948f90f64178b814ecd3e1cfaae0cc6d567e511"
+          ]
+        },
+        {
+          "type": "fixed",
+          "text": "Fixed a case where very short Auto Sacrifice timers, such as 0.05 seconds, could stop the optimiser even on a productive farm.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/d948f90f64178b814ecd3e1cfaae0cc6d567e511"
+          ]
+        },
+        {
+          "type": "changed",
+          "text": "Improved C9 predictions at high corruption. The corruption predictor and quickbar can now flag a short Auto Challenge exit timer and suggest a longer C9 attempt after C10.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/d948f90f64178b814ecd3e1cfaae0cc6d567e511"
+          ]
+        },
+        {
+          "type": "changed",
+          "text": "Sped up timing calculations during overlapping bonuses by sharing work across the existing workers.",
+          "evidence": [
+            "https://github.com/Ferlieloi/synergism-hypersynergy/commit/d948f90f64178b814ecd3e1cfaae0cc6d567e511"
+          ]
+        }
+      ],
+      "contributors": [
+        {
+          "id": "Ferlieloi",
+          "roles": [
+            "changes",
+            "release"
+          ],
+          "commits": [
+            "b0b757ee7cdf89d14b25c2fb708ff0ea328189b2",
+            "d948f90f64178b814ecd3e1cfaae0cc6d567e511"
+          ]
+        }
+      ]
+    },
+    {
       "id": "live-2.16.1a",
       "version": "2.16.1a",
       "channel": "live",
