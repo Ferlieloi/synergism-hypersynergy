@@ -1,3 +1,10 @@
+.hs-quark-ledger-warning {
+    margin: 10px 0 0;
+    padding: 6px 10px;
+    border-inline-start: 3px solid currentColor;
+    color: var(--orange-color, #eab478);
+}
+
 .hs-quark-ledger-footer {
     display: contents;
 }

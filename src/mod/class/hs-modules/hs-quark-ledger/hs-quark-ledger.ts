@@ -28,7 +28,7 @@ type LedgerCategory = QuarkLedgerCategory | 'goldenQuarks';
  */
 export class HSQuarkLedger extends HSModule {
     #footerDetails: Partial<Record<LedgerCategory, HTMLSpanElement>> = {};
-    #debtHelp?: HTMLTableRowElement;
+    #debtWarning?: HTMLParagraphElement;
     #lastSwap = -Infinity;
     #lastBellExpiry = 0;
     #lastEventExpiry = 0;
@@ -62,7 +62,7 @@ export class HSQuarkLedger extends HSModule {
 
         const loadout = HSSettings.getSetting('autosingQuarkLoadout').getValue();
         if (typeof loadout !== 'string' || !loadout) {
-            if (debtVisible) this.#showDebt('Set Auto-Sing → Ambrosia loadouts → Quark.');
+            if (debtVisible) this.#showDebt('No Quark loadout selected. To see HS debt, choose one in Mod Settings → Auto-Sing → Ambrosia loadouts → Quark.');
             return;
         }
 
@@ -136,24 +136,20 @@ export class HSQuarkLedger extends HSModule {
         this.#showFooterDetail('goldenQuarks', rewardText, GQ_REWARD_DESCRIPTION);
 
         const showDebt = HSSettings.getSetting('showQuarkDebt').isEnabled();
-        if (!showDebt) this.#hideDebt();
+        if (!showDebt) this.#showDebt();
         return showDebt && visible;
     }
 
-    #hideDebt(): void {
-        for (const category of DEBT_CATEGORIES) this.#showFooterDetail(category);
-        if (this.#debtHelp) this.#debtHelp.hidden = true;
-    }
-
-    #showDebt(debt: Record<QuarkLedgerCategory, number> | string): void {
+    #showDebt(debt?: Record<QuarkLedgerCategory, number> | string): void {
         if (typeof debt === 'string') {
-            this.#hideDebt();
-            this.#showDebtHelp(debt);
-            return;
+            this.#showDebtWarning(debt);
+        } else if (this.#debtWarning) {
+            this.#debtWarning.hidden = true;
         }
-        if (this.#debtHelp) this.#debtHelp.hidden = true;
+        const totals = typeof debt === 'string' ? undefined : debt;
         for (const category of DEBT_CATEGORIES) {
-            this.#showFooterDetail(category, `HS debt ${formatQuarks(debt[category])}`, DEBT_DESCRIPTION);
+            const text = totals ? `HS debt ${formatQuarks(totals[category])}` : undefined;
+            this.#showFooterDetail(category, text, DEBT_DESCRIPTION);
         }
     }
 
@@ -193,17 +189,18 @@ export class HSQuarkLedger extends HSModule {
         if (detail.textContent !== text) detail.textContent = text;
     }
 
-    #showDebtHelp(message: string): void {
-        const body = document.querySelector<HTMLTableSectionElement>('#quarkLedgerSummary tbody');
-        if (!body) return;
-        if (this.#debtHelp?.parentElement !== body) {
-            this.#debtHelp = body.insertRow();
-            this.#debtHelp.style.color = 'var(--grey-color, #aaa)';
-            this.#debtHelp.insertCell().colSpan = 2;
+    #showDebtWarning(message: string): void {
+        const ledger = document.getElementById('quarkLedgerWrapper');
+        if (!ledger) return;
+        if (this.#debtWarning?.parentElement !== ledger) {
+            this.#debtWarning = document.createElement('p');
+            this.#debtWarning.className = 'hs-quark-ledger-warning';
+            this.#debtWarning.setAttribute('role', 'status');
+            ledger.prepend(this.#debtWarning);
         }
-        this.#debtHelp.hidden = false;
-        const cell = this.#debtHelp.cells[0];
-        if (cell.textContent !== message) cell.textContent = message;
+        const warning = this.#debtWarning;
+        if (warning.hidden) warning.hidden = false;
+        if (warning.textContent !== message) warning.textContent = message;
     }
 
     #logRefusal(reason: string): void {
